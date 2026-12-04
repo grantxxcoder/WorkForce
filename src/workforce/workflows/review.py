@@ -7,7 +7,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from workforce.agents.prompts import lead_review_prompt, qa_prompt
-from workforce.agents.protocol import Verdict, parse_verdict
+from workforce.agents.protocol import Verdict
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
@@ -81,14 +81,12 @@ class Review:
             else lead_review_prompt(task, qa_report)
         )
         about = f"{'qa' if is_qa else 'approval'}:{task_id}"
-        outcome = self._staff.consult(actor, prompt, about=about, ref=f"origin/{task.branch}")
-        if not outcome.ok:
-            raise RuntimeError(f"Reviewer stopped with an error: {outcome.summary}")
-        verdict = parse_verdict(outcome.summary)
+        run = self._staff.consult(actor, prompt, Verdict, about=about, ref=f"origin/{task.branch}")
+        verdict = run.require()
 
         with session_scope(self._engine) as session:
             task = Board(session).get_task(task_id)
-            task.cost_usd += outcome.cost_usd
+            task.cost_usd += run.outcome.cost_usd
             self._apply(session, task, actor, verdict, "qa" if is_qa else "approval", next_status)
 
     def _apply(
@@ -103,11 +101,11 @@ class Review:
         board, name = Board(session), reviewer.label
         assert task.id is not None and task.assignee_id is not None
         if verdict.approved:
-            board.log(task, name, kind, verdict.feedback)
+            board.log(task, name, kind, verdict.report)
             board.transition(task.id, next_status, actor=name, detail="Approved")
             return
         task.review_rounds += 1
-        board.log(task, name, "feedback", verdict.feedback)
+        board.log(task, name, "feedback", verdict.report)
         if task.review_rounds < self._staff.deps.max_review_rounds:
             board.transition(task.id, S.READY, actor=name, detail="Changes requested")
             return
@@ -116,7 +114,7 @@ class Review:
         assignee = session.get_one(Agent, task.assignee_id)
         ChainOfCommand(session).ask(
             assignee,
-            f"{reason}. Latest feedback: {verdict.feedback}\nHow should this task proceed?",
+            f"{reason}. Latest feedback: {verdict.report}\nHow should this task proceed?",
             task_id=task.id,
         )
 

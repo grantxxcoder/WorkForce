@@ -7,12 +7,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Generic
 
 from sqlalchemy import Engine
 from sqlmodel import Session
 
 from workforce.agents.prompts import build_system_prompt
-from workforce.agents.protocol import Notes, split_notes
+from workforce.agents.protocol import ProtocolError, R, read_reply
 from workforce.agents.runner import AgentOutcome, AgentRequest, AgentRunner
 from workforce.db import session_scope
 from workforce.github.auth import TokenProvider
@@ -57,6 +58,24 @@ class Actor:
         return format_label(self.agent, self.role)
 
 
+@dataclass(frozen=True)
+class Run(Generic[R]):
+    """The result of one agent run. ``reply`` is ``None`` if the run failed or the reply
+    did not follow its schema; ``outcome.summary`` then says why."""
+
+    outcome: AgentOutcome
+    reply: R | None
+
+    def require(self) -> R:
+        if self.reply is None:
+            raise RunFailedError(self.outcome.summary)
+        return self.reply
+
+
+class RunFailedError(RuntimeError):
+    pass
+
+
 def load_actor(session: Session, agent_id: int) -> Actor:
     agent = session.get_one(Agent, agent_id)
     role = session.get_one(Role, agent.role_id)
@@ -76,9 +95,17 @@ class Staff:
         self._engine = engine
         self.deps = deps
 
-    def run(self, actor: Actor, request: AgentRequest, *, about: str) -> AgentOutcome:
-        """Run the agent, record the exchange, file its notes, and return the outcome."""
+    def run(
+        self, actor: Actor, request: AgentRequest, reply_model: type[R], *, about: str
+    ) -> Run[R]:
+        """Run the agent, record the exchange, check its reply and file its notes."""
         outcome = self.deps.runner.run(request)
+        reply: R | None = None
+        if outcome.ok:
+            try:
+                reply = read_reply(outcome.structured, outcome.summary, reply_model)
+            except ProtocolError as exc:
+                outcome = replace(outcome, ok=False, summary=f"{exc}\nRaw reply: {outcome.summary}")
         with session_scope(self._engine) as session:
             session.add(
                 Transcript(
@@ -92,9 +119,11 @@ class Staff:
                     turns=outcome.turns,
                 )
             )
-        summary, notes = split_notes(outcome.summary)
-        self.remember(actor, notes)
-        return replace(outcome, summary=summary)
+        if reply is not None:
+            self.deps.memory.remember_for_agent(actor.agent.name, reply.notes)
+            if actor.team is not None:
+                self.deps.memory.remember_for_team(actor.team.name, reply.team_notes)
+        return Run(outcome, reply)
 
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
@@ -105,14 +134,15 @@ class Staff:
             team_notes=memory.team_notes(actor.team.name) if actor.team else "",
         )
 
-    def remember(self, actor: Actor, notes: Notes) -> None:
-        self.deps.memory.remember_for_agent(actor.agent.name, notes.agent)
-        if actor.team is not None:
-            self.deps.memory.remember_for_team(actor.team.name, notes.team)
-
     def consult(
-        self, actor: Actor, prompt: str, *, about: str, ref: str | None = None
-    ) -> AgentOutcome:
+        self,
+        actor: Actor,
+        prompt: str,
+        reply_model: type[R],
+        *,
+        about: str,
+        ref: str | None = None,
+    ) -> Run[R]:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
             return self.run(
@@ -126,7 +156,9 @@ class Staff:
                     model=actor.role.model,
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
+                    reply_model=reply_model,
                 ),
+                reply_model,
                 about=about,
             )
 

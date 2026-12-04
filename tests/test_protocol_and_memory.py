@@ -1,65 +1,114 @@
+import json
+
 import pytest
 
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import (
+    Answer,
     CaptainPlan,
     LeadPlan,
     ProtocolError,
     Reply,
-    extract_question,
-    parse_json,
-    parse_reply,
-    parse_verdict,
-    split_notes,
+    Verdict,
+    WorkReport,
+    read_reply,
+    schema_for,
 )
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Role
 
-
-def test_notes_are_split_from_the_reply():
-    body, notes = split_notes("Done.\nNOTE: tests live in tests/\n  TEAM NOTE: use tabs\nBye.")
-    assert body == "Done.\nBye."
-    assert (notes.agent, notes.team) == (["tests live in tests/"], ["use tabs"])
+MEMORY = {"notes": [], "team_notes": []}
+ALL_SCHEMAS = [WorkReport, Verdict, Answer, LeadPlan, CaptainPlan]
 
 
-def test_question_must_start_a_line():
-    assert extract_question("  QUESTION: which file?") == "which file?"
-    assert extract_question("I looked around.\n\nQUESTION: which file?\nThe old one?") == (
-        "which file?\nThe old one?"
+@pytest.mark.parametrize("model", ALL_SCHEMAS)
+def test_every_schema_is_strict_and_self_contained(model):
+    """What the model is held to: every field required, nothing extra, no references."""
+    schema = schema_for(model)
+    text = json.dumps(schema)
+    assert "$ref" not in text and "$defs" not in text
+
+    def check(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                assert node["additionalProperties"] is False
+                assert node["required"] == list(node["properties"])
+            for value in node.values():
+                check(value)
+        elif isinstance(node, list):
+            for item in node:
+                check(item)
+
+    check(schema)
+    assert {"notes", "team_notes"} <= set(schema["properties"])  # shared by all replies
+    assert issubclass(model, Reply)
+
+
+def test_schemas_keep_their_field_names_and_allowed_values():
+    assert schema_for(Verdict)["properties"]["decision"]["enum"] == ["approve", "changes"]
+    assert schema_for(WorkReport)["properties"]["status"]["enum"] == ["done", "question"]
+    task = schema_for(LeadPlan)["properties"]["tasks"]["items"]
+    assert list(task["properties"]) == ["title", "description", "assignee"]
+
+
+def test_a_structured_reply_is_validated():
+    verdict = read_reply({**MEMORY, "decision": "approve", "report": "Fine."}, "", Verdict)
+    assert (verdict.approved, verdict.report) == (True, "Fine.")
+    report = read_reply(
+        {
+            "notes": ["n"],
+            "team_notes": ["t"],
+            "status": "done",
+            "summary": "Did it.",
+            "question": "",
+        },
+        "",
+        WorkReport,
     )
-    assert extract_question("Done. QUESTION: none") is None
+    assert (report.notes, report.team_notes) == (["n"], ["t"])
 
 
-def test_verdicts():
-    assert parse_verdict("APPROVE: tidy work").feedback == "tidy work"
-    assert parse_verdict("APPROVE").approved
-    rejected = parse_verdict("I read the diff.\n\nCHANGES:\n- add tests")
-    assert (rejected.approved, rejected.feedback) == (False, "- add tests")
-    with pytest.raises(ProtocolError):
-        parse_verdict("Looks fine to me")
+def test_a_json_object_in_the_text_is_accepted_when_no_structured_reply_arrives():
+    data = {**MEMORY, "decision": "escalate", "answer": "", "note": ""}
+    text = f"Here:\n```json\n{json.dumps(data)}\n```"
+    assert read_reply(None, text, Answer).decision == "escalate"
 
 
-def test_replies():
-    assert parse_reply("ANSWER: English").text == "English"
-    assert parse_reply("ESCALATE: the brief is silent on this") == Reply(
-        "escalate", "the brief is silent on this"
-    )
-    assert parse_reply("I cannot tell.\nESCALATE") == Reply("escalate", "")
-    with pytest.raises(ProtocolError):
-        parse_reply("I think English")
+@pytest.mark.parametrize(
+    ("model", "data", "problem"),
+    [
+        (Verdict, {**MEMORY, "decision": "maybe", "report": "x"}, "approve"),
+        (Verdict, {**MEMORY, "decision": "changes", "report": " "}, "what must change"),
+        (Verdict, {**MEMORY, "decision": "approve"}, "required"),
+        (Verdict, {**MEMORY, "decision": "approve", "report": "", "extra": 1}, "Extra"),
+        (
+            WorkReport,
+            {**MEMORY, "status": "question", "summary": "", "question": ""},
+            "question is empty",
+        ),
+        (
+            WorkReport,
+            {**MEMORY, "status": "done", "summary": "", "question": ""},
+            "summary is empty",
+        ),
+        (Answer, {**MEMORY, "decision": "answer", "answer": "", "note": ""}, "answer is empty"),
+        (LeadPlan, {**MEMORY, "decision": "plan", "tasks": [], "question": ""}, "no tasks"),
+        (
+            CaptainPlan,
+            {**MEMORY, "decision": "question", "assignments": [], "question": ""},
+            "question is empty",
+        ),
+    ],
+)
+def test_replies_that_break_the_schema_are_rejected(model, data, problem):
+    with pytest.raises(ProtocolError, match=problem):
+        read_reply(data, "", model)
 
 
-def test_json_plans_tolerate_prose_and_code_fences():
-    task = '{"title": "T", "description": "D", "assignee": "Ada"}'
-    text = f'Here you go:\n```json\n{{"tasks": [{task}]}}\n```'
-    assert parse_json(text, LeadPlan).tasks[0].assignee == "Ada"
-    assert parse_json('{"question": "Which repo?"}', CaptainPlan).question == "Which repo?"
-
-
-@pytest.mark.parametrize("text", ["no json here", '{"tasks": [{"title": "T"}]}', "{not json}"])
-def test_bad_json_plans_are_rejected(text):
-    with pytest.raises(ProtocolError):
-        parse_json(text, LeadPlan)
+@pytest.mark.parametrize("text", ["APPROVE", "**APPROVE**", "{not json}", ""])
+def test_unstructured_replies_are_rejected(text):
+    with pytest.raises(ProtocolError, match="Expected a structured reply"):
+        read_reply(None, text, Verdict)
 
 
 def test_memory_appends_dated_notes_per_agent_and_team(tmp_path):
@@ -111,18 +160,4 @@ def test_agents_are_told_their_tools_and_not_to_invent_findings():
     assert "You have no tools." in prompt_for([])
     assert "Your only tools are: Read, Grep." in prompt_for(["Read", "Grep"])
     assert "Never describe a check, command, file, commit or result" in prompt_for([])
-
-
-def test_markers_wrapped_in_markdown_are_recognised():
-    """Seen live: QA replied '**APPROVE**' and the task was blocked for a format error."""
-    approved = parse_verdict("**APPROVE**\n\nThe diff changes only `README.md`.")
-    assert (approved.approved, approved.feedback) == (True, "The diff changes only `README.md`.")
-    assert parse_verdict("## CHANGES:\n- add tests").feedback == "- add tests"
-    assert parse_verdict("**APPROVE:** tidy").feedback == "tidy"
-    assert parse_verdict("APPROVED. Tidy work").feedback == "Tidy work"
-    assert parse_reply("ESCALATED: the brief is silent").text == "the brief is silent"
-    assert parse_reply("**ANSWER:** English").text == "English"
-    assert parse_reply("`ESCALATE`") == Reply("escalate", "")
-    assert extract_question("**QUESTION:** which file?") == "which file?"
-    body, notes = split_notes("Done.\n- **NOTE:** tests live in tests/\n**TEAM NOTE:** use tabs")
-    assert (body, notes.agent, notes.team) == ("Done.", ["tests live in tests/"], ["use tabs"])
+    assert "Always reply in the required structured format" in prompt_for([])
