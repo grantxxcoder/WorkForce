@@ -102,8 +102,8 @@ docker compose run --rm api workforce inbox
   curl -X POST http://127.0.0.1:8000/tasks/1/request-changes \
     -H 'Content-Type: application/json' -d '{"text": "What to change"}'
   ```
-- `[blocked, task 1] ...` means a run failed. Fix the cause, then retry by setting the
-  status to `ready` with the transition command above.
+- `[blocked, task 1] ...` means a run failed. Fix the cause, then send the task back to
+  the stage that failed: `docker compose run --rm api workforce retry 1`
 
 To stop a task for good (this also closes any questions still open about it):
 

@@ -111,3 +111,18 @@ def test_agents_are_told_their_tools_and_not_to_invent_findings():
     assert "You have no tools." in prompt_for([])
     assert "Your only tools are: Read, Grep." in prompt_for(["Read", "Grep"])
     assert "Never describe a check, command, file, commit or result" in prompt_for([])
+
+
+def test_markers_wrapped_in_markdown_are_recognised():
+    """Seen live: QA replied '**APPROVE**' and the task was blocked for a format error."""
+    approved = parse_verdict("**APPROVE**\n\nThe diff changes only `README.md`.")
+    assert (approved.approved, approved.feedback) == (True, "The diff changes only `README.md`.")
+    assert parse_verdict("## CHANGES:\n- add tests").feedback == "- add tests"
+    assert parse_verdict("**APPROVE:** tidy").feedback == "tidy"
+    assert parse_verdict("APPROVED. Tidy work").feedback == "Tidy work"
+    assert parse_reply("ESCALATED: the brief is silent").text == "the brief is silent"
+    assert parse_reply("**ANSWER:** English").text == "English"
+    assert parse_reply("`ESCALATE`") == Reply("escalate", "")
+    assert extract_question("**QUESTION:** which file?") == "which file?"
+    body, notes = split_notes("Done.\n- **NOTE:** tests live in tests/\n**TEAM NOTE:** use tabs")
+    assert (body, notes.agent, notes.team) == ("Done.", ["tests live in tests/"], ["use tabs"])

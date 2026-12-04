@@ -111,6 +111,14 @@ def inbox() -> None:
 
 
 @app.command()
+def retry(task_id: int) -> None:
+    """Send a blocked task back to the stage that failed (work, QA or Lead approval)."""
+    with session_scope(_engine(get_settings())) as session:
+        task = Board(session).retry(task_id, actor=OWNER)
+        typer.echo(f"Task {task_id} is back in {task.status.value}")
+
+
+@app.command()
 def cancel(task_id: int, reason: str = "") -> None:
     """Stop a task for good and close any questions still open about it."""
     with session_scope(_engine(get_settings())) as session:

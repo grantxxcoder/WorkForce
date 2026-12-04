@@ -14,7 +14,7 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED}),
     S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED}),
     S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY}),
-    S.BLOCKED: frozenset({S.READY, S.BACKLOG}),
+    S.BLOCKED: frozenset({S.READY, S.BACKLOG, S.IN_QA, S.IN_LEAD_REVIEW}),
     S.DONE: frozenset(),
     S.CANCELLED: frozenset(),
 }
@@ -110,6 +110,22 @@ class Board:
         self._touch(task)
         self.log(task, actor, "status", f"{previous.value} -> {to.value}: {detail}".rstrip(": "))
         return task
+
+    def retry(self, task_id: int, *, actor: str) -> Task:
+        """Send a blocked task back to the stage it was blocked in."""
+        task = self.get_task(task_id)
+        if task.status is not S.BLOCKED:
+            raise BoardError(f"Task {task_id} is not blocked")
+        came_from = next(
+            (
+                event.detail.split(" -> ")[0]
+                for event in reversed(self.events(task_id))
+                if event.kind == "status" and " -> blocked" in event.detail
+            ),
+            S.IN_PROGRESS.value,
+        )
+        stage = S(came_from) if came_from in (S.IN_QA, S.IN_LEAD_REVIEW) else S.READY
+        return self.transition(task_id, stage, actor=actor, detail="Retry")
 
     def with_status(self, status: TaskStatus) -> list[Task]:
         query = select(Task).where(Task.status == status).order_by(col(Task.id))

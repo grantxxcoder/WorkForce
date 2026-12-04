@@ -154,6 +154,11 @@ def create_app(engine: Engine) -> FastAPI:
     def request_changes(task_id: int, body: Text, session: SessionDep) -> Task:
         return OwnerDesk(session).request_changes(task_id, body.text)
 
+    @app.post("/tasks/{task_id}/retry")
+    def retry_task(task_id: int, session: SessionDep) -> Task:
+        """Send a blocked task back to the stage that failed."""
+        return Board(session).retry(task_id, actor=OWNER)
+
     @app.post("/tasks/{task_id}/cancel")
     def cancel_task(task_id: int, body: Reason, session: SessionDep) -> Task:
         return OwnerDesk(session).cancel(task_id, body.text)

@@ -86,3 +86,18 @@ def test_release_interrupted_blocks_in_progress_tasks(board, ids):
     board.transition(task_id, S.IN_PROGRESS, actor="Ada")
     assert board.release_interrupted(actor="d") == 1
     assert board.get_task(task_id).status is S.BLOCKED
+
+
+def test_retry_returns_a_task_to_the_stage_it_was_blocked_in(board, ids):
+    task_id = ready_task(board, ids.alpha, ids.ada)
+    with pytest.raises(BoardError):
+        board.retry(task_id, actor="owner")  # not blocked
+
+    board.transition(task_id, S.IN_PROGRESS, actor="Ada")
+    board.transition(task_id, S.BLOCKED, actor="Ada", detail="boom")
+    assert board.retry(task_id, actor="owner").status is S.READY
+
+    for status in (S.IN_PROGRESS, S.IN_QA, S.IN_LEAD_REVIEW):
+        board.transition(task_id, status, actor="x")
+    board.transition(task_id, S.BLOCKED, actor="Lena", detail="no verdict")
+    assert board.retry(task_id, actor="owner").status is S.IN_LEAD_REVIEW
