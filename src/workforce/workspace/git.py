@@ -20,13 +20,28 @@ class GitWorkspace:
     def sync_clone(self, owner: str, repo: str, *, token: str) -> Path:
         """Clone the repo on first use, otherwise fetch. Returns the clone path."""
         clone = self._repos_dir / owner / repo
-        if (clone / ".git").exists():
+        if clone.exists() and not self._is_healthy(clone):
+            shutil.rmtree(clone)  # left broken by an interrupted run; start again
+        if clone.exists():
             self._git(clone, "fetch", "--prune", "origin", token=token)
         else:
-            clone.parent.mkdir(parents=True, exist_ok=True)
-            url = f"{self._remote_base}/{owner}/{repo}"
-            self._git(clone.parent, "clone", url, clone.name, token=token)
+            self._clone(f"{self._remote_base}/{owner}/{repo}", clone, token=token)
         return clone
+
+    def _clone(self, url: str, clone: Path, *, token: str) -> None:
+        """Clone into a scratch directory and rename, so a clone is never half there."""
+        partial = clone.with_name(f"{clone.name}.partial")
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        self._git(partial.parent, "clone", url, partial.name, token=token)
+        partial.rename(clone)
+
+    def _is_healthy(self, clone: Path) -> bool:
+        try:
+            self._git(clone, "rev-parse", "--verify", "HEAD")
+        except GitError:
+            return False
+        return True
 
     def add_worktree(self, clone: Path, *, name: str, branch: str, base_branch: str) -> Path:
         """Create a fresh worktree on ``branch``, starting from the remote base branch."""
