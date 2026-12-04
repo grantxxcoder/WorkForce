@@ -8,16 +8,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import Notes, split_notes
 from workforce.agents.runner import AgentOutcome, AgentRequest, AgentRunner
+from workforce.db import session_scope
 from workforce.github.auth import TokenProvider
 from workforce.github.client import GitHubClient
 from workforce.labels import format_label
 from workforce.memory import MemoryStore
-from workforce.models import Agent, Project, Role, Team
+from workforce.models import Agent, Project, Role, Team, Transcript, pk
 from workforce.workspace.git import GitWorkspace
 
 _MAX_DIFF_CHARS = 20_000
@@ -70,8 +72,29 @@ def slug(text: str) -> str:
 class Staff:
     """Runs agents with their memory loaded and their workspace prepared."""
 
-    def __init__(self, deps: Deps) -> None:
+    def __init__(self, engine: Engine, deps: Deps) -> None:
+        self._engine = engine
         self.deps = deps
+
+    def run(self, actor: Actor, request: AgentRequest, *, about: str) -> AgentOutcome:
+        """Run the agent, record the exchange, file its notes, and return the outcome."""
+        outcome = self.deps.runner.run(request)
+        with session_scope(self._engine) as session:
+            session.add(
+                Transcript(
+                    agent_id=pk(actor.agent),
+                    agent_label=actor.label,
+                    about=about,
+                    prompt=request.prompt,
+                    reply=outcome.summary,
+                    ok=outcome.ok,
+                    cost_usd=outcome.cost_usd,
+                    turns=outcome.turns,
+                )
+            )
+        summary, notes = split_notes(outcome.summary)
+        self.remember(actor, notes)
+        return replace(outcome, summary=summary)
 
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
@@ -87,16 +110,13 @@ class Staff:
         if actor.team is not None:
             self.deps.memory.remember_for_team(actor.team.name, notes.team)
 
-    def finish(self, actor: Actor, outcome: AgentOutcome) -> AgentOutcome:
-        """File any notes the agent left and return the outcome without them."""
-        summary, notes = split_notes(outcome.summary)
-        self.remember(actor, notes)
-        return replace(outcome, summary=summary)
-
-    def consult(self, actor: Actor, prompt: str, *, ref: str | None = None) -> AgentOutcome:
+    def consult(
+        self, actor: Actor, prompt: str, *, about: str, ref: str | None = None
+    ) -> AgentOutcome:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
-            outcome = self.deps.runner.run(
+            return self.run(
+                actor,
                 AgentRequest(
                     system_prompt=self.system_prompt(actor),
                     prompt=prompt,
@@ -106,9 +126,9 @@ class Staff:
                     model=actor.role.model,
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
-                )
+                ),
+                about=about,
             )
-        return self.finish(actor, outcome)
 
     def diff(self, project: Project, branch: str) -> str:
         git = self.deps.git

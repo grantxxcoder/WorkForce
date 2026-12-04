@@ -73,8 +73,15 @@ The interactive API page is at http://127.0.0.1:8000/docs.
 docker compose run --rm api workforce tell "Add a CONTRIBUTING.md to GymGrowth explaining how to set up and run the project."
 ```
 
-Watch it happen: `docker compose logs -f --since 1m worker`. You will see the Captain
-plan, the Lead plan, the engineer work, QA review and the Lead approve, in that order.
+Watch the conversation as it happens (Ctrl+C to stop watching):
+
+```bash
+docker compose run --rm api workforce log --follow
+```
+
+Each entry shows which agent ran, what it was asked and exactly what it replied. You
+should see the Captain plan, the Lead plan, the engineer work, QA review and the Lead
+approve, in that order.
 
 See what is waiting on you:
 
@@ -97,6 +104,12 @@ docker compose run --rm api workforce inbox
   ```
 - `[blocked, task 1] ...` means a run failed. Fix the cause, then retry by setting the
   status to `ready` with the transition command above.
+
+To stop a task for good (this also closes any questions still open about it):
+
+```bash
+docker compose run --rm api workforce cancel 1 --reason "Why"
+```
 
 To skip the Captain and brief a team's Lead directly:
 
@@ -128,6 +141,7 @@ docker compose up -d
 | Start again | `docker compose up -d` |
 | Apply new code | `git pull && docker compose build && docker compose up -d` |
 | What needs me? | `docker compose run --rm api workforce inbox` |
+| Who said what? | `docker compose run --rm api workforce log` (add `--follow` to watch live) |
 | Apply seed changes | `docker compose run --rm api workforce seed /config/seed.toml` |
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |
 

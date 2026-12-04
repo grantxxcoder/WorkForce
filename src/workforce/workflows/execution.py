@@ -98,7 +98,8 @@ class Execution:
             start_point=f"origin/{branch if resuming else project.default_branch}",
         )
         try:
-            outcome = deps.runner.run(
+            outcome = self._staff.run(
+                actor,
                 AgentRequest(
                     system_prompt=self._staff.system_prompt(actor),
                     prompt=assignment.prompt,
@@ -108,9 +109,9 @@ class Execution:
                     model=actor.role.model,
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
-                )
+                ),
+                about=f"task:{task.id}",
             )
-            outcome = self._staff.finish(actor, outcome)
             return self._deliver(assignment, outcome, worktree, branch)
         finally:
             deps.git.remove_worktree(clone, worktree)

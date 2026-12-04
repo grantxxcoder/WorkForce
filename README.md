@@ -44,9 +44,15 @@ backlog -> ready -> in_progress -> in_qa -> in_lead_review -> awaiting_signoff -
 ### Questions
 
 Anyone who is unsure asks exactly one level up and never guesses. The superior either
-answers or passes the question up again; only what the Captain cannot settle reaches
-you (`workforce inbox`, then `workforce answer <id> "..."`). Your answer is relayed back
-down, and the blocked work resumes by itself.
+answers or passes the question up again, word for word: it may attach one short note,
+marked as its own, but can never rewrite what was asked. Only what the Captain cannot
+settle reaches you (`workforce inbox`, then `workforce answer <id> "..."`). Your answer
+is relayed back down unchanged, and the blocked work resumes by itself.
+
+### Transcripts
+
+Every agent run is recorded: who ran, what it was asked and exactly what it replied.
+Read it with `workforce log`, or watch live with `workforce log --follow`.
 
 ### Memory
 
@@ -68,6 +74,10 @@ Rules are enforced in code, not left to the prompt:
   the whole change to be discarded.
 - **Chain of command:** work is delegated only to the level directly below, questions
   go only to the level directly above, and nobody reviews their own work.
+- **No invented facts:** every agent is told which tools it has and that it may report
+  only what it actually saw. Questions and answers travel between levels word for word,
+  so nobody can embellish them on the way.
+- **Reviewers only review:** a Lead cannot assign tasks to a reviewer; review is automatic.
 - **No endless loops:** work sent back three times stops and asks for a decision; a plan
   or review that cannot be used fails visibly in your inbox instead of being retried.
 - **Cost:** every run is capped by its role's `task_budget_usd` and `max_turns`, and

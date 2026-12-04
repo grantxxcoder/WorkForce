@@ -14,6 +14,7 @@ from workforce.api.schemas import (
     BriefCreate,
     InboxView,
     QuestionView,
+    Reason,
     TaskAssign,
     TaskCreate,
     TaskDetail,
@@ -21,7 +22,7 @@ from workforce.api.schemas import (
     Text,
 )
 from workforce.board.service import Board, BoardError, NotFoundError
-from workforce.chain import OWNER
+from workforce.chain import OWNER, ChainOfCommand
 from workforce.db import session_scope
 from workforce.labels import agent_label
 from workforce.models import (
@@ -33,6 +34,7 @@ from workforce.models import (
     Task,
     TaskStatus,
     Team,
+    Transcript,
 )
 from workforce.owner import OwnerDesk
 
@@ -68,6 +70,7 @@ def create_app(engine: Engine) -> FastAPI:
             question=question,
             asker=agent_label(session, question.asker_id),
             recipient=agent_label(session, question.recipient_id),
+            about=ChainOfCommand(session).about(question),
         )
 
     @app.get("/agents")
@@ -150,5 +153,22 @@ def create_app(engine: Engine) -> FastAPI:
     @app.post("/tasks/{task_id}/request-changes")
     def request_changes(task_id: int, body: Text, session: SessionDep) -> Task:
         return OwnerDesk(session).request_changes(task_id, body.text)
+
+    @app.post("/tasks/{task_id}/cancel")
+    def cancel_task(task_id: int, body: Reason, session: SessionDep) -> Task:
+        return OwnerDesk(session).cancel(task_id, body.text)
+
+    @app.get("/transcripts")
+    def list_transcripts(
+        session: SessionDep, after_id: int = 0, limit: int = 50
+    ) -> list[Transcript]:
+        """Every agent run in order: what it was asked and what it replied."""
+        query = (
+            select(Transcript)
+            .where(col(Transcript.id) > after_id)
+            .order_by(col(Transcript.id))
+            .limit(min(limit, 200))
+        )
+        return list(session.exec(query))
 
     return app

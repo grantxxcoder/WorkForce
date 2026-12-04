@@ -16,7 +16,11 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY}),
     S.BLOCKED: frozenset({S.READY, S.BACKLOG}),
     S.DONE: frozenset(),
+    S.CANCELLED: frozenset(),
 }
+# A task can be cancelled at any point except while an agent is running it or once done.
+for _status in (S.BACKLOG, S.READY, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.BLOCKED):
+    ALLOWED_TRANSITIONS[_status] |= {S.CANCELLED}
 
 
 class BoardError(Exception):

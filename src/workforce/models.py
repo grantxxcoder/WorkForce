@@ -38,6 +38,7 @@ class TaskStatus(StrEnum):
     AWAITING_SIGNOFF = "awaiting_signoff"
     BLOCKED = "blocked"
     DONE = "done"
+    CANCELLED = "cancelled"
 
 
 class QuestionStatus(StrEnum):
@@ -172,3 +173,18 @@ class Question(SQLModel, table=True):
     directive_id: int | None = Field(default=None, foreign_key="directive.id")
     created_at: datetime = Field(default_factory=utcnow)
     answered_at: datetime | None = None
+
+
+class Transcript(SQLModel, table=True):
+    """One agent run: what it was asked and exactly what it replied."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="agent.id", index=True)
+    agent_label: str
+    about: str = Field(index=True)  # the job, for example "task:3" or "question:7"
+    prompt: str
+    reply: str
+    ok: bool
+    cost_usd: float = 0.0
+    turns: int = 0
+    created_at: datetime = Field(default_factory=utcnow)

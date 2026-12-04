@@ -80,6 +80,14 @@ class OwnerDesk:
         board.log(task, OWNER, "feedback", feedback)
         return board.transition(task_id, TaskStatus.READY, actor=OWNER, detail="Changes requested")
 
+    def cancel(self, task_id: int, reason: str = "") -> Task:
+        """Stop a task for good and close any questions still open about it."""
+        task = Board(self._session).transition(
+            task_id, TaskStatus.CANCELLED, actor=OWNER, detail=reason
+        )
+        ChainOfCommand(self._session).withdraw_for_task(task_id, reason="Task cancelled")
+        return task
+
     def inbox(self) -> Inbox:
         board = Board(self._session)
         waiting_on_answer = select(Question.task_id).where(

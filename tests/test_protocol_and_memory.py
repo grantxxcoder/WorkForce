@@ -5,6 +5,7 @@ from workforce.agents.protocol import (
     CaptainPlan,
     LeadPlan,
     ProtocolError,
+    Reply,
     extract_question,
     parse_json,
     parse_reply,
@@ -40,7 +41,10 @@ def test_verdicts():
 
 def test_replies():
     assert parse_reply("ANSWER: English").text == "English"
-    assert parse_reply("ESCALATE: which language?").kind == "escalate"
+    assert parse_reply("ESCALATE: the brief is silent on this") == Reply(
+        "escalate", "the brief is silent on this"
+    )
+    assert parse_reply("I cannot tell.\nESCALATE") == Reply("escalate", "")
     with pytest.raises(ProtocolError):
         parse_reply("I think English")
 
@@ -95,3 +99,15 @@ def test_every_agent_is_told_how_the_workplace_runs():
     assert "Nobody has a shell or git" in prompt
     assert "opens one pull request" in prompt
     assert prompt.startswith("You are Ada, a Engineer.")
+
+
+def test_agents_are_told_their_tools_and_not_to_invent_findings():
+    """Seen live: a Captain with no tools reported commits and command output it never saw."""
+
+    def prompt_for(tools: list[str]) -> str:
+        role = Role(name="R", purpose="P.", instructions="I.", model="m", allowed_tools=tools)
+        return build_system_prompt(Agent(name="A", role_id=1), role, agent_notes="", team_notes="")
+
+    assert "You have no tools." in prompt_for([])
+    assert "Your only tools are: Read, Grep." in prompt_for(["Read", "Grep"])
+    assert "Never describe a check, command, file, commit or result" in prompt_for([])

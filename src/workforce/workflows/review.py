@@ -80,7 +80,8 @@ class Review:
             if is_qa
             else lead_review_prompt(task, qa_report)
         )
-        outcome = self._staff.consult(actor, prompt, ref=f"origin/{task.branch}")
+        about = f"{'qa' if is_qa else 'approval'}:{task_id}"
+        outcome = self._staff.consult(actor, prompt, about=about, ref=f"origin/{task.branch}")
         if not outcome.ok:
             raise RuntimeError(f"Reviewer stopped with an error: {outcome.summary}")
         verdict = parse_verdict(outcome.summary)
