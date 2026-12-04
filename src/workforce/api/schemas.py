@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from workforce.models import Brief, Directive, Question, Task, TaskEvent, TaskStatus
+from workforce.models import Agent, Brief, Directive, Question, Task, TaskEvent, TaskStatus
 
 
 class TaskCreate(BaseModel):
@@ -22,7 +22,19 @@ class TaskTransition(BaseModel):
 
 class TaskDetail(BaseModel):
     task: Task
+    assignee: str | None
     events: list[TaskEvent]
+
+
+class AgentView(BaseModel):
+    agent: Agent
+    label: str
+
+
+class QuestionView(BaseModel):
+    question: Question
+    asker: str
+    recipient: str
 
 
 class BoardView(BaseModel):
@@ -40,7 +52,7 @@ class BriefCreate(BaseModel):
 
 
 class InboxView(BaseModel):
-    questions: list[Question]
+    questions: list[QuestionView]
     awaiting_signoff: list[Task]
     blocked: list[Task]
     failed_directives: list[Directive]

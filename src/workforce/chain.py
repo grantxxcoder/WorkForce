@@ -3,6 +3,7 @@
 from sqlmodel import Session, col, select
 
 from workforce.board.service import Board
+from workforce.labels import OWNER as OWNER
 from workforce.models import (
     Agent,
     AgentKind,
@@ -14,8 +15,6 @@ from workforce.models import (
     TaskStatus,
     utcnow,
 )
-
-OWNER = "owner"
 
 
 class ChainOfCommand:
@@ -106,7 +105,7 @@ class ChainOfCommand:
         else:
             query = query.where(Question.directive_id == directive_id)
         rows = self._session.exec(query.order_by(col(Question.id)))
-        return [(row.text, f"{row.answer} (answered by {row.answered_by})") for row in rows]
+        return [(row.text, f"{row.answer} [from {row.answered_by}]") for row in rows]
 
     def _new(self, asker: Agent, text: str) -> Question:
         assert asker.id is not None

@@ -10,7 +10,8 @@ from workforce.agents.prompts import answer_prompt
 from workforce.agents.protocol import parse_reply
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.models import Agent, Brief, Directive, Question, QuestionStatus, Task
+from workforce.labels import agent_label
+from workforce.models import Brief, Directive, Question, QuestionStatus, Task
 from workforce.workflows.base import Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
@@ -46,10 +47,9 @@ class Answering:
                 return
             chain = ChainOfCommand(session)
             actor = load_actor(session, question.recipient_id)
-            asker = session.get_one(Agent, question.asker_id)
             subject = chain.subject_of(question)
             prompt = answer_prompt(
-                asker=asker.name,
+                asker=agent_label(session, question.asker_id),
                 question=question.text,
                 context=_describe_subject(session, subject),
                 clarifications=chain.clarifications(
@@ -67,9 +67,7 @@ class Answering:
         with session_scope(self._engine) as session:
             question = session.get_one(Question, question_id)
             if reply.kind == "answer":
-                ChainOfCommand(session).answer(
-                    question_id, reply.text, answered_by=actor.agent.name
-                )
+                ChainOfCommand(session).answer(question_id, reply.text, answered_by=actor.label)
             else:
                 self._pass_up(session, question, reply.text, "escalated")
 

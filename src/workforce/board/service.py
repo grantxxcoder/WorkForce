@@ -2,6 +2,7 @@
 
 from sqlmodel import Session, col, select
 
+from workforce.labels import agent_label
 from workforce.models import Agent, Task, TaskEvent, TaskStatus, Team, utcnow
 
 S = TaskStatus
@@ -88,7 +89,7 @@ class Board:
             raise BoardError(f"Task {task_id} is {task.status.value}; it cannot be reassigned")
         task.assignee_id = agent_id
         self._touch(task)
-        self.log(task, actor, "assigned", agent.name)
+        self.log(task, actor, "assigned", agent_label(self._session, agent_id))
         return task
 
     def transition(self, task_id: int, to: TaskStatus, *, actor: str, detail: str = "") -> Task:

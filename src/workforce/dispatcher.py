@@ -11,6 +11,7 @@ from sqlmodel import Session
 
 from workforce.board.service import Board
 from workforce.db import session_scope
+from workforce.labels import agent_label
 from workforce.workflows.base import Job
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,9 @@ class Dispatcher:
                 continue
             if job.agent_id is not None and any(job.agent_id == o.agent_id for o in active):
                 continue  # that agent is busy; one job per agent at a time
-            log.info("Starting %s", job.key)
+            with session_scope(self._engine) as session:
+                who = agent_label(session, job.agent_id) if job.agent_id else "system"
+            log.info("Starting %s by %s", job.key, who)
             self._running[self._pool.submit(job.run)] = job
             started += 1
         return started
