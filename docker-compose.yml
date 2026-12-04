@@ -1,0 +1,19 @@
+x-common: &common
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  volumes:
+    - ./data:/data
+    - ./config:/config:ro
+    - ./secrets:/secrets:ro
+
+services:
+  api:
+    <<: *common
+    command: ["workforce", "serve", "--host", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:8000:8000"   # this machine only
+
+  worker:
+    <<: *common
+    command: ["workforce", "worker"]

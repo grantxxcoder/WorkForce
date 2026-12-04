@@ -1,0 +1,101 @@
+"""Git plumbing: one clone per repo, one isolated worktree and branch per task."""
+
+import base64
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+
+class GitError(RuntimeError):
+    pass
+
+
+class GitWorkspace:
+    def __init__(self, *, repos_dir: Path, worktrees_dir: Path, remote_base: str) -> None:
+        self._repos_dir = repos_dir
+        self._worktrees_dir = worktrees_dir
+        self._remote_base = remote_base.rstrip("/")
+
+    def sync_clone(self, owner: str, repo: str, *, token: str) -> Path:
+        """Clone the repo on first use, otherwise fetch. Returns the clone path."""
+        clone = self._repos_dir / owner / repo
+        if (clone / ".git").exists():
+            self._git(clone, "fetch", "--prune", "origin", token=token)
+        else:
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            url = f"{self._remote_base}/{owner}/{repo}"
+            self._git(clone.parent, "clone", url, clone.name, token=token)
+        return clone
+
+    def add_worktree(self, clone: Path, *, name: str, branch: str, base_branch: str) -> Path:
+        """Create a fresh worktree on ``branch``, starting from the remote base branch."""
+        worktree = self._worktrees_dir / name
+        self.remove_worktree(clone, worktree)
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        self._git(clone, "worktree", "add", "-B", branch, str(worktree), f"origin/{base_branch}")
+        return worktree
+
+    def remove_worktree(self, clone: Path, worktree: Path) -> None:
+        if worktree.exists():
+            self._git(clone, "worktree", "remove", "--force", str(worktree))
+        shutil.rmtree(worktree, ignore_errors=True)
+        self._git(clone, "worktree", "prune")
+
+    def changed_files(self, worktree: Path) -> list[str]:
+        """Paths (relative, POSIX) that differ from HEAD, including untracked files."""
+        output = self._git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
+        entries = [entry for entry in output.split("\0") if entry]
+        paths: list[str] = []
+        skip_next = False
+        for entry in entries:
+            if skip_next:  # the original path of a rename; the new path was already recorded
+                skip_next = False
+                paths.append(entry)
+                continue
+            status, path = entry[:2], entry[3:]
+            paths.append(path)
+            skip_next = "R" in status or "C" in status
+        return sorted(set(paths))
+
+    def discard_changes(self, worktree: Path) -> None:
+        self._git(worktree, "reset", "--hard")
+        self._git(worktree, "clean", "-fd")
+
+    def commit_all(self, worktree: Path, *, message: str, author: str, email: str) -> None:
+        self._git(worktree, "add", "-A")
+        self._git(
+            worktree, "-c", f"user.name={author}", "-c", f"user.email={email}",
+            "commit", "-m", message,
+        )  # fmt: skip
+
+    def push(self, worktree: Path, branch: str, *, token: str) -> None:
+        # Force is safe here: task branches are owned by exactly one agent, and a
+        # retried task must replace its earlier attempt.
+        self._git(worktree, "push", "--force", "origin", f"{branch}:{branch}", token=token)
+
+    def _git(self, cwd: Path, *args: str, token: str = "") -> str:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            env=_git_env(token),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise GitError(f"git {args[0]} failed: {result.stderr.strip()}")
+        return result.stdout
+
+
+def _git_env(token: str) -> dict[str, str]:
+    """Pass the token through the environment so it never appears in argv or on disk."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        env |= {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.extraheader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+        }
+    return env
