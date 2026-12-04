@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+data/
+*.pem
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+config/seed.toml
+secrets/
