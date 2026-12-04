@@ -1,0 +1,129 @@
+"""Board rules: who may move a task where, and the audit trail of every change."""
+
+from sqlmodel import Session, col, select
+
+from workforce.models import Agent, Task, TaskEvent, TaskStatus, Team, utcnow
+
+S = TaskStatus
+
+ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
+    S.BACKLOG: frozenset({S.READY}),
+    S.READY: frozenset({S.IN_PROGRESS, S.BACKLOG}),
+    S.IN_PROGRESS: frozenset({S.IN_REVIEW, S.BLOCKED, S.READY}),
+    S.BLOCKED: frozenset({S.READY, S.BACKLOG}),
+    S.IN_REVIEW: frozenset({S.DONE, S.READY}),
+    S.DONE: frozenset(),
+}
+
+
+class BoardError(Exception):
+    """A request that breaks a board rule."""
+
+
+class NotFoundError(BoardError):
+    pass
+
+
+class InvalidTransitionError(BoardError):
+    pass
+
+
+class Board:
+    """All task mutations go through here so that every one of them is logged."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_task(self, task_id: int) -> Task:
+        task = self._session.get(Task, task_id)
+        if task is None:
+            raise NotFoundError(f"Task {task_id} does not exist")
+        return task
+
+    def list_tasks(self, project_id: int | None = None) -> list[Task]:
+        query = select(Task).order_by(col(Task.id))
+        if project_id is not None:
+            query = query.where(Task.project_id == project_id)
+        return list(self._session.exec(query))
+
+    def events(self, task_id: int) -> list[TaskEvent]:
+        query = select(TaskEvent).where(TaskEvent.task_id == task_id).order_by(col(TaskEvent.id))
+        return list(self._session.exec(query))
+
+    def create_task(
+        self, *, team_id: int, title: str, description: str = "", created_by: str
+    ) -> Task:
+        team = self._session.get(Team, team_id)
+        if team is None:
+            raise NotFoundError(f"Team {team_id} does not exist")
+        task = Task(
+            project_id=team.project_id,
+            team_id=team_id,
+            title=title,
+            description=description,
+            created_by=created_by,
+        )
+        self._session.add(task)
+        self._session.flush()
+        self.log(task, created_by, "created", title)
+        return task
+
+    def assign(self, task_id: int, agent_id: int, *, actor: str) -> Task:
+        task = self.get_task(task_id)
+        agent = self._session.get(Agent, agent_id)
+        if agent is None:
+            raise NotFoundError(f"Agent {agent_id} does not exist")
+        if agent.team_id != task.team_id:
+            raise BoardError(f"{agent.name} is not on the team that owns task {task_id}")
+        if task.status in (S.IN_PROGRESS, S.DONE):
+            raise BoardError(f"Task {task_id} is {task.status.value}; it cannot be reassigned")
+        task.assignee_id = agent_id
+        self._touch(task)
+        self.log(task, actor, "assigned", agent.name)
+        return task
+
+    def transition(self, task_id: int, to: TaskStatus, *, actor: str, detail: str = "") -> Task:
+        task = self.get_task(task_id)
+        if to not in ALLOWED_TRANSITIONS[task.status]:
+            raise InvalidTransitionError(
+                f"Task {task_id} cannot move from {task.status.value} to {to.value}"
+            )
+        if to is S.IN_PROGRESS and task.assignee_id is None:
+            raise BoardError(f"Task {task_id} has no assignee")
+        previous = task.status
+        task.status = to
+        task.blocked_reason = detail if to is S.BLOCKED else None
+        self._touch(task)
+        self.log(task, actor, "status", f"{previous.value} -> {to.value}: {detail}".rstrip(": "))
+        return task
+
+    def claim_next_ready(self, *, actor: str) -> Task | None:
+        """Start the oldest ready task whose assignee is not already busy."""
+        busy = select(Task.assignee_id).where(Task.status == S.IN_PROGRESS)
+        query = (
+            select(Task)
+            .where(Task.status == S.READY)
+            .where(col(Task.assignee_id).is_not(None))
+            .where(col(Task.assignee_id).not_in(busy))
+            .order_by(col(Task.id))
+        )
+        task = self._session.exec(query).first()
+        if task is None or task.id is None:
+            return None
+        return self.transition(task.id, S.IN_PROGRESS, actor=actor)
+
+    def release_interrupted(self, *, actor: str) -> int:
+        """Block tasks left in progress by a worker that stopped mid-run."""
+        stranded = list(self._session.exec(select(Task).where(Task.status == S.IN_PROGRESS)))
+        for task in stranded:
+            assert task.id is not None
+            self.transition(task.id, S.BLOCKED, actor=actor, detail="Worker stopped mid-task")
+        return len(stranded)
+
+    def log(self, task: Task, actor: str, kind: str, detail: str = "") -> None:
+        assert task.id is not None
+        self._session.add(TaskEvent(task_id=task.id, actor=actor, kind=kind, detail=detail))
+
+    def _touch(self, task: Task) -> None:
+        task.updated_at = utcnow()
+        self._session.add(task)

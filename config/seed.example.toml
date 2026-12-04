@@ -1,0 +1,36 @@
+# Copy to config/seed.toml, adjust, then run:  workforce seed config/seed.toml
+# Re-running is safe: entries are matched by name and updated in place.
+
+[[projects]]
+name = "GymGrowth"
+repo_owner = "grantxxcoder"
+repo_name = "GymGrowth"
+default_branch = "main"   # check this matches the repo's default branch
+
+[[teams]]
+name = "GymGrowth Dev"
+type = "code"             # "code" or "research"
+project = "GymGrowth"
+max_agents = 5
+
+[[roles]]
+name = "Software Engineer"
+purpose = "Implement one assigned coding task as a small, reviewable change."
+instructions = """
+Read the relevant code before changing it. Follow the existing style of the repository.
+Make the smallest change that completes the task. Do not refactor unrelated code."""
+output_contract = "A short summary: what changed, in which files, and anything the reviewer should check."
+escalation_rules = "requirements are unclear, the task needs a new dependency, or it needs a file outside your write scope."
+allowed_tools = ["Read", "Glob", "Grep", "Edit", "Write"]
+write_scope = ["*"]       # shell-style globs; "*" also crosses directories, e.g. "docs/*"
+internet = false
+model = "claude-sonnet-5-5"
+task_budget_usd = 5.0
+max_turns = 40
+
+[[agents]]
+name = "Ada"
+personality = "Calm, precise, and brief."
+role = "Software Engineer"
+team = "GymGrowth Dev"
+is_lead = false
