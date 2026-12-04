@@ -12,16 +12,23 @@ import uvicorn
 from sqlalchemy import Engine
 
 from workforce.agents.runner import ClaudeAgentRunner
-from workforce.api.app import OWNER_ACTOR, create_app
+from workforce.api.app import create_app
 from workforce.board.service import Board
+from workforce.chain import OWNER
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
 from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
+from workforce.memory import MemoryStore
 from workforce.models import TaskStatus
+from workforce.owner import OwnerDesk
 from workforce.seed import seed_from_file
-from workforce.worker import TaskWorker, WorkerDeps
+from workforce.workflows.answering import Answering
+from workforce.workflows.base import Deps, Staff
+from workforce.workflows.execution import Execution
+from workforce.workflows.planning import Planning
+from workforce.workflows.review import Review
 from workforce.workspace.git import GitWorkspace
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -42,10 +49,60 @@ def seed(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)]) -> 
     typer.echo(f"Seeded from {path}")
 
 
+@app.command("reset-db")
+def reset_db(yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion.")] = False) -> None:
+    """Delete the database (board, questions, history). Memory files and repos are kept."""
+    if not yes:
+        raise typer.BadParameter("This deletes all board data. Pass --yes to confirm.")
+    database = get_settings().database_path
+    for path in (
+        database,
+        database.with_name(database.name + "-wal"),
+        database.with_name(database.name + "-shm"),
+    ):
+        path.unlink(missing_ok=True)
+    typer.echo(f"Deleted {database}. Run `workforce seed` next.")
+
+
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Run the board API."""
     uvicorn.run(create_app(_engine(get_settings())), host=host, port=port)
+
+
+@app.command()
+def tell(text: str) -> None:
+    """Ask the Captain for something."""
+    with session_scope(_engine(get_settings())) as session:
+        directive = OwnerDesk(session).direct(text)
+        typer.echo(f"Directive {directive.id} sent to the Captain")
+
+
+@app.command()
+def answer(question_id: int, text: str) -> None:
+    """Answer a question that is waiting on you."""
+    with session_scope(_engine(get_settings())) as session:
+        OwnerDesk(session).answer(question_id, text)
+        typer.echo(f"Answered question {question_id}")
+
+
+@app.command()
+def inbox() -> None:
+    """Show everything waiting on you."""
+    with session_scope(_engine(get_settings())) as session:
+        items = OwnerDesk(session).inbox()
+        if items.is_empty:
+            typer.echo("Nothing needs you right now.")
+        for question in items.questions:
+            typer.echo(f"[question {question.id}] {question.text}")
+        for task in items.awaiting_signoff:
+            typer.echo(f"[sign-off, task {task.id}] {task.title}: {task.pr_url}")
+        for task in items.blocked:
+            typer.echo(f"[blocked, task {task.id}] {task.title}: {task.blocked_reason}")
+        for directive in items.failed_directives:
+            typer.echo(f"[failed directive {directive.id}] {directive.detail}")
+        for brief in items.failed_briefs:
+            typer.echo(f"[failed brief {brief.id}] {brief.detail}")
 
 
 @app.command("add-task")
@@ -55,40 +112,50 @@ def add_task(
     description: str = "",
     assignee_id: Annotated[int | None, typer.Option(help="Assign and mark ready.")] = None,
 ) -> None:
-    """Add a task to the board. With --assignee-id it is picked up straight away."""
+    """Add a task to the board yourself. With --assignee-id it is picked up straight away."""
     with session_scope(_engine(get_settings())) as session:
         board = Board(session)
         task = board.create_task(
-            team_id=team_id, title=title, description=description, created_by=OWNER_ACTOR
+            team_id=team_id, title=title, description=description, created_by=OWNER
         )
         assert task.id is not None
         if assignee_id is not None:
-            board.assign(task.id, assignee_id, actor=OWNER_ACTOR)
-            board.transition(task.id, TaskStatus.READY, actor=OWNER_ACTOR)
+            board.assign(task.id, assignee_id, actor=OWNER)
+            board.transition(task.id, TaskStatus.READY, actor=OWNER)
         typer.echo(f"Created task {task.id} ({task.status.value})")
 
 
 @app.command()
 def worker() -> None:
-    """Run the dispatcher: starts agents on ready tasks until interrupted."""
+    """Run the dispatcher: starts agents when there is work, until interrupted."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = get_settings()
     engine = _engine(settings)
     http = httpx.Client(timeout=30)
     tokens = build_token_provider(settings, http)
-    deps = WorkerDeps(
-        runner=ClaudeAgentRunner(),
-        git=GitWorkspace(
-            repos_dir=settings.repos_dir.resolve(),
-            worktrees_dir=settings.worktrees_dir.resolve(),
-            remote_base=settings.github_base_url,
-        ),
-        github=GitHubClient(http, tokens, settings.github_api_url),
-        tokens=tokens,
+    staff = Staff(
+        Deps(
+            runner=ClaudeAgentRunner(),
+            git=GitWorkspace(
+                repos_dir=settings.repos_dir.resolve(),
+                worktrees_dir=settings.worktrees_dir.resolve(),
+                remote_base=settings.github_base_url,
+            ),
+            github=GitHubClient(http, tokens, settings.github_api_url),
+            tokens=tokens,
+            memory=MemoryStore(settings.memory_dir.resolve()),
+            max_review_rounds=settings.max_review_rounds,
+        )
     )
     dispatcher = Dispatcher(
         engine,
-        TaskWorker(engine, deps),
+        # Most urgent first: unblock people, finish work in flight, then start new work.
+        [
+            Answering(engine, staff),
+            Review(engine, staff),
+            Planning(engine, staff),
+            Execution(engine, staff),
+        ],
         max_running=settings.max_running_agents,
         poll_interval=settings.poll_interval_seconds,
     )

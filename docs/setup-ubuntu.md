@@ -67,24 +67,57 @@ docker compose up -d
 Check it is alive: `curl http://127.0.0.1:8000/health` should print `{"status":"ok"}`.
 The interactive API page is at http://127.0.0.1:8000/docs.
 
-## 5. Run the first task
+## 5. Give the Captain something to do
 
 ```bash
-docker compose run --rm api workforce add-task 1 \
-  "Add a CONTRIBUTING.md" \
-  --description "Create CONTRIBUTING.md at the repo root explaining how to set up and run the project, based on what the README and code show." \
-  --assignee-id 1
+docker compose run --rm api workforce tell "Add a CONTRIBUTING.md to GymGrowth explaining how to set up and run the project."
 ```
 
-Watch the agent work: `docker compose logs -f worker`.
-See the result: `curl http://127.0.0.1:8000/tasks/1`. When `status` is `in_review`,
-`pr_url` links to the pull request on GymGrowth.
+Watch it happen: `docker compose logs -f --since 1m worker`. You will see the Captain
+plan, the Lead plan, the engineer work, QA review and the Lead approve, in that order.
 
-If `status` is `blocked`, `blocked_reason` says why. Fix the cause, then retry:
+See what is waiting on you:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/tasks/1/transition \
-  -H 'Content-Type: application/json' -d '{"status": "ready"}'
+docker compose run --rm api workforce inbox
+```
+
+- `[question 3] ...` means someone needs an answer only you can give:
+  `docker compose run --rm api workforce answer 3 "Your answer"`
+- `[sign-off, task 1] ...` means the work passed review. Open the pull request link,
+  merge it on GitHub, then mark the task done:
+  ```bash
+  curl -X POST http://127.0.0.1:8000/tasks/1/transition \
+    -H 'Content-Type: application/json' -d '{"status": "done"}'
+  ```
+  To send it back instead:
+  ```bash
+  curl -X POST http://127.0.0.1:8000/tasks/1/request-changes \
+    -H 'Content-Type: application/json' -d '{"text": "What to change"}'
+  ```
+- `[blocked, task 1] ...` means a run failed. Fix the cause, then retry by setting the
+  status to `ready` with the transition command above.
+
+To skip the Captain and brief a team's Lead directly:
+
+```bash
+curl -X POST http://127.0.0.1:8000/briefs \
+  -H 'Content-Type: application/json' -d '{"team_id": 1, "text": "What the team should deliver"}'
+```
+
+## Upgrading from an earlier phase
+
+The database layout changes between phases and there are no migrations yet, so the board
+is reset. Memory files and repository copies in `data/` are kept.
+
+```bash
+docker compose down
+git pull
+cp config/seed.example.toml config/seed.toml    # then re-apply any edits you had made
+docker compose build
+docker compose run --rm api workforce reset-db --yes
+docker compose run --rm api workforce seed /config/seed.toml
+docker compose up -d
 ```
 
 ## Everyday commands
@@ -94,6 +127,7 @@ curl -X POST http://127.0.0.1:8000/tasks/1/transition \
 | Stop everything | `docker compose down` |
 | Start again | `docker compose up -d` |
 | Apply new code | `git pull && docker compose build && docker compose up -d` |
+| What needs me? | `docker compose run --rm api workforce inbox` |
 | Apply seed changes | `docker compose run --rm api workforce seed /config/seed.toml` |
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |
 

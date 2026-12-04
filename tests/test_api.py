@@ -45,6 +45,39 @@ def test_empty_title_is_rejected(api, ids):
 
 
 def test_listings(api):
-    assert [agent["name"] for agent in api.get("/agents").json()] == ["Ada", "Bo", "Cy"]
+    names = [agent["name"] for agent in api.get("/agents").json()]
+    assert names == ["Ada", "Bo", "Cy", "Cap", "Lena", "Quinn"]
     assert [team["name"] for team in api.get("/teams").json()] == ["Alpha", "Beta"]
     assert api.get("/health").json() == {"status": "ok"}
+
+
+def test_directives_and_briefs_can_be_created(api, ids):
+    directive = api.post("/directives", json={"text": "Add a greeting"})
+    assert directive.status_code == 201
+    assert directive.json()["status"] == "open"
+    brief = api.post("/briefs", json={"team_id": ids.alpha, "text": "Add a farewell"})
+    assert brief.json()["created_by"] == "owner"
+    assert api.post("/briefs", json={"team_id": 99, "text": "x"}).status_code == 404
+    assert api.post("/directives", json={"text": ""}).status_code == 422
+    assert len(api.get("/directives").json()) == 1
+    assert len(api.get("/briefs").json()) == 1
+
+
+def test_inbox_starts_empty(api):
+    assert api.get("/inbox").json() == {
+        "questions": [],
+        "awaiting_signoff": [],
+        "blocked": [],
+        "failed_directives": [],
+        "failed_briefs": [],
+    }
+
+
+def test_answering_an_unknown_question_is_404(api):
+    assert api.post("/questions/9/answer", json={"text": "x"}).status_code == 404
+
+
+def test_changes_can_only_be_requested_at_signoff(api, ids):
+    task_id = api.post("/tasks", json={"team_id": ids.alpha, "title": "x"}).json()["id"]
+    response = api.post(f"/tasks/{task_id}/request-changes", json={"text": "redo"})
+    assert response.status_code == 409

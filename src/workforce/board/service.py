@@ -9,9 +9,11 @@ S = TaskStatus
 ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.BACKLOG: frozenset({S.READY}),
     S.READY: frozenset({S.IN_PROGRESS, S.BACKLOG}),
-    S.IN_PROGRESS: frozenset({S.IN_REVIEW, S.BLOCKED, S.READY}),
+    S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY}),
+    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED}),
+    S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED}),
+    S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY}),
     S.BLOCKED: frozenset({S.READY, S.BACKLOG}),
-    S.IN_REVIEW: frozenset({S.DONE, S.READY}),
     S.DONE: frozenset(),
 }
 
@@ -51,7 +53,13 @@ class Board:
         return list(self._session.exec(query))
 
     def create_task(
-        self, *, team_id: int, title: str, description: str = "", created_by: str
+        self,
+        *,
+        team_id: int,
+        title: str,
+        description: str = "",
+        created_by: str,
+        brief_id: int | None = None,
     ) -> Task:
         team = self._session.get(Team, team_id)
         if team is None:
@@ -62,6 +70,7 @@ class Board:
             title=title,
             description=description,
             created_by=created_by,
+            brief_id=brief_id,
         )
         self._session.add(task)
         self._session.flush()
@@ -97,20 +106,13 @@ class Board:
         self.log(task, actor, "status", f"{previous.value} -> {to.value}: {detail}".rstrip(": "))
         return task
 
-    def claim_next_ready(self, *, actor: str) -> Task | None:
-        """Start the oldest ready task whose assignee is not already busy."""
-        busy = select(Task.assignee_id).where(Task.status == S.IN_PROGRESS)
-        query = (
-            select(Task)
-            .where(Task.status == S.READY)
-            .where(col(Task.assignee_id).is_not(None))
-            .where(col(Task.assignee_id).not_in(busy))
-            .order_by(col(Task.id))
-        )
-        task = self._session.exec(query).first()
-        if task is None or task.id is None:
-            return None
-        return self.transition(task.id, S.IN_PROGRESS, actor=actor)
+    def with_status(self, status: TaskStatus) -> list[Task]:
+        query = select(Task).where(Task.status == status).order_by(col(Task.id))
+        return list(self._session.exec(query))
+
+    def feedback(self, task_id: int) -> list[str]:
+        """Review feedback given on this task so far, oldest first."""
+        return [event.detail for event in self.events(task_id) if event.kind == "feedback"]
 
     def release_interrupted(self, *, actor: str) -> int:
         """Block tasks left in progress by a worker that stopped mid-run."""

@@ -1,0 +1,84 @@
+import pytest
+
+from workforce.agents.protocol import (
+    CaptainPlan,
+    LeadPlan,
+    ProtocolError,
+    extract_question,
+    parse_json,
+    parse_reply,
+    parse_verdict,
+    split_notes,
+)
+from workforce.memory import MemoryStore
+
+
+def test_notes_are_split_from_the_reply():
+    body, notes = split_notes("Done.\nNOTE: tests live in tests/\n  TEAM NOTE: use tabs\nBye.")
+    assert body == "Done.\nBye."
+    assert (notes.agent, notes.team) == (["tests live in tests/"], ["use tabs"])
+
+
+def test_question_must_start_a_line():
+    assert extract_question("  QUESTION: which file?") == "which file?"
+    assert extract_question("I looked around.\n\nQUESTION: which file?\nThe old one?") == (
+        "which file?\nThe old one?"
+    )
+    assert extract_question("Done. QUESTION: none") is None
+
+
+def test_verdicts():
+    assert parse_verdict("APPROVE: tidy work").feedback == "tidy work"
+    assert parse_verdict("APPROVE").approved
+    rejected = parse_verdict("I read the diff.\n\nCHANGES:\n- add tests")
+    assert (rejected.approved, rejected.feedback) == (False, "- add tests")
+    with pytest.raises(ProtocolError):
+        parse_verdict("Looks fine to me")
+
+
+def test_replies():
+    assert parse_reply("ANSWER: English").text == "English"
+    assert parse_reply("ESCALATE: which language?").kind == "escalate"
+    with pytest.raises(ProtocolError):
+        parse_reply("I think English")
+
+
+def test_json_plans_tolerate_prose_and_code_fences():
+    task = '{"title": "T", "description": "D", "assignee": "Ada"}'
+    text = f'Here you go:\n```json\n{{"tasks": [{task}]}}\n```'
+    assert parse_json(text, LeadPlan).tasks[0].assignee == "Ada"
+    assert parse_json('{"question": "Which repo?"}', CaptainPlan).question == "Which repo?"
+
+
+@pytest.mark.parametrize("text", ["no json here", '{"tasks": [{"title": "T"}]}', "{not json}"])
+def test_bad_json_plans_are_rejected(text):
+    with pytest.raises(ProtocolError):
+        parse_json(text, LeadPlan)
+
+
+def test_memory_appends_dated_notes_per_agent_and_team(tmp_path):
+    memory = MemoryStore(tmp_path)
+    assert memory.agent_notes("Ada") == ""
+    memory.remember_for_agent("Ada", ["likes small PRs", ""])
+    memory.remember_for_agent("Ada", ["tests live in tests/"])
+    memory.remember_for_team("Alpha Team", ["use tabs"])
+    lines = memory.agent_notes("Ada").splitlines()
+    assert [line.split(": ", 1)[1] for line in lines] == ["likes small PRs", "tests live in tests/"]
+    assert "use tabs" in memory.team_notes("Alpha Team")
+    assert (tmp_path / "teams" / "alpha-team" / "notes.md").exists()
+
+
+def test_memory_archives_everything_before_trimming(tmp_path):
+    memory = MemoryStore(tmp_path, max_chars=300)
+    for index in range(12):
+        memory.remember_for_agent("Ada", [f"fact number {index} " + "x" * 20])
+
+    notes = memory.agent_notes("Ada")
+    assert len(notes) <= 300
+    assert "fact number 11" in notes and "fact number 0 " not in notes
+    assert notes.startswith("(Older notes archived")
+
+    archives = sorted((tmp_path / "agents" / "ada" / "archive").glob("*.md"))
+    assert archives, "nothing was archived"
+    everything = "".join(path.read_text() for path in archives) + notes
+    assert all(f"fact number {index} " in everything for index in range(12))

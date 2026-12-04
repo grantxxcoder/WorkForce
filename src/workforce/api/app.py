@@ -8,12 +8,30 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce.api.schemas import BoardView, TaskAssign, TaskCreate, TaskDetail, TaskTransition
+from workforce.api.schemas import (
+    BoardView,
+    BriefCreate,
+    InboxView,
+    TaskAssign,
+    TaskCreate,
+    TaskDetail,
+    TaskTransition,
+    Text,
+)
 from workforce.board.service import Board, BoardError, NotFoundError
+from workforce.chain import OWNER
 from workforce.db import session_scope
-from workforce.models import Agent, Project, Task, TaskStatus, Team
-
-OWNER_ACTOR = "owner"
+from workforce.models import (
+    Agent,
+    Brief,
+    Directive,
+    Project,
+    Question,
+    Task,
+    TaskStatus,
+    Team,
+)
+from workforce.owner import OwnerDesk
 
 
 def create_app(engine: Engine) -> FastAPI:
@@ -61,7 +79,7 @@ def create_app(engine: Engine) -> FastAPI:
             team_id=body.team_id,
             title=body.title,
             description=body.description,
-            created_by=OWNER_ACTOR,
+            created_by=OWNER,
         )
 
     @app.get("/tasks/{task_id}")
@@ -71,12 +89,45 @@ def create_app(engine: Engine) -> FastAPI:
 
     @app.post("/tasks/{task_id}/assign")
     def assign_task(task_id: int, body: TaskAssign, session: SessionDep) -> Task:
-        return Board(session).assign(task_id, body.agent_id, actor=OWNER_ACTOR)
+        return Board(session).assign(task_id, body.agent_id, actor=OWNER)
 
     @app.post("/tasks/{task_id}/transition")
     def transition_task(task_id: int, body: TaskTransition, session: SessionDep) -> Task:
-        return Board(session).transition(
-            task_id, body.status, actor=OWNER_ACTOR, detail=body.detail
-        )
+        return Board(session).transition(task_id, body.status, actor=OWNER, detail=body.detail)
+
+    @app.post("/directives", status_code=201)
+    def create_directive(body: Text, session: SessionDep) -> Directive:
+        """Ask the Captain for something."""
+        return OwnerDesk(session).direct(body.text)
+
+    @app.get("/directives")
+    def list_directives(session: SessionDep) -> list[Directive]:
+        return list(session.exec(select(Directive).order_by(col(Directive.id))))
+
+    @app.post("/briefs", status_code=201)
+    def create_brief(body: BriefCreate, session: SessionDep) -> Brief:
+        """Hand work straight to a team's Lead."""
+        return OwnerDesk(session).brief_team(body.team_id, body.text)
+
+    @app.get("/briefs")
+    def list_briefs(session: SessionDep) -> list[Brief]:
+        return list(session.exec(select(Brief).order_by(col(Brief.id))))
+
+    @app.get("/questions")
+    def list_questions(session: SessionDep) -> list[Question]:
+        return list(session.exec(select(Question).order_by(col(Question.id))))
+
+    @app.get("/inbox")
+    def inbox(session: SessionDep) -> InboxView:
+        """Everything waiting on the owner."""
+        return InboxView.model_validate(OwnerDesk(session).inbox(), from_attributes=True)
+
+    @app.post("/questions/{question_id}/answer")
+    def answer_question(question_id: int, body: Text, session: SessionDep) -> Question:
+        return OwnerDesk(session).answer(question_id, body.text)
+
+    @app.post("/tasks/{task_id}/request-changes")
+    def request_changes(task_id: int, body: Text, session: SessionDep) -> Task:
+        return OwnerDesk(session).request_changes(task_id, body.text)
 
     return app

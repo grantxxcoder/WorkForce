@@ -11,18 +11,48 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def pk(row: "SQLModel") -> int:
+    """The primary key of a row that has been saved."""
+    row_id: int | None = getattr(row, "id", None)
+    assert row_id is not None, f"{type(row).__name__} has not been saved yet"
+    return row_id
+
+
 class TeamType(StrEnum):
     CODE = "code"
     RESEARCH = "research"
+
+
+class AgentKind(StrEnum):
+    CAPTAIN = "captain"
+    LEAD = "lead"
+    WORKER = "worker"
 
 
 class TaskStatus(StrEnum):
     BACKLOG = "backlog"
     READY = "ready"
     IN_PROGRESS = "in_progress"
-    IN_REVIEW = "in_review"
+    IN_QA = "in_qa"
+    IN_LEAD_REVIEW = "in_lead_review"
+    AWAITING_SIGNOFF = "awaiting_signoff"
     BLOCKED = "blocked"
     DONE = "done"
+
+
+class QuestionStatus(StrEnum):
+    OPEN = "open"
+    ESCALATED = "escalated"  # the recipient passed it up; the answer will be relayed back
+    ANSWERED = "answered"
+
+
+class PlanStatus(StrEnum):
+    """Lifecycle of something waiting to be planned (a directive or a brief)."""
+
+    OPEN = "open"
+    CLARIFYING = "clarifying"
+    PLANNED = "planned"
+    FAILED = "failed"
 
 
 class Project(SQLModel, table=True):
@@ -53,6 +83,7 @@ class Role(SQLModel, table=True):
     allowed_tools: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     write_scope: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     internet: bool = False
+    can_review: bool = False
     model: str
     task_budget_usd: float = 5.0
     max_turns: int = 40
@@ -61,10 +92,10 @@ class Role(SQLModel, table=True):
 class Agent(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
-    personality: str = ""
+    kind: AgentKind = AgentKind.WORKER
+    personality: str = ""  # only for agents the owner talks to: the Captain and Leads
     role_id: int = Field(foreign_key="role.id")
-    team_id: int = Field(foreign_key="team.id")
-    is_lead: bool = False
+    team_id: int | None = Field(default=None, foreign_key="team.id")  # None for the Captain
 
 
 class Task(SQLModel, table=True):
@@ -76,6 +107,9 @@ class Task(SQLModel, table=True):
     status: TaskStatus = Field(default=TaskStatus.BACKLOG, index=True)
     assignee_id: int | None = Field(default=None, foreign_key="agent.id")
     created_by: str
+    brief_id: int | None = Field(default=None, foreign_key="brief.id")
+    summary: str = ""  # what the assignee reported on its latest run
+    review_rounds: int = 0
     branch: str | None = None
     pr_url: str | None = None
     blocked_reason: str | None = None
@@ -93,3 +127,48 @@ class TaskEvent(SQLModel, table=True):
     kind: str
     detail: str = ""
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class Directive(SQLModel, table=True):
+    """Something the owner asked the Captain for."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    text: str
+    status: PlanStatus = Field(default=PlanStatus.OPEN, index=True)
+    detail: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Brief(SQLModel, table=True):
+    """Work handed to a team's Lead, by the Captain or directly by the owner."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    directive_id: int | None = Field(default=None, foreign_key="directive.id")
+    team_id: int = Field(foreign_key="team.id", index=True)
+    text: str
+    status: PlanStatus = Field(default=PlanStatus.OPEN, index=True)
+    detail: str = ""
+    created_by: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Question(SQLModel, table=True):
+    """A question sent one level up the chain of command.
+
+    The first question about something names its subject (a task, brief or directive).
+    Each escalation is a new row pointing at the question it passes up via ``parent_id``.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    asker_id: int = Field(foreign_key="agent.id")
+    recipient_id: int | None = Field(default=None, foreign_key="agent.id")  # None = the owner
+    text: str
+    status: QuestionStatus = Field(default=QuestionStatus.OPEN, index=True)
+    answer: str = ""
+    answered_by: str = ""
+    parent_id: int | None = Field(default=None, foreign_key="question.id")
+    task_id: int | None = Field(default=None, foreign_key="task.id")
+    brief_id: int | None = Field(default=None, foreign_key="brief.id")
+    directive_id: int | None = Field(default=None, foreign_key="directive.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    answered_at: datetime | None = None

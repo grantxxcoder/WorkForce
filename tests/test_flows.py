@@ -1,0 +1,291 @@
+"""End-to-end flows through the whole hierarchy, with scripted agents and real git."""
+
+import json
+
+from sqlmodel import Session, select
+
+from tests.conftest import Harness, git, writes
+from workforce.agents.runner import AgentOutcome, AgentRequest
+from workforce.board.service import Board
+from workforce.chain import ChainOfCommand
+from workforce.models import Agent, Brief, Directive, PlanStatus, Question, QuestionStatus, Task
+from workforce.models import TaskStatus as S
+from workforce.owner import OwnerDesk
+
+
+def plan(*tasks: tuple[str, str]) -> str:
+    return json.dumps(
+        {"tasks": [{"title": t, "description": f"Do: {t}", "assignee": who} for t, who in tasks]}
+    )
+
+
+def owner(harness: Harness, action):
+    with Session(harness.engine) as session:
+        result = action(OwnerDesk(session))
+        session.commit()
+        return result
+
+
+def only_task(harness: Harness) -> Task:
+    with Session(harness.engine) as session:
+        return session.exec(select(Task)).one()
+
+
+def questions(harness: Harness) -> list[Question]:
+    with Session(harness.engine) as session:
+        return list(session.exec(select(Question).order_by(Question.id)))
+
+
+def add_ready_task(harness: Harness, team: int, agent: int, title: str = "Solo job") -> int:
+    with Session(harness.engine) as session:
+        board = Board(session)
+        task = board.create_task(team_id=team, title=title, created_by="owner")
+        board.assign(task.id, agent, actor="owner")
+        board.transition(task.id, S.READY, actor="owner")
+        session.commit()
+        return task.id
+
+
+def test_directive_flows_down_and_work_flows_back_up_through_review(harness):
+    def rework(request: AgentRequest) -> AgentOutcome:
+        assert "- add a docstring" in request.prompt
+        target = request.worktree / "src" / "greeting.py"
+        assert target.read_text() == "hello\n", "rework must resume the earlier attempt"
+        target.write_text('"""Greets."""\nhello\n')
+        return AgentOutcome(ok=True, summary="Added the docstring.", cost_usd=0.1)
+
+    runner = harness.runner
+    runner.script("Cap", '{"assignments": [{"team": "Alpha", "brief": "Add a greeting module"}]}')
+    runner.script(
+        "Lena",
+        "```json\n" + plan(("Add greeting", "Ada")) + "\n```\nTEAM NOTE: greetings live in src/",
+        "APPROVE: ready for the owner",
+    )
+    runner.script("Ada", writes("src/greeting.py"), rework)
+    runner.script("Quinn", "CHANGES: add a docstring", "APPROVE: does what the task asks")
+
+    owner(harness, lambda desk: desk.direct("We need a greeting"))
+    harness.drain()
+
+    assert runner.order == ["Cap", "Lena", "Ada", "Quinn", "Ada", "Quinn", "Lena"]
+    task = only_task(harness)
+    assert (task.status, task.review_rounds, task.created_by) == (S.AWAITING_SIGNOFF, 1, "Lena")
+    assert task.cost_usd == 0.25 + 0.1
+    assert git(harness.remote, "show", f"{task.branch}:src/greeting.py").startswith('"""Greets."""')
+    assert len(harness.pulls) == 2  # opened once, then re-requested for the rework
+
+    with Session(harness.engine) as session:
+        assert session.exec(select(Directive)).one().status is PlanStatus.PLANNED
+        brief = session.exec(select(Brief)).one()
+        assert (brief.status, brief.created_by, task.brief_id) == (
+            PlanStatus.PLANNED,
+            "Cap",
+            brief.id,
+        )
+        inbox = OwnerDesk(session).inbox()
+        assert [t.id for t in inbox.awaiting_signoff] == [task.id]
+        assert inbox.questions == [] and inbox.blocked == []
+
+    # Governance: who could do what.
+    captain, lead_plan, *_ = runner.requests_for("Cap") + runner.requests_for("Lena")
+    assert captain.allowed_tools == [] and "Alpha: a code team" in captain.prompt
+    assert lead_plan.write_scope == [] and "Ada (Engineer)" in lead_plan.prompt
+    assert "Quinn (QA)" in lead_plan.prompt and "do not give them build tasks" in lead_plan.prompt
+    qa_first = runner.requests_for("Quinn")[0]
+    assert qa_first.write_scope == [] and "+hello" in qa_first.prompt
+    # Memory: the Lead's team note reaches teammates on their later runs.
+    assert "greetings live in src/" in runner.requests_for("Ada")[0].system_prompt
+    # Personalities: only for those the owner talks to.
+    assert "Decisive." in captain.system_prompt
+
+    owner(harness, lambda desk: desk.request_changes(task.id, "rename the module"))
+    assert harness.task(task.id).status is S.READY
+
+
+def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, ids):
+    def with_answer(request: AgentRequest) -> AgentOutcome:
+        assert "Q: Which language?" in request.prompt
+        assert "A: French (answered by owner)" in request.prompt
+        return writes("src/farewell.py")(request)
+
+    runner = harness.runner
+    runner.script(
+        "Lena",
+        plan(("Add farewell", "Ada")),
+        "ESCALATE: Which language should the farewell use?",
+        "APPROVE",
+    )
+    runner.script("Ada", "QUESTION: Which language?", with_answer)
+    runner.script("Cap", "ESCALATE: Which language should the farewell module use?")
+    runner.script("Quinn", "APPROVE")
+
+    owner(harness, lambda desk: desk.brief_team(ids.alpha, "Add a farewell"))
+    harness.drain()
+
+    task = only_task(harness)
+    assert task.status is S.BLOCKED
+    chain = questions(harness)
+    assert [(q.asker_id, q.recipient_id) for q in chain] == [
+        (ids.ada, ids.lena),
+        (ids.lena, ids.cap),
+        (ids.cap, None),
+    ]
+    assert [q.status for q in chain] == [
+        QuestionStatus.ESCALATED,
+        QuestionStatus.ESCALATED,
+        QuestionStatus.OPEN,
+    ]
+    lead_answering = runner.requests_for("Lena")[1]
+    assert (
+        "Ada reports to you" in lead_answering.prompt and "Add a farewell" in lead_answering.prompt
+    )
+    with Session(harness.engine) as session:
+        inbox = OwnerDesk(session).inbox()
+        assert [q.text for q in inbox.questions] == [
+            "Which language should the farewell module use?"
+        ]
+        assert inbox.blocked == []  # it is waiting on an answer, not stuck
+
+    owner(harness, lambda desk: desk.answer(chain[2].id, "French"))
+    assert {q.status for q in questions(harness)} == {QuestionStatus.ANSWERED}
+    harness.drain()
+
+    assert harness.task(task.id).status is S.AWAITING_SIGNOFF
+    assert runner.order == ["Lena", "Ada", "Lena", "Cap", "Ada", "Quinn", "Lena"]
+
+
+def test_a_lead_who_knows_answers_without_bothering_anyone_above(harness, ids):
+    runner = harness.runner
+    runner.script("Lena", "ANSWER: Use English.", "APPROVE")
+    runner.script("Ada", "QUESTION: Which language?", writes("src/x.py"))
+    runner.script("Quinn", "APPROVE")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+
+    harness.drain()
+
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+    assert "Cap" not in runner.order
+    assert "A: Use English. (answered by Lena)" in runner.requests_for("Ada")[1].prompt
+
+
+def test_an_unusable_reply_to_a_question_sends_it_up_rather_than_guessing(harness, ids):
+    harness.runner.script("Ada", "QUESTION: Which language?")
+    harness.runner.script("Lena", "Probably English, I guess?")
+    harness.runner.script("Cap", "ANSWER: English.")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+    harness.runner.script("Ada", "QUESTION: And which dialect?")  # stops the flow again
+
+    harness.drain()
+
+    first, second, *_ = questions(harness)
+    assert (second.asker_id, second.recipient_id, second.text) == (ids.lena, ids.cap, first.text)
+    assert (first.answer, first.answered_by) == ("English.", "Cap")
+    assert harness.task(task_id).status is S.BLOCKED
+
+
+def test_work_sent_back_too_often_stops_and_asks_the_lead(make_harness, ids):
+    harness = make_harness(max_review_rounds=2)
+    harness.runner.script("Ada", writes("src/a.py"), writes("src/a.py", content="again\n"))
+    harness.runner.script("Quinn", "CHANGES: wrong", "CHANGES: still wrong")
+    harness.runner.script("Lena", "ESCALATE: Task keeps failing review; how to proceed?")
+    harness.runner.script("Cap", "ESCALATE: A task keeps failing review. Rescope or drop it?")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+
+    harness.drain()
+
+    task = harness.task(task_id)
+    assert (task.status, task.review_rounds) == (S.BLOCKED, 2)
+    first = questions(harness)[0]
+    assert (first.asker_id, first.recipient_id) == (ids.ada, ids.lena)
+    assert "still wrong" in first.text
+
+
+def test_a_team_without_lead_or_qa_goes_straight_to_the_owner(harness, ids):
+    harness.runner.script("Cy", writes("src/solo.py"))
+    task_id = add_ready_task(harness, ids.beta, ids.cy)
+
+    harness.drain()
+
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+    assert harness.runner.order == ["Cy"]
+    with Session(harness.engine) as session:
+        details = [event.detail for event in Board(session).events(task_id)]
+        assert any("QA skipped" in detail for detail in details)
+        assert any("no Lead" in detail for detail in details)
+        chain = ChainOfCommand(session)
+        assert chain.superior_of(session.get_one(Agent, ids.cy)).id == ids.cap
+        assert chain.superior_of(session.get_one(Agent, ids.lena)).id == ids.cap
+        assert chain.superior_of(session.get_one(Agent, ids.cap)) is None
+
+
+def test_the_author_never_reviews_their_own_work(harness, ids):
+    """Quinn is the only reviewer on Alpha; work authored by Quinn skips QA."""
+    harness.runner.script("Quinn", "Reviewed nothing.")
+    harness.runner.script("Lena", "APPROVE")
+    with Session(harness.engine) as session:
+        board = Board(session)
+        task = board.create_task(team_id=ids.alpha, title="x", created_by="owner")
+        board.assign(task.id, ids.quinn, actor="owner")
+        task.branch, task.status = "main", S.IN_QA
+        session.add(task)
+        session.commit()
+        task_id = task.id
+
+    harness.drain()
+
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+    assert harness.runner.order == ["Lena"]
+
+
+def test_plans_that_cannot_be_used_fail_visibly_instead_of_looping(harness, ids):
+    harness.runner.script("Cap", "I would rather chat about it.")
+    harness.runner.script("Lena", plan(("Do it", "Nobody")))
+    owner(harness, lambda desk: desk.direct("Something vague"))
+    owner(harness, lambda desk: desk.brief_team(ids.alpha, "Something"))
+    owner(harness, lambda desk: desk.brief_team(ids.beta, "Beta has no Lead"))
+
+    harness.drain()
+
+    assert harness.runner.order == ["Lena", "Cap"]  # each asked exactly once
+    with Session(harness.engine) as session:
+        inbox = OwnerDesk(session).inbox()
+        assert "ProtocolError" in inbox.failed_directives[0].detail
+        assert ["Nobody" in b.detail or "no Lead" in b.detail for b in inbox.failed_briefs] == [
+            True,
+            True,
+        ]
+        assert session.exec(select(Task)).all() == []
+
+
+def test_planners_can_ask_before_planning(harness, ids):
+    runner = harness.runner
+    runner.script("Cap", '{"question": "Which project is this for?"}')
+    owner(harness, lambda desk: desk.direct("Make it faster"))
+    harness.drain()
+
+    question = questions(harness)[0]
+    assert (question.asker_id, question.recipient_id, question.directive_id) == (ids.cap, None, 1)
+    runner.script("Cap", '{"assignments": [{"team": "Alpha", "brief": "Speed up Demo"}]}')
+    runner.script("Lena", '{"question": "Faster at start-up or at runtime?"}')
+    runner.script("Cap", "ANSWER: At start-up.")
+    runner.script("Lena", plan(("Speed up start-up", "Ada")))
+    runner.script("Ada", "QUESTION: stop here")
+    owner(harness, lambda desk: desk.answer(question.id, "The Demo project"))
+    harness.drain()
+
+    assert "A: The Demo project (answered by owner)" in runner.requests_for("Cap")[1].prompt
+    assert "A: At start-up. (answered by Cap)" in runner.requests_for("Lena")[1].prompt
+    assert only_task(harness).title == "Speed up start-up"
+
+
+def test_a_reviewer_who_gives_no_verdict_blocks_the_task(harness, ids):
+    harness.runner.script("Ada", writes("src/a.py"))
+    harness.runner.script("Quinn", "Hmm, interesting.")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+
+    harness.drain()
+
+    task = harness.task(task_id)
+    assert task.status is S.BLOCKED and "ProtocolError" in task.blocked_reason
+    with Session(harness.engine) as session:
+        assert [t.id for t in OwnerDesk(session).inbox().blocked] == [task_id]

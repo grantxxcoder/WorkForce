@@ -1,0 +1,242 @@
+"""The Captain turns a directive into team briefs; each Lead turns a brief into tasks."""
+
+import logging
+from functools import partial
+from typing import TypeVar
+
+from sqlalchemy import Engine
+from sqlmodel import Session, col, select
+
+from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt
+from workforce.agents.protocol import CaptainPlan, LeadPlan, parse_json
+from workforce.board.service import Board
+from workforce.chain import ChainOfCommand
+from workforce.db import session_scope
+from workforce.models import (
+    Agent,
+    AgentKind,
+    Brief,
+    Directive,
+    PlanStatus,
+    Project,
+    Role,
+    Task,
+    TaskStatus,
+    Team,
+    pk,
+)
+from workforce.workflows.base import Actor, Job, Staff, load_actor
+
+log = logging.getLogger(__name__)
+_OPEN_TASK_STATUSES = [status for status in TaskStatus if status is not TaskStatus.DONE]
+
+
+P = TypeVar("P", Directive, Brief)
+
+
+class PlanningError(ValueError):
+    pass
+
+
+class Planning:
+    def __init__(self, engine: Engine, staff: Staff) -> None:
+        self._engine = engine
+        self._staff = staff
+
+    def pending(self, session: Session) -> list[Job]:
+        chain = ChainOfCommand(session)
+        captain = chain.captain()
+        jobs: list[Job] = []
+        for brief in _open(session, Brief):
+            lead = chain.lead_of(brief.team_id)
+            jobs.append(
+                Job(
+                    f"brief:{brief.id}",
+                    lead.id if lead else None,
+                    partial(self.plan_brief, pk(brief)),
+                )
+            )
+        for directive in _open(session, Directive):
+            jobs.append(
+                Job(
+                    f"directive:{directive.id}",
+                    captain.id if captain else None,
+                    partial(self.plan_directive, pk(directive)),
+                )
+            )
+        return jobs
+
+    # --- Captain: directive -> briefs -------------------------------------------------
+
+    def plan_directive(self, directive_id: int) -> None:
+        """Never raises: a directive that cannot be planned is marked failed with the reason."""
+        try:
+            self._plan_directive(directive_id)
+        except Exception as exc:
+            log.exception("Planning directive %s failed", directive_id)
+            self._fail(Directive, directive_id, exc)
+
+    def _plan_directive(self, directive_id: int) -> None:
+        with session_scope(self._engine) as session:
+            directive = session.get_one(Directive, directive_id)
+            if directive.status is not PlanStatus.OPEN:
+                return
+            chain = ChainOfCommand(session)
+            captain = chain.captain()
+            if captain is None or captain.id is None:
+                raise PlanningError("There is no Captain to plan this")
+            actor = load_actor(session, captain.id)
+            prompt = captain_plan_prompt(
+                directive.text,
+                _describe_teams(session),
+                chain.clarifications(directive_id=directive_id),
+            )
+
+        plan = parse_json(self._consult(actor, prompt), CaptainPlan)
+
+        with session_scope(self._engine) as session:
+            directive = session.get_one(Directive, directive_id)
+            if plan.question:
+                ChainOfCommand(session).ask(actor.agent, plan.question, directive_id=directive_id)
+                directive.status = PlanStatus.CLARIFYING
+            elif plan.assignments:
+                for assignment in plan.assignments:
+                    team = session.exec(select(Team).where(Team.name == assignment.team)).first()
+                    if team is None or team.id is None:
+                        raise PlanningError(f"The Captain named an unknown team: {assignment.team}")
+                    session.add(
+                        Brief(
+                            directive_id=directive_id,
+                            team_id=team.id,
+                            text=assignment.brief,
+                            created_by=actor.agent.name,
+                        )
+                    )
+                directive.status = PlanStatus.PLANNED
+            else:
+                raise PlanningError("The Captain returned neither assignments nor a question")
+            session.add(directive)
+
+    # --- Lead: brief -> tasks ---------------------------------------------------------
+
+    def plan_brief(self, brief_id: int) -> None:
+        """Never raises: a brief that cannot be planned is marked failed with the reason."""
+        try:
+            self._plan_brief(brief_id)
+        except Exception as exc:
+            log.exception("Planning brief %s failed", brief_id)
+            self._fail(Brief, brief_id, exc)
+
+    def _plan_brief(self, brief_id: int) -> None:
+        with session_scope(self._engine) as session:
+            brief = session.get_one(Brief, brief_id)
+            if brief.status is not PlanStatus.OPEN:
+                return
+            chain = ChainOfCommand(session)
+            lead = chain.lead_of(brief.team_id)
+            if lead is None or lead.id is None:
+                raise PlanningError("The team has no Lead to plan this")
+            actor = load_actor(session, lead.id)
+            prompt = lead_plan_prompt(
+                brief.text,
+                _describe_roster(session, brief.team_id),
+                _describe_open_tasks(session, brief.team_id),
+                chain.clarifications(brief_id=brief_id),
+            )
+
+        plan = parse_json(self._consult(actor, prompt), LeadPlan)
+
+        with session_scope(self._engine) as session:
+            brief = session.get_one(Brief, brief_id)
+            if plan.question:
+                ChainOfCommand(session).ask(actor.agent, plan.question, brief_id=brief_id)
+                brief.status = PlanStatus.CLARIFYING
+            elif plan.tasks:
+                board = Board(session)
+                for planned in plan.tasks:
+                    assignee = _worker_named(session, brief.team_id, planned.assignee)
+                    task = board.create_task(
+                        team_id=brief.team_id,
+                        title=planned.title,
+                        description=planned.description,
+                        created_by=actor.agent.name,
+                        brief_id=brief_id,
+                    )
+                    assert task.id is not None and assignee.id is not None
+                    board.assign(task.id, assignee.id, actor=actor.agent.name)
+                    board.transition(task.id, TaskStatus.READY, actor=actor.agent.name)
+                brief.status = PlanStatus.PLANNED
+            else:
+                raise PlanningError("The Lead returned neither tasks nor a question")
+            session.add(brief)
+
+    # --- shared -----------------------------------------------------------------------
+
+    def _consult(self, actor: Actor, prompt: str) -> str:
+        outcome = self._staff.consult(actor, prompt)
+        if not outcome.ok:
+            raise PlanningError(f"{actor.agent.name} stopped with an error: {outcome.summary}")
+        return outcome.summary
+
+    def _fail(self, model: type[Directive] | type[Brief], row_id: int, exc: Exception) -> None:
+        with session_scope(self._engine) as session:
+            row = session.get_one(model, row_id)
+            row.status = PlanStatus.FAILED
+            row.detail = f"{type(exc).__name__}: {exc}"
+            session.add(row)
+
+
+def _open(session: Session, model: type[P]) -> list[P]:
+    query = select(model).where(model.status == PlanStatus.OPEN).order_by(col(model.id))
+    return list(session.exec(query))
+
+
+def _worker_named(session: Session, team_id: int, name: str) -> Agent:
+    query = select(Agent).where(
+        Agent.team_id == team_id, Agent.name == name, Agent.kind == AgentKind.WORKER
+    )
+    agent = session.exec(query).first()
+    if agent is None:
+        raise PlanningError(
+            f"The Lead assigned a task to {name!r}, who is not a worker on the team"
+        )
+    return agent
+
+
+def _describe_teams(session: Session) -> str:
+    chain = ChainOfCommand(session)
+    lines = []
+    for team in session.exec(select(Team).order_by(col(Team.id))):
+        assert team.id is not None
+        project = session.get_one(Project, team.project_id)
+        lead = chain.lead_of(team.id)
+        lines.append(
+            f"- {team.name}: a {team.type.value} team on project {project.name} "
+            f"({project.repo_owner}/{project.repo_name}); Lead: {lead.name if lead else 'none'}"
+        )
+    return "\n".join(lines)
+
+
+def _describe_roster(session: Session, team_id: int) -> str:
+    query = (
+        select(Agent, Role)
+        .join(Role, col(Role.id) == col(Agent.role_id))
+        .where(Agent.team_id == team_id, Agent.kind == AgentKind.WORKER)
+        .order_by(col(Agent.id))
+    )
+    return "\n".join(
+        f"- {agent.name} ({role.name}): {role.purpose}"
+        + (" Reviews others' work; do not give them build tasks." if role.can_review else "")
+        for agent, role in session.exec(query)
+    )
+
+
+def _describe_open_tasks(session: Session, team_id: int) -> str:
+    query = (
+        select(Task)
+        .where(Task.team_id == team_id, col(Task.status).in_(_OPEN_TASK_STATUSES))
+        .order_by(col(Task.id))
+    )
+    return "\n".join(
+        f"- #{task.id} [{task.status.value}] {task.title}" for task in session.exec(query)
+    )
