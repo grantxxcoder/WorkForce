@@ -40,9 +40,15 @@ nano ~/.config/workforce/workforce.env
 cp config/seed.example.toml config/seed.toml
 ```
 
-In `workforce.env` set `ANTHROPIC_API_KEY`, `WORKFORCE_GITHUB_APP_ID` and
-`WORKFORCE_GITHUB_APP_INSTALLATION_ID`. Leave `WORKFORCE_GITHUB_TOKEN` empty and leave
-`WORKFORCE_GITHUB_APP_PRIVATE_KEY_PATH` as it is. Save with Ctrl+O, Enter, then Ctrl+X.
+In `workforce.env`:
+
+- **Claude access:** uncomment exactly one of the two lines and fill it in.
+  - Plan login: run `claude setup-token` in a terminal, approve in the browser, and paste
+    the token it prints after `CLAUDE_CODE_OAUTH_TOKEN=`.
+  - API key: paste a Claude Console key after `ANTHROPIC_API_KEY=`.
+- **GitHub:** set `WORKFORCE_GITHUB_APP_ID` and `WORKFORCE_GITHUB_APP_INSTALLATION_ID`.
+
+ Leave `WORKFORCE_GITHUB_TOKEN` empty and leave `WORKFORCE_GITHUB_APP_PRIVATE_KEY_PATH` as it is. Save with Ctrl+O, Enter, then Ctrl+X.
 
 Edit `config/seed.toml`: check `default_branch` matches the target repo's default branch,
 and rename the agent if you like.
