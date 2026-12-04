@@ -9,9 +9,11 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from workforce.api.schemas import (
+    AgentView,
     BoardView,
     BriefCreate,
     InboxView,
+    QuestionView,
     TaskAssign,
     TaskCreate,
     TaskDetail,
@@ -21,6 +23,7 @@ from workforce.api.schemas import (
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER
 from workforce.db import session_scope
+from workforce.labels import agent_label
 from workforce.models import (
     Agent,
     Brief,
@@ -60,9 +63,17 @@ def create_app(engine: Engine) -> FastAPI:
     def list_teams(session: SessionDep) -> list[Team]:
         return list(session.exec(select(Team).order_by(col(Team.id))))
 
+    def question_view(session: Session, question: Question) -> QuestionView:
+        return QuestionView(
+            question=question,
+            asker=agent_label(session, question.asker_id),
+            recipient=agent_label(session, question.recipient_id),
+        )
+
     @app.get("/agents")
-    def list_agents(session: SessionDep) -> list[Agent]:
-        return list(session.exec(select(Agent).order_by(col(Agent.id))))
+    def list_agents(session: SessionDep) -> list[AgentView]:
+        agents = session.exec(select(Agent).order_by(col(Agent.id)))
+        return [AgentView(agent=agent, label=agent_label(session, agent.id)) for agent in agents]
 
     @app.get("/projects/{project_id}/board")
     def board_view(project_id: int, session: SessionDep) -> BoardView:
@@ -85,7 +96,9 @@ def create_app(engine: Engine) -> FastAPI:
     @app.get("/tasks/{task_id}")
     def task_detail(task_id: int, session: SessionDep) -> TaskDetail:
         board = Board(session)
-        return TaskDetail(task=board.get_task(task_id), events=board.events(task_id))
+        task = board.get_task(task_id)
+        assignee = agent_label(session, task.assignee_id) if task.assignee_id else None
+        return TaskDetail(task=task, assignee=assignee, events=board.events(task_id))
 
     @app.post("/tasks/{task_id}/assign")
     def assign_task(task_id: int, body: TaskAssign, session: SessionDep) -> Task:
@@ -114,13 +127,21 @@ def create_app(engine: Engine) -> FastAPI:
         return list(session.exec(select(Brief).order_by(col(Brief.id))))
 
     @app.get("/questions")
-    def list_questions(session: SessionDep) -> list[Question]:
-        return list(session.exec(select(Question).order_by(col(Question.id))))
+    def list_questions(session: SessionDep) -> list[QuestionView]:
+        questions = session.exec(select(Question).order_by(col(Question.id)))
+        return [question_view(session, question) for question in questions]
 
     @app.get("/inbox")
     def inbox(session: SessionDep) -> InboxView:
         """Everything waiting on the owner."""
-        return InboxView.model_validate(OwnerDesk(session).inbox(), from_attributes=True)
+        items = OwnerDesk(session).inbox()
+        return InboxView(
+            questions=[question_view(session, question) for question in items.questions],
+            awaiting_signoff=items.awaiting_signoff,
+            blocked=items.blocked,
+            failed_directives=items.failed_directives,
+            failed_briefs=items.failed_briefs,
+        )
 
     @app.post("/questions/{question_id}/answer")
     def answer_question(question_id: int, body: Text, session: SessionDep) -> Question:

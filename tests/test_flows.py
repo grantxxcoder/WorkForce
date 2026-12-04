@@ -69,7 +69,11 @@ def test_directive_flows_down_and_work_flows_back_up_through_review(harness):
 
     assert runner.order == ["Cap", "Lena", "Ada", "Quinn", "Ada", "Quinn", "Lena"]
     task = only_task(harness)
-    assert (task.status, task.review_rounds, task.created_by) == (S.AWAITING_SIGNOFF, 1, "Lena")
+    assert (task.status, task.review_rounds, task.created_by) == (
+        S.AWAITING_SIGNOFF,
+        1,
+        "Lena (Lead)",
+    )
     assert task.cost_usd == 0.25 + 0.1
     assert git(harness.remote, "show", f"{task.branch}:src/greeting.py").startswith('"""Greets."""')
     assert len(harness.pulls) == 2  # opened once, then re-requested for the rework
@@ -79,7 +83,7 @@ def test_directive_flows_down_and_work_flows_back_up_through_review(harness):
         brief = session.exec(select(Brief)).one()
         assert (brief.status, brief.created_by, task.brief_id) == (
             PlanStatus.PLANNED,
-            "Cap",
+            "Cap (Captain)",
             brief.id,
         )
         inbox = OwnerDesk(session).inbox()
@@ -105,7 +109,7 @@ def test_directive_flows_down_and_work_flows_back_up_through_review(harness):
 def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, ids):
     def with_answer(request: AgentRequest) -> AgentOutcome:
         assert "Q: Which language?" in request.prompt
-        assert "A: French (answered by owner)" in request.prompt
+        assert "A: French [from owner]" in request.prompt
         return writes("src/farewell.py")(request)
 
     runner = harness.runner
@@ -137,7 +141,8 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
     ]
     lead_answering = runner.requests_for("Lena")[1]
     assert (
-        "Ada reports to you" in lead_answering.prompt and "Add a farewell" in lead_answering.prompt
+        "Ada (Engineer) reports to you" in lead_answering.prompt
+        and "Add a farewell" in lead_answering.prompt
     )
     with Session(harness.engine) as session:
         inbox = OwnerDesk(session).inbox()
@@ -165,7 +170,7 @@ def test_a_lead_who_knows_answers_without_bothering_anyone_above(harness, ids):
 
     assert harness.task(task_id).status is S.AWAITING_SIGNOFF
     assert "Cap" not in runner.order
-    assert "A: Use English. (answered by Lena)" in runner.requests_for("Ada")[1].prompt
+    assert "A: Use English. [from Lena (Lead)]" in runner.requests_for("Ada")[1].prompt
 
 
 def test_an_unusable_reply_to_a_question_sends_it_up_rather_than_guessing(harness, ids):
@@ -179,7 +184,7 @@ def test_an_unusable_reply_to_a_question_sends_it_up_rather_than_guessing(harnes
 
     first, second, *_ = questions(harness)
     assert (second.asker_id, second.recipient_id, second.text) == (ids.lena, ids.cap, first.text)
-    assert (first.answer, first.answered_by) == ("English.", "Cap")
+    assert (first.answer, first.answered_by) == ("English.", "Cap (Captain)")
     assert harness.task(task_id).status is S.BLOCKED
 
 
@@ -273,8 +278,8 @@ def test_planners_can_ask_before_planning(harness, ids):
     owner(harness, lambda desk: desk.answer(question.id, "The Demo project"))
     harness.drain()
 
-    assert "A: The Demo project (answered by owner)" in runner.requests_for("Cap")[1].prompt
-    assert "A: At start-up. (answered by Cap)" in runner.requests_for("Lena")[1].prompt
+    assert "A: The Demo project [from owner]" in runner.requests_for("Cap")[1].prompt
+    assert "A: At start-up. [from Cap (Captain)]" in runner.requests_for("Lena")[1].prompt
     assert only_task(harness).title == "Speed up start-up"
 
 

@@ -12,6 +12,7 @@ from workforce.agents.protocol import CaptainPlan, LeadPlan, parse_json
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
+from workforce.labels import format_label
 from workforce.models import (
     Agent,
     AgentKind,
@@ -109,7 +110,7 @@ class Planning:
                             directive_id=directive_id,
                             team_id=team.id,
                             text=assignment.brief,
-                            created_by=actor.agent.name,
+                            created_by=actor.label,
                         )
                     )
                 directive.status = PlanStatus.PLANNED
@@ -159,12 +160,12 @@ class Planning:
                         team_id=brief.team_id,
                         title=planned.title,
                         description=planned.description,
-                        created_by=actor.agent.name,
+                        created_by=actor.label,
                         brief_id=brief_id,
                     )
                     assert task.id is not None and assignee.id is not None
-                    board.assign(task.id, assignee.id, actor=actor.agent.name)
-                    board.transition(task.id, TaskStatus.READY, actor=actor.agent.name)
+                    board.assign(task.id, assignee.id, actor=actor.label)
+                    board.transition(task.id, TaskStatus.READY, actor=actor.label)
                 brief.status = PlanStatus.PLANNED
             else:
                 raise PlanningError("The Lead returned neither tasks nor a question")
@@ -175,7 +176,7 @@ class Planning:
     def _consult(self, actor: Actor, prompt: str) -> str:
         outcome = self._staff.consult(actor, prompt)
         if not outcome.ok:
-            raise PlanningError(f"{actor.agent.name} stopped with an error: {outcome.summary}")
+            raise PlanningError(f"{actor.label} stopped with an error: {outcome.summary}")
         return outcome.summary
 
     def _fail(self, model: type[Directive] | type[Brief], row_id: int, exc: Exception) -> None:
@@ -225,7 +226,7 @@ def _describe_roster(session: Session, team_id: int) -> str:
         .order_by(col(Agent.id))
     )
     return "\n".join(
-        f"- {agent.name} ({role.name}): {role.purpose}"
+        f"- {format_label(agent, role)}: {role.purpose}"
         + (" Reviews others' work; do not give them build tasks." if role.can_review else "")
         for agent, role in session.exec(query)
     )

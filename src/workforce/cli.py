@@ -20,6 +20,7 @@ from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
 from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
+from workforce.labels import agent_label
 from workforce.memory import MemoryStore
 from workforce.models import TaskStatus
 from workforce.owner import OwnerDesk
@@ -94,7 +95,8 @@ def inbox() -> None:
         if items.is_empty:
             typer.echo("Nothing needs you right now.")
         for question in items.questions:
-            typer.echo(f"[question {question.id}] {question.text}")
+            asker = agent_label(session, question.asker_id)
+            typer.echo(f"[question {question.id}] from {asker}: {question.text}")
         for task in items.awaiting_signoff:
             typer.echo(f"[sign-off, task {task.id}] {task.title}: {task.pr_url}")
         for task in items.blocked:

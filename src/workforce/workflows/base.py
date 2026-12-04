@@ -15,6 +15,7 @@ from workforce.agents.protocol import Notes, split_notes
 from workforce.agents.runner import AgentOutcome, AgentRequest, AgentRunner
 from workforce.github.auth import TokenProvider
 from workforce.github.client import GitHubClient
+from workforce.labels import format_label
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team
 from workforce.workspace.git import GitWorkspace
@@ -47,6 +48,11 @@ class Actor:
     role: Role
     team: Team | None
     project: Project | None
+
+    @property
+    def label(self) -> str:
+        """Name with role, as recorded in the audit trail: ``Atlas (Captain)``."""
+        return format_label(self.agent, self.role)
 
 
 def load_actor(session: Session, agent_id: int) -> Actor:

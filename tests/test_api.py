@@ -23,6 +23,8 @@ def test_task_lifecycle_through_the_api(api, ids):
     assert board["columns"]["backlog"] == []
 
     detail = api.get(f"/tasks/{task_id}").json()
+    assert detail["assignee"] == "Ada (Engineer)"
+    assert detail["events"][1]["detail"] == "Ada (Engineer)"
     assert [event["kind"] for event in detail["events"]] == ["created", "assigned", "status"]
 
 
@@ -45,8 +47,15 @@ def test_empty_title_is_rejected(api, ids):
 
 
 def test_listings(api):
-    names = [agent["name"] for agent in api.get("/agents").json()]
-    assert names == ["Ada", "Bo", "Cy", "Cap", "Lena", "Quinn"]
+    labels = [entry["label"] for entry in api.get("/agents").json()]
+    assert labels == [
+        "Ada (Engineer)",
+        "Bo (Engineer)",
+        "Cy (Engineer)",
+        "Cap (Captain)",
+        "Lena (Lead)",
+        "Quinn (QA)",
+    ]
     assert [team["name"] for team in api.get("/teams").json()] == ["Alpha", "Beta"]
     assert api.get("/health").json() == {"status": "ok"}
 
@@ -87,3 +96,26 @@ def test_interactive_docs_load(api):
     """Guards against a dependency update breaking the whole HTTP layer."""
     assert api.get("/docs").status_code == 200
     assert "/inbox" in api.get("/openapi.json").json()["paths"]
+
+
+def test_questions_show_who_asked_whom_with_roles(api, engine, ids):
+    from sqlmodel import Session
+
+    from workforce.chain import ChainOfCommand
+    from workforce.models import Agent
+
+    with Session(engine) as session:
+        chain = ChainOfCommand(session)
+        chain.ask(session.get_one(Agent, ids.ada), "Which file?")
+        chain.ask(session.get_one(Agent, ids.cap), "Which project?")
+        session.commit()
+
+    listed = api.get("/questions").json()
+    assert [(q["asker"], q["recipient"]) for q in listed] == [
+        ("Ada (Engineer)", "Lena (Lead)"),
+        ("Cap (Captain)", "owner"),
+    ]
+    inbox = api.get("/inbox").json()["questions"]
+    assert [(q["asker"], q["question"]["text"]) for q in inbox] == [
+        ("Cap (Captain)", "Which project?")
+    ]

@@ -99,7 +99,7 @@ class Review:
         kind: str,
         next_status: TaskStatus,
     ) -> None:
-        board, name = Board(session), reviewer.agent.name
+        board, name = Board(session), reviewer.label
         assert task.id is not None and task.assignee_id is not None
         if verdict.approved:
             board.log(task, name, kind, verdict.feedback)

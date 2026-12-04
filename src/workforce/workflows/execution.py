@@ -72,7 +72,7 @@ class Execution:
             if task.status is not TaskStatus.READY or task.assignee_id is None:
                 return None
             actor = load_actor(session, task.assignee_id)
-            board.transition(task_id, TaskStatus.IN_PROGRESS, actor=actor.agent.name)
+            board.transition(task_id, TaskStatus.IN_PROGRESS, actor=actor.label)
             prompt = task_prompt(
                 task,
                 ChainOfCommand(session).clarifications(task_id=task_id),
@@ -137,7 +137,7 @@ class Execution:
         if violations:
             return blocked(f"Changes outside write scope were discarded: {', '.join(violations)}")
 
-        signature = f"Task #{task.id}, by {actor.agent.name} ({actor.role.name})."
+        signature = f"Task #{task.id}, by {actor.label}."
         deps.git.commit_all(
             worktree,
             message=f"{task.title}\n\n{signature}",
@@ -158,7 +158,7 @@ class Execution:
         )
 
     def _record(self, assignment: _Assignment, result: _Result) -> None:
-        task_id, agent = assignment.task.id, assignment.actor.agent
+        task_id, agent, label = assignment.task.id, assignment.actor.agent, assignment.actor.label
         assert task_id is not None
         with session_scope(self._engine) as session:
             board = Board(session)
@@ -167,7 +167,7 @@ class Execution:
             task.summary = result.summary or task.summary
             task.branch = result.branch or task.branch
             task.pr_url = result.pr_url or task.pr_url
-            board.log(task, agent.name, "run", f"cost_usd={result.cost_usd:.4f}")
-            board.transition(task_id, result.status, actor=agent.name, detail=result.detail)
+            board.log(task, label, "run", f"cost_usd={result.cost_usd:.4f}")
+            board.transition(task_id, result.status, actor=label, detail=result.detail)
             if result.question is not None:
                 ChainOfCommand(session).ask(agent, result.question, task_id=task_id)
