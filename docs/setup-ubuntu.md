@@ -28,21 +28,33 @@ Log out and back in, then check: `docker run --rm hello-world`.
 
 ## 3. Configure
 
+Secrets are kept in `~/.config/workforce`, outside this repository, so they can never be
+committed and are not visible to anything that only has access to the project folder.
+
 ```bash
-mkdir -p data secrets
-mv ~/Downloads/*.private-key.pem secrets/github-app.pem
-chmod 600 secrets/github-app.pem
-cp .env.example .env
+mkdir -p data ~/.config/workforce
+mv ~/Downloads/*.private-key.pem ~/.config/workforce/github-app.pem
+cp secrets.env.example ~/.config/workforce/workforce.env
+chmod 700 ~/.config/workforce && chmod 600 ~/.config/workforce/*
+nano ~/.config/workforce/workforce.env
 cp config/seed.example.toml config/seed.toml
 ```
 
-Edit `.env`: set `ANTHROPIC_API_KEY`, `WORKFORCE_GITHUB_APP_ID` and
-`WORKFORCE_GITHUB_APP_INSTALLATION_ID`. Leave `WORKFORCE_GITHUB_TOKEN` empty.
+In `workforce.env`:
 
-Edit `config/seed.toml`: check `default_branch` matches GymGrowth's default branch
-(`main` or `master`), and rename the agent if you like.
+- **Claude access:** uncomment exactly one of the two lines and fill it in.
+  - Plan login: run `claude setup-token` in a terminal, approve in the browser, and paste
+    the token it prints after `CLAUDE_CODE_OAUTH_TOKEN=`.
+  - API key: paste a Claude Console key after `ANTHROPIC_API_KEY=`.
+- **GitHub:** set `WORKFORCE_GITHUB_APP_ID` and `WORKFORCE_GITHUB_APP_INSTALLATION_ID`.
 
-`.env`, `secrets/`, `data/` and `config/seed.toml` are ignored by git. Never commit them.
+ Leave `WORKFORCE_GITHUB_TOKEN` empty and leave `WORKFORCE_GITHUB_APP_PRIVATE_KEY_PATH` as it is. Save with Ctrl+O, Enter, then Ctrl+X.
+
+Edit `config/seed.toml`: check `default_branch` matches the target repo's default branch,
+and rename the agent if you like.
+
+To keep secrets somewhere else, set `WORKFORCE_SECRETS_DIR` to that folder before running
+`docker compose`.
 
 ## 4. Start
 

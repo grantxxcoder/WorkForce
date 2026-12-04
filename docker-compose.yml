@@ -1,11 +1,12 @@
+# Secrets live outside the repository. Override the location with WORKFORCE_SECRETS_DIR.
 x-common: &common
   build: .
-  env_file: .env
+  env_file: ${WORKFORCE_SECRETS_DIR:-${HOME}/.config/workforce}/workforce.env
   restart: unless-stopped
   volumes:
     - ./data:/data
     - ./config:/config:ro
-    - ./secrets:/secrets:ro
+    - ${WORKFORCE_SECRETS_DIR:-${HOME}/.config/workforce}:/secrets:ro
 
 services:
   api:
