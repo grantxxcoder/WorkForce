@@ -1,13 +1,38 @@
+import json
+import re
 import subprocess
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import Engine
+from sqlmodel import Session
 
+from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.db import init_db, make_engine, session_scope
+from workforce.dispatcher import Dispatcher
+from workforce.github.auth import StaticTokenProvider
+from workforce.github.client import GitHubClient
+from workforce.memory import MemoryStore
+from workforce.models import Task
 from workforce.seed import seed
+from workforce.workflows.answering import Answering
+from workforce.workflows.base import Deps, Staff
+from workforce.workflows.execution import Execution
+from workforce.workflows.planning import Planning
+from workforce.workflows.review import Review
+from workforce.workspace.git import GitWorkspace
+
+PR_URL = "https://github.test/acme/demo/pull/7"
+READ_ONLY = ["Read", "Glob", "Grep"]
+
+
+def _role(name: str, **extra: object) -> dict[str, object]:
+    return {"name": name, "purpose": f"Be the {name}.", "instructions": "Be careful.",
+            "model": "test-model", **extra}  # fmt: skip
+
 
 SEED = {
     "projects": [{"name": "Demo", "repo_owner": "acme", "repo_name": "demo"}],
@@ -16,21 +41,26 @@ SEED = {
         {"name": "Beta", "type": "research", "project": "Demo"},
     ],
     "roles": [
-        {
-            "name": "Engineer",
-            "purpose": "Write code.",
-            "instructions": "Be careful.",
-            "allowed_tools": ["Read", "Edit", "Write"],
-            "write_scope": ["src/*", "README.md"],
-            "model": "test-model",
-        }
+        _role(
+            "Engineer", allowed_tools=["Read", "Edit", "Write"], write_scope=["src/*", "README.md"]
+        ),
+        _role("Captain"),
+        _role("Lead", allowed_tools=READ_ONLY),
+        _role("QA", allowed_tools=READ_ONLY, can_review=True),
     ],
     "agents": [
         {"name": "Ada", "role": "Engineer", "team": "Alpha"},
         {"name": "Bo", "role": "Engineer", "team": "Alpha"},
-        {"name": "Cy", "role": "Engineer", "team": "Beta"},
+        {"name": "Cy", "role": "Engineer", "team": "Beta"},  # Beta has no Lead and no QA
+        {"name": "Cap", "role": "Captain", "kind": "captain", "personality": "Decisive."},
+        {"name": "Lena", "role": "Lead", "team": "Alpha", "kind": "lead"},
+        {"name": "Quinn", "role": "QA", "team": "Alpha"},
     ],
 }
+
+
+def fresh_seed() -> dict:
+    return json.loads(json.dumps(SEED))
 
 
 @dataclass(frozen=True)
@@ -41,6 +71,9 @@ class Ids:
     ada: int = 1
     bo: int = 2
     cy: int = 3
+    cap: int = 4
+    lena: int = 5
+    quinn: int = 6
 
 
 @pytest.fixture
@@ -53,7 +86,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
     init_db(engine)
     with session_scope(engine) as session:
-        seed(session, {key: [dict(row) for row in rows] for key, rows in SEED.items()})
+        seed(session, fresh_seed())
     yield engine
     engine.dispose()
 
@@ -78,3 +111,116 @@ def remote(tmp_path: Path) -> Path:
     git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init")
     git(source, "push", str(bare), "main")
     return bare
+
+
+Step = str | Callable[[AgentRequest], AgentOutcome]
+
+
+def writes(path: str, summary: str = "Added it.", content: str = "hello\n") -> Step:
+    """A scripted step: the agent writes one file and reports a summary."""
+
+    def act(request: AgentRequest) -> AgentOutcome:
+        target = request.worktree / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+        return AgentOutcome(ok=True, summary=summary, cost_usd=0.25, turns=3)
+
+    return act
+
+
+class ScriptedRunner:
+    """Stands in for the model: each agent replays its queued replies in order."""
+
+    def __init__(self) -> None:
+        self.scripts: dict[str, list[Step]] = {}
+        self.calls: list[tuple[str, AgentRequest]] = []
+
+    def script(self, agent: str, *steps: Step) -> None:
+        self.scripts.setdefault(agent, []).extend(steps)
+
+    def run(self, request: AgentRequest) -> AgentOutcome:
+        match = re.match(r"You are (\w+),", request.system_prompt)
+        assert match, request.system_prompt
+        name = match.group(1)
+        self.calls.append((name, request))
+        steps = self.scripts.get(name)
+        assert steps, f"{name} was run but has no scripted reply left:\n{request.prompt}"
+        step = steps.pop(0)
+        return AgentOutcome(ok=True, summary=step) if isinstance(step, str) else step(request)
+
+    def requests_for(self, agent: str) -> list[AgentRequest]:
+        return [request for name, request in self.calls if name == agent]
+
+    @property
+    def order(self) -> list[str]:
+        return [name for name, _ in self.calls]
+
+
+@dataclass
+class Harness:
+    engine: Engine
+    runner: ScriptedRunner
+    staff: Staff
+    dispatcher: Dispatcher
+    remote: Path
+    memory_dir: Path
+    pulls: list[dict] = field(default_factory=list)
+
+    def drain(self) -> None:
+        """Run the dispatcher until there is nothing left to start."""
+        for _ in range(50):
+            started = self.dispatcher.tick()
+            self.dispatcher.wait_idle()
+            if not started:
+                return
+        raise AssertionError("The dispatcher never went idle")
+
+    def task(self, task_id: int) -> Task:
+        with Session(self.engine) as session:
+            return session.get_one(Task, task_id)
+
+    def remote_branches(self) -> list[str]:
+        return git(self.remote, "branch", "--format=%(refname:short)").split()
+
+
+@pytest.fixture
+def make_harness(engine, remote: Path, tmp_path: Path):
+    def build(*, max_review_rounds: int = 3) -> Harness:
+        pulls: list[dict] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            pulls.append(json.loads(request.content))
+            return httpx.Response(201, json={"html_url": PR_URL})
+
+        tokens = StaticTokenProvider("")
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        runner = ScriptedRunner()
+        staff = Staff(
+            Deps(
+                runner=runner,
+                git=GitWorkspace(
+                    repos_dir=tmp_path / "repos",
+                    worktrees_dir=tmp_path / "worktrees",
+                    remote_base=str(remote.parent.parent),
+                ),
+                github=GitHubClient(http, tokens, "https://api.github.test"),
+                tokens=tokens,
+                memory=MemoryStore(tmp_path / "memory"),
+                max_review_rounds=max_review_rounds,
+            )
+        )
+        workflows = [
+            Answering(engine, staff),
+            Review(engine, staff),
+            Planning(engine, staff),
+            Execution(engine, staff),
+        ]
+        dispatcher = Dispatcher(engine, workflows, max_running=1, poll_interval=0.01)
+        return Harness(engine, runner, staff, dispatcher, remote, tmp_path / "memory", pulls)
+
+    return build
+
+
+@pytest.fixture
+def harness(make_harness) -> Harness:
+    return make_harness()

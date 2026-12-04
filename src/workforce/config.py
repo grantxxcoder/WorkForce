@@ -19,11 +19,20 @@ class Settings(BaseSettings):
     github_app_private_key_path: Path | None = None
 
     max_running_agents: int = 5
+    max_review_rounds: int = 3
     poll_interval_seconds: float = 5.0
 
     @property
     def database_url(self) -> str:
-        return f"sqlite:///{self.data_dir / 'workforce.db'}"
+        return f"sqlite:///{self.database_path}"
+
+    @property
+    def database_path(self) -> Path:
+        return self.data_dir / "workforce.db"
+
+    @property
+    def memory_dir(self) -> Path:
+        return self.data_dir / "memory"
 
     @property
     def repos_dir(self) -> Path:

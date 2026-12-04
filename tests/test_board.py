@@ -38,7 +38,7 @@ def test_invalid_transition_is_rejected(board, ids):
 
 def test_done_is_terminal(board, ids):
     task_id = ready_task(board, ids.alpha, ids.ada)
-    for status in (S.IN_PROGRESS, S.IN_REVIEW, S.DONE):
+    for status in (S.IN_PROGRESS, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.DONE):
         board.transition(task_id, status, actor="owner")
     with pytest.raises(InvalidTransitionError):
         board.transition(task_id, S.READY, actor="owner")
@@ -65,25 +65,24 @@ def test_blocking_records_reason_and_unblocking_clears_it(board, ids):
     assert board.transition(task_id, S.READY, actor="owner").blocked_reason is None
 
 
-def test_claim_takes_oldest_ready_and_skips_busy_agents(board, ids):
+def test_with_status_lists_matching_tasks_oldest_first(board, ids):
     first = ready_task(board, ids.alpha, ids.ada, "first")
-    second = ready_task(board, ids.alpha, ids.ada, "second")
-    third = ready_task(board, ids.alpha, ids.bo, "third")
-
-    assert board.claim_next_ready(actor="d").id == first
-    assert board.claim_next_ready(actor="d").id == third  # Ada is busy, so Bo's task is next
-    assert board.claim_next_ready(actor="d") is None
-    assert board.get_task(second).status is S.READY
+    second = ready_task(board, ids.alpha, ids.bo, "second")
+    board.create_task(team_id=ids.alpha, title="still in backlog", created_by="owner")
+    assert [task.id for task in board.with_status(S.READY)] == [first, second]
 
 
-def test_claim_ignores_unassigned_ready_tasks(board, ids):
-    task = board.create_task(team_id=ids.alpha, title="x", created_by="owner")
-    board.transition(task.id, S.READY, actor="owner")
-    assert board.claim_next_ready(actor="d") is None
+def test_feedback_is_collected_in_order(board, ids):
+    task_id = ready_task(board, ids.alpha, ids.ada)
+    task = board.get_task(task_id)
+    board.log(task, "Quinn", "feedback", "add tests")
+    board.log(task, "Quinn", "qa", "looks right")
+    board.log(task, "Lena", "feedback", "rename it")
+    assert board.feedback(task_id) == ["add tests", "rename it"]
 
 
 def test_release_interrupted_blocks_in_progress_tasks(board, ids):
     task_id = ready_task(board, ids.alpha, ids.ada)
-    board.claim_next_ready(actor="d")
+    board.transition(task_id, S.IN_PROGRESS, actor="Ada")
     assert board.release_interrupted(actor="d") == 1
     assert board.get_task(task_id).status is S.BLOCKED

@@ -43,13 +43,34 @@ class GitWorkspace:
             return False
         return True
 
-    def add_worktree(self, clone: Path, *, name: str, branch: str, base_branch: str) -> Path:
-        """Create a fresh worktree on ``branch``, starting from the remote base branch."""
+    def add_worktree(self, clone: Path, *, name: str, branch: str, start_point: str) -> Path:
+        """Create a fresh worktree on ``branch``, starting from ``start_point``."""
+        worktree = self._fresh_path(clone, name)
+        self._git(clone, "worktree", "add", "-B", branch, str(worktree), start_point)
+        return worktree
+
+    def add_detached_worktree(self, clone: Path, *, name: str, ref: str) -> Path:
+        """Create a read-only style checkout of ``ref`` that belongs to no branch."""
+        worktree = self._fresh_path(clone, name)
+        self._git(clone, "worktree", "add", "--detach", str(worktree), ref)
+        return worktree
+
+    def _fresh_path(self, clone: Path, name: str) -> Path:
         worktree = self._worktrees_dir / name
         self.remove_worktree(clone, worktree)
         worktree.parent.mkdir(parents=True, exist_ok=True)
-        self._git(clone, "worktree", "add", "-B", branch, str(worktree), f"origin/{base_branch}")
         return worktree
+
+    def remote_branch_exists(self, clone: Path, branch: str) -> bool:
+        try:
+            self._git(clone, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}")
+        except GitError:
+            return False
+        return True
+
+    def diff(self, clone: Path, *, base: str, head: str) -> str:
+        """What ``head`` changed since it branched from ``base``."""
+        return self._git(clone, "diff", f"{base}...{head}")
 
     def remove_worktree(self, clone: Path, worktree: Path) -> None:
         if worktree.exists():

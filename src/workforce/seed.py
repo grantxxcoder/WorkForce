@@ -4,10 +4,10 @@ import tomllib
 from pathlib import Path
 from typing import Any, TypeVar
 
-from sqlmodel import Session, SQLModel, func, select
+from sqlmodel import Session, SQLModel, select
 
 from workforce.agents.policy import unsupported_tools
-from workforce.models import Agent, Project, Role, Team
+from workforce.models import Agent, AgentKind, Project, Role, Team
 
 T = TypeVar("T", bound=SQLModel)
 
@@ -33,13 +33,25 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         _upsert(session, Role, entry)
     for entry in data.get("agents", []):
         role = _require(session, Role, entry.pop("role"))
-        team = _require(session, Team, entry.pop("team"))
-        _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id})
-        headcount = session.exec(
-            select(func.count()).select_from(Agent).where(Agent.team_id == team.id)
-        ).one()
-        if headcount > team.max_agents:
+        team_name = entry.pop("team", None)
+        team = _require(session, Team, team_name) if team_name else None
+        kind = AgentKind(entry.get("kind", AgentKind.WORKER))
+        if (kind is AgentKind.CAPTAIN) != (team is None):
+            raise SeedError(f"Agent {entry['name']!r}: only the Captain has no team")
+        _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id if team else None})
+    _check_structure(session)
+
+
+def _check_structure(session: Session) -> None:
+    agents = list(session.exec(select(Agent)))
+    if sum(agent.kind is AgentKind.CAPTAIN for agent in agents) > 1:
+        raise SeedError("There can be only one Captain")
+    for team in session.exec(select(Team)):
+        members = [agent for agent in agents if agent.team_id == team.id]
+        if len(members) > team.max_agents:
             raise SeedError(f"Team {team.name!r} is capped at {team.max_agents} agents")
+        if sum(agent.kind is AgentKind.LEAD for agent in members) > 1:
+            raise SeedError(f"Team {team.name!r} can have only one Lead")
 
 
 def _require(session: Session, model: type[T], name: str) -> T:

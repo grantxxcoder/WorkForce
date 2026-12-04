@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, inspect
 from sqlmodel import Session, SQLModel, create_engine
 
 from workforce import models  # noqa: F401  (registers tables on SQLModel.metadata)
@@ -22,8 +22,26 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
+SCHEMA_VERSION = 2
+
+
+class SchemaMismatchError(RuntimeError):
+    pass
+
+
 def init_db(engine: Engine) -> None:
-    SQLModel.metadata.create_all(engine)
+    """Create the tables in a new database; refuse one made by a different version."""
+    with engine.connect() as connection:
+        found: int = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
+        if not inspect(connection).get_table_names():
+            SQLModel.metadata.create_all(connection)
+            connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            connection.commit()
+        elif found != SCHEMA_VERSION:
+            raise SchemaMismatchError(
+                f"The database has schema version {found}; this release needs {SCHEMA_VERSION}. "
+                "There are no migrations yet: run `workforce reset-db --yes`, then seed again."
+            )
 
 
 @contextmanager

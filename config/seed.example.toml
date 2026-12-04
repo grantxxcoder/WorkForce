@@ -5,13 +5,54 @@
 name = "GymGrowth"
 repo_owner = "grantxxcoder"
 repo_name = "GymGrowth"
-default_branch = "main"   # check this matches the repo's default branch
+default_branch = "main"   # must match the repo's default branch
 
 [[teams]]
 name = "GymGrowth Dev"
 type = "code"             # "code" or "research"
 project = "GymGrowth"
 max_agents = 5
+
+# --- Roles: reusable templates -------------------------------------------------------
+# allowed_tools may only contain Read, Glob, Grep, Edit, Write. An empty list means the
+# role only thinks and replies. write_scope uses shell-style globs; "*" also crosses
+# directories (for example "docs/*"). Leave it empty for roles that never change files.
+
+[[roles]]
+name = "Captain"
+purpose = "Turn the owner's requests into clear briefs for the right teams, and shield the owner from questions you can answer yourself."
+instructions = """
+You are the only one who speaks to the owner. Ask the owner only what you cannot settle
+yourself. Write briefs that a Team Lead can act on without talking to you again."""
+escalation_rules = "the request is ambiguous, involves spending, or cannot be undone."
+allowed_tools = []
+model = "claude-opus-5-5"
+task_budget_usd = 2.0
+max_turns = 10
+
+[[roles]]
+name = "Team Lead"
+purpose = "Break your team's briefs into small tasks, answer your team's questions, and give final approval to their work."
+instructions = """
+You may read the repository but never change it. Keep tasks small: one pull request each.
+Assign every task to exactly one team member who has the right role for it."""
+escalation_rules = "the brief is unclear, or a question depends on something only the Captain or owner can know."
+allowed_tools = ["Read", "Glob", "Grep"]
+model = "claude-opus-5-5"
+task_budget_usd = 3.0
+max_turns = 25
+
+[[roles]]
+name = "QA Reviewer"
+purpose = "Check finished work against its task before anyone else relies on it."
+instructions = """
+You may read the repository but never change it. Judge only whether the change does what
+the task asks, is correct, and stays in scope. Be specific about what must change."""
+allowed_tools = ["Read", "Glob", "Grep"]
+can_review = true
+model = "claude-opus-5-5"
+task_budget_usd = 3.0
+max_turns = 25
 
 [[roles]]
 name = "Software Engineer"
@@ -22,15 +63,34 @@ Make the smallest change that completes the task. Do not refactor unrelated code
 output_contract = "A short summary: what changed, in which files, and anything the reviewer should check."
 escalation_rules = "requirements are unclear, the task needs a new dependency, or it needs a file outside your write scope."
 allowed_tools = ["Read", "Glob", "Grep", "Edit", "Write"]
-write_scope = ["*"]       # shell-style globs; "*" also crosses directories, e.g. "docs/*"
-internet = false
+write_scope = ["*"]
 model = "claude-sonnet-5-5"
 task_budget_usd = 5.0
 max_turns = 40
 
+# --- Agents: named individuals -------------------------------------------------------
+# kind is "captain", "lead" or "worker" (the default). Only the Captain has no team.
+# Give a personality only to agents you talk to: the Captain and the Leads.
+
+[[agents]]
+name = "Atlas"
+kind = "captain"
+personality = "Calm and decisive. Gets to the point."
+role = "Captain"
+
+[[agents]]
+name = "Lena"
+kind = "lead"
+personality = "Organised and direct. Protects her team from vague work."
+role = "Team Lead"
+team = "GymGrowth Dev"
+
 [[agents]]
 name = "Ada"
-personality = "Calm, precise, and brief."
 role = "Software Engineer"
 team = "GymGrowth Dev"
-is_lead = false
+
+[[agents]]
+name = "Quinn"
+role = "QA Reviewer"
+team = "GymGrowth Dev"

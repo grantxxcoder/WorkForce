@@ -1,66 +1,135 @@
-import copy
 import threading
 
 import pytest
 from sqlmodel import Session, select
 
-from tests.conftest import SEED
-from workforce.board.service import Board
+from tests.conftest import fresh_seed
+from workforce.db import SchemaMismatchError, init_db, make_engine
 from workforce.dispatcher import Dispatcher
-from workforce.models import Agent, Role
-from workforce.models import TaskStatus as S
+from workforce.models import Agent, AgentKind, Role
 from workforce.seed import SeedError, seed
+from workforce.workflows.base import Job
 
 
 def test_seeding_twice_updates_in_place(engine):
-    data = copy.deepcopy(SEED)
+    data = fresh_seed()
     data["roles"][0]["purpose"] = "Write better code."
     with Session(engine) as session:
         seed(session, data)
         session.commit()
-        assert len(session.exec(select(Agent)).all()) == 3
-        assert session.exec(select(Role)).one().purpose == "Write better code."
+        assert len(session.exec(select(Agent)).all()) == 6
+        engineer = session.exec(select(Role).where(Role.name == "Engineer")).one()
+        assert engineer.purpose == "Write better code."
 
 
-def test_team_cap_is_enforced(engine):
-    data = copy.deepcopy(SEED)
-    data["agents"] = [{"name": f"Extra{i}", "role": "Engineer", "team": "Alpha"} for i in range(4)]
-    with Session(engine) as session, pytest.raises(SeedError, match="capped at 5"):
+def test_agent_kinds_and_teams_are_loaded(engine, ids):
+    with Session(engine) as session:
+        cap, lena = session.get_one(Agent, ids.cap), session.get_one(Agent, ids.lena)
+        assert (cap.kind, cap.team_id) == (AgentKind.CAPTAIN, None)
+        assert (lena.kind, lena.team_id) == (AgentKind.LEAD, ids.alpha)
+        assert session.get_one(Agent, ids.ada).kind is AgentKind.WORKER
+
+
+def reseed_with(engine, *agents: dict, match: str) -> None:
+    data = fresh_seed()
+    data["agents"] = list(agents)
+    with Session(engine) as session, pytest.raises(SeedError, match=match):
         seed(session, data)
 
 
+def test_team_cap_is_enforced(engine):
+    extras = [{"name": f"Extra{i}", "role": "Engineer", "team": "Alpha"} for i in range(2)]
+    reseed_with(engine, *extras, match="capped at 5")
+
+
+def test_only_one_lead_per_team(engine):
+    reseed_with(
+        engine, {"name": "Lou", "role": "Lead", "team": "Alpha", "kind": "lead"}, match="one Lead"
+    )
+
+
+def test_only_one_captain(engine):
+    reseed_with(engine, {"name": "Cap2", "role": "Captain", "kind": "captain"}, match="one Captain")
+
+
+def test_only_the_captain_may_have_no_team(engine):
+    reseed_with(engine, {"name": "Drifter", "role": "Engineer"}, match="only the Captain")
+    reseed_with(
+        engine,
+        {"name": "Cap", "role": "Captain", "kind": "captain", "team": "Alpha"},
+        match="only the Captain",
+    )
+
+
 def test_roles_with_ungoverned_tools_are_rejected(engine):
-    data = copy.deepcopy(SEED)
+    data = fresh_seed()
     data["roles"][0]["allowed_tools"] = ["Read", "Bash"]
     with Session(engine) as session, pytest.raises(SeedError, match="Bash"):
         seed(session, data)
 
 
-class RecordingWorker:
-    def __init__(self) -> None:
+def test_database_from_another_version_is_refused(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    init_db(engine)
+    init_db(engine)  # same version: fine
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA user_version = 1")
+        connection.commit()
+    with pytest.raises(SchemaMismatchError, match="reset-db"):
+        init_db(engine)
+
+
+class FakeWorkflow:
+    def __init__(self, *jobs: tuple[str, int | None]) -> None:
         self.release = threading.Event()
-        self.started: list[int] = []
+        self.started: list[str] = []
+        self.finished: set[str] = set()
+        self._jobs = jobs
 
-    def run(self, task_id: int) -> None:
-        self.started.append(task_id)
+    def pending(self, _session: Session) -> list[Job]:
+        return [
+            Job(key, agent_id, lambda key=key: self._run(key))
+            for key, agent_id in self._jobs
+            if key not in self.finished
+        ]
+
+    def _run(self, key: str) -> None:
+        self.started.append(key)
         self.release.wait(timeout=5)
+        self.finished.add(key)
 
 
-def test_dispatcher_respects_the_running_agent_cap(engine, ids):
-    with Session(engine) as session:
-        board = Board(session)
-        for agent in (ids.ada, ids.bo):
-            task = board.create_task(team_id=ids.alpha, title="t", created_by="owner")
-            board.assign(task.id, agent, actor="owner")
-            board.transition(task.id, S.READY, actor="owner")
-        session.commit()
+def finish(dispatcher: Dispatcher, workflow: FakeWorkflow) -> None:
+    workflow.release.set()
+    dispatcher.wait_idle()
+    workflow.release.clear()
 
-    worker = RecordingWorker()
-    dispatcher = Dispatcher(engine, worker, max_running=1, poll_interval=0.01)  # type: ignore[arg-type]
+
+def test_dispatcher_respects_the_running_agent_cap(engine):
+    workflow = FakeWorkflow(("a", 1), ("b", 2))
+    dispatcher = Dispatcher(engine, [workflow], max_running=1, poll_interval=0.01)
     assert dispatcher.tick() == 1
     assert dispatcher.tick() == 0  # at capacity
-    worker.release.set()
-    dispatcher.wait_idle()
+    finish(dispatcher, workflow)
     assert dispatcher.tick() == 1
-    dispatcher.wait_idle()
-    assert sorted(worker.started) == [1, 2]
+    finish(dispatcher, workflow)
+    assert workflow.started == ["a", "b"]
+
+
+def test_dispatcher_gives_each_agent_one_job_at_a_time(engine):
+    workflow = FakeWorkflow(("a", 1), ("b", 1), ("c", 2), ("d", None), ("e", None))
+    dispatcher = Dispatcher(engine, [workflow], max_running=5, poll_interval=0.01)
+    assert dispatcher.tick() == 4  # "b" waits for agent 1; jobs without an agent all run
+    assert dispatcher.tick() == 0  # running jobs are not started twice
+    finish(dispatcher, workflow)
+    assert dispatcher.tick() == 1
+    finish(dispatcher, workflow)
+    assert sorted(workflow.started) == ["a", "b", "c", "d", "e"]
+
+
+def test_dispatcher_takes_workflows_in_priority_order(engine):
+    urgent, routine = FakeWorkflow(("urgent", 1)), FakeWorkflow(("routine", 2))
+    dispatcher = Dispatcher(engine, [urgent, routine], max_running=1, poll_interval=0.01)
+    dispatcher.tick()
+    assert (urgent.started, routine.started) == (["urgent"], [])
+    finish(dispatcher, urgent)

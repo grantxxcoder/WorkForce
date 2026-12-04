@@ -1,0 +1,103 @@
+"""Everything the owner can do: give direction, answer questions, see what needs attention."""
+
+from dataclasses import dataclass
+from typing import TypeVar
+
+from sqlmodel import Session, col, select
+
+from workforce.board.service import Board, BoardError, NotFoundError
+from workforce.chain import OWNER, ChainOfCommand
+from workforce.models import (
+    Brief,
+    Directive,
+    PlanStatus,
+    Question,
+    QuestionStatus,
+    Task,
+    TaskStatus,
+    Team,
+)
+
+P = TypeVar("P", Directive, Brief)
+
+
+@dataclass(frozen=True)
+class Inbox:
+    """What is waiting on the owner."""
+
+    questions: list[Question]
+    awaiting_signoff: list[Task]
+    blocked: list[Task]
+    failed_directives: list[Directive]
+    failed_briefs: list[Brief]
+
+    @property
+    def is_empty(self) -> bool:
+        return not (
+            self.questions
+            or self.awaiting_signoff
+            or self.blocked
+            or self.failed_directives
+            or self.failed_briefs
+        )
+
+
+class OwnerDesk:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def direct(self, text: str) -> Directive:
+        """Ask the Captain for something."""
+        directive = Directive(text=text)
+        self._session.add(directive)
+        self._session.flush()
+        return directive
+
+    def brief_team(self, team_id: int, text: str) -> Brief:
+        """Hand work straight to a team's Lead, bypassing the Captain."""
+        if self._session.get(Team, team_id) is None:
+            raise NotFoundError(f"Team {team_id} does not exist")
+        brief = Brief(team_id=team_id, text=text, created_by=OWNER)
+        self._session.add(brief)
+        self._session.flush()
+        return brief
+
+    def answer(self, question_id: int, text: str) -> Question:
+        question = self._session.get(Question, question_id)
+        if question is None:
+            raise NotFoundError(f"Question {question_id} does not exist")
+        if question.recipient_id is not None or question.status is not QuestionStatus.OPEN:
+            raise BoardError(f"Question {question_id} is not waiting on the owner")
+        ChainOfCommand(self._session).answer(question_id, text, answered_by=OWNER)
+        return question
+
+    def request_changes(self, task_id: int, feedback: str) -> Task:
+        """Send work awaiting sign-off back to its author."""
+        board = Board(self._session)
+        task = board.get_task(task_id)
+        if task.status is not TaskStatus.AWAITING_SIGNOFF:
+            raise BoardError(f"Task {task_id} is not awaiting sign-off")
+        board.log(task, OWNER, "feedback", feedback)
+        return board.transition(task_id, TaskStatus.READY, actor=OWNER, detail="Changes requested")
+
+    def inbox(self) -> Inbox:
+        board = Board(self._session)
+        waiting_on_answer = select(Question.task_id).where(
+            col(Question.status) != QuestionStatus.ANSWERED, col(Question.task_id).is_not(None)
+        )
+        blocked = self._session.exec(
+            select(Task)
+            .where(Task.status == TaskStatus.BLOCKED, col(Task.id).not_in(waiting_on_answer))
+            .order_by(col(Task.id))
+        )
+        return Inbox(
+            questions=ChainOfCommand(self._session).open_for_owner(),
+            awaiting_signoff=board.with_status(TaskStatus.AWAITING_SIGNOFF),
+            blocked=list(blocked),
+            failed_directives=self._failed(Directive),
+            failed_briefs=self._failed(Brief),
+        )
+
+    def _failed(self, model: type[P]) -> list[P]:
+        query = select(model).where(model.status == PlanStatus.FAILED).order_by(col(model.id))
+        return list(self._session.exec(query))

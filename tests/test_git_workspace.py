@@ -30,7 +30,9 @@ def test_interrupted_clone_is_replaced(workspace, tmp_path):
     git(broken, "init")
 
     clone = workspace.sync_clone("acme", "demo", token="")
-    worktree = workspace.add_worktree(clone, name="ada/task-1", branch="wf/t", base_branch="main")
+    worktree = workspace.add_worktree(
+        clone, name="ada/task-1", branch="wf/t", start_point="origin/main"
+    )
     assert (worktree / "README.md").exists()
 
 
@@ -42,3 +44,19 @@ def test_leftover_scratch_directory_does_not_block_cloning(workspace, tmp_path):
     clone = workspace.sync_clone("acme", "demo", token="")
     assert (clone / "README.md").exists()
     assert not leftover.exists()
+
+
+def test_detached_worktree_diff_and_remote_branch_lookup(workspace, remote, tmp_path):
+    clone = workspace.sync_clone("acme", "demo", token="")
+    assert not workspace.remote_branch_exists(clone, "wf/t")
+
+    worktree = workspace.add_worktree(clone, name="a/t", branch="wf/t", start_point="origin/main")
+    (worktree / "new.txt").write_text("hi\n")
+    workspace.commit_all(worktree, message="add", author="Ada", email="ada@x.invalid")
+    workspace.push(worktree, "wf/t", token="")
+    workspace.sync_clone("acme", "demo", token="")
+
+    assert workspace.remote_branch_exists(clone, "wf/t")
+    assert "+hi" in workspace.diff(clone, base="origin/main", head="origin/wf/t")
+    reading = workspace.add_detached_worktree(clone, name="q/read", ref="origin/wf/t")
+    assert (reading / "new.txt").read_text() == "hi\n"
