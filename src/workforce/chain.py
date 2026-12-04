@@ -4,6 +4,7 @@ from sqlmodel import Session, col, select
 
 from workforce.board.service import Board
 from workforce.labels import OWNER as OWNER
+from workforce.labels import agent_label
 from workforce.models import (
     Agent,
     AgentKind,
@@ -15,6 +16,8 @@ from workforce.models import (
     TaskStatus,
     utcnow,
 )
+
+_MAX_NOTE_CHARS = 300
 
 
 class ChainOfCommand:
@@ -52,15 +55,52 @@ class ChainOfCommand:
         question.task_id, question.brief_id, question.directive_id = task_id, brief_id, directive_id
         return self._save(question)
 
-    def escalate(self, question: Question, text: str) -> Question:
-        """The recipient cannot answer, so it passes the question up one more level."""
+    def escalate(self, question: Question, note: str = "") -> Question:
+        """The recipient cannot answer, so the question goes up one more level.
+
+        The question is passed on word for word. The recipient may attach one short
+        note, clearly marked as theirs, but can never rewrite what was asked.
+        """
         assert question.recipient_id is not None, "The owner has no one to escalate to"
         recipient = self._session.get_one(Agent, question.recipient_id)
         question.status = QuestionStatus.ESCALATED
         self._session.add(question)
+        text = question.text
+        if note:
+            label = agent_label(self._session, recipient.id)
+            text += f"\n\n[Note added by {label}: {note[:_MAX_NOTE_CHARS]}]"
         escalation = self._new(recipient, text)
         escalation.parent_id = question.id
         return self._save(escalation)
+
+    def withdraw_for_task(self, task_id: int, *, reason: str) -> int:
+        """Close every unanswered question about a task, at every level it reached."""
+        pending = [
+            question
+            for question in self._session.exec(
+                select(Question).where(col(Question.status) != QuestionStatus.ANSWERED)
+            )
+            if self.subject_of(question).task_id == task_id
+        ]
+        for question in pending:
+            question.status = QuestionStatus.ANSWERED
+            question.answer = reason
+            question.answered_by = OWNER
+            question.answered_at = utcnow()
+            self._session.add(question)
+        return len(pending)
+
+    def about(self, question: Question) -> str:
+        """A short description of what a question concerns, for people reading it."""
+        subject = self.subject_of(question)
+        if subject.task_id is not None:
+            task = Board(self._session).get_task(subject.task_id)
+            return f"task #{task.id}: {task.title}"
+        if subject.brief_id is not None:
+            return f"brief #{subject.brief_id}"
+        if subject.directive_id is not None:
+            return f"your request #{subject.directive_id}"
+        return "no specific item"
 
     def answer(self, question_id: int, text: str, *, answered_by: str) -> None:
         """Record an answer and relay it down to whoever first asked."""

@@ -35,6 +35,11 @@ class QuestionView(BaseModel):
     question: Question
     asker: str
     recipient: str
+    about: str
+
+
+class Reason(BaseModel):
+    text: str = ""
 
 
 class BoardView(BaseModel):

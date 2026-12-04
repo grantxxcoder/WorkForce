@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SchemaMismatchError(RuntimeError):

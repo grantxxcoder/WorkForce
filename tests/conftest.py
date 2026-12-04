@@ -196,6 +196,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         http = httpx.Client(transport=httpx.MockTransport(handler))
         runner = ScriptedRunner()
         staff = Staff(
+            engine,
             Deps(
                 runner=runner,
                 git=GitWorkspace(
@@ -207,7 +208,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 tokens=tokens,
                 memory=MemoryStore(tmp_path / "memory"),
                 max_review_rounds=max_review_rounds,
-            )
+            ),
         )
         workflows = [
             Answering(engine, staff),

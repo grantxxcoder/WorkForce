@@ -93,7 +93,7 @@ class Planning:
                 chain.clarifications(directive_id=directive_id),
             )
 
-        plan = parse_json(self._consult(actor, prompt), CaptainPlan)
+        plan = parse_json(self._consult(actor, prompt, f"directive:{directive_id}"), CaptainPlan)
 
         with session_scope(self._engine) as session:
             directive = session.get_one(Directive, directive_id)
@@ -145,7 +145,7 @@ class Planning:
                 chain.clarifications(brief_id=brief_id),
             )
 
-        plan = parse_json(self._consult(actor, prompt), LeadPlan)
+        plan = parse_json(self._consult(actor, prompt, f"brief:{brief_id}"), LeadPlan)
 
         with session_scope(self._engine) as session:
             brief = session.get_one(Brief, brief_id)
@@ -173,8 +173,8 @@ class Planning:
 
     # --- shared -----------------------------------------------------------------------
 
-    def _consult(self, actor: Actor, prompt: str) -> str:
-        outcome = self._staff.consult(actor, prompt)
+    def _consult(self, actor: Actor, prompt: str, about: str) -> str:
+        outcome = self._staff.consult(actor, prompt, about=about)
         if not outcome.ok:
             raise PlanningError(f"{actor.label} stopped with an error: {outcome.summary}")
         return outcome.summary
@@ -193,13 +193,22 @@ def _open(session: Session, model: type[P]) -> list[P]:
 
 
 def _worker_named(session: Session, team_id: int, name: str) -> Agent:
-    query = select(Agent).where(
-        Agent.team_id == team_id, Agent.name == name, Agent.kind == AgentKind.WORKER
+    """The worker a Lead assigned a task to. Reviewers only review, so they are refused."""
+    query = (
+        select(Agent, Role)
+        .join(Role, col(Role.id) == col(Agent.role_id))
+        .where(Agent.team_id == team_id, Agent.name == name, Agent.kind == AgentKind.WORKER)
     )
-    agent = session.exec(query).first()
-    if agent is None:
+    found = session.exec(query).first()
+    if found is None:
         raise PlanningError(
             f"The Lead assigned a task to {name!r}, who is not a worker on the team"
+        )
+    agent, role = found
+    if role.can_review:
+        raise PlanningError(
+            f"The Lead assigned a task to {format_label(agent, role)}, who only reviews. "
+            "Reviews happen automatically and must not be planned as tasks"
         )
     return agent
 

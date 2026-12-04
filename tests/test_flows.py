@@ -8,7 +8,16 @@ from tests.conftest import Harness, git, writes
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
-from workforce.models import Agent, Brief, Directive, PlanStatus, Question, QuestionStatus, Task
+from workforce.models import (
+    Agent,
+    Brief,
+    Directive,
+    PlanStatus,
+    Question,
+    QuestionStatus,
+    Task,
+    Transcript,
+)
 from workforce.models import TaskStatus as S
 from workforce.owner import OwnerDesk
 
@@ -116,11 +125,11 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
     runner.script(
         "Lena",
         plan(("Add farewell", "Ada")),
-        "ESCALATE: Which language should the farewell use?",
+        "ESCALATE",
         "APPROVE",
     )
     runner.script("Ada", "QUESTION: Which language?", with_answer)
-    runner.script("Cap", "ESCALATE: Which language should the farewell module use?")
+    runner.script("Cap", "I cannot know this.\nESCALATE: The brief does not name a language.")
     runner.script("Quinn", "APPROVE")
 
     owner(harness, lambda desk: desk.brief_team(ids.alpha, "Add a farewell"))
@@ -134,6 +143,7 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
         (ids.lena, ids.cap),
         (ids.cap, None),
     ]
+    assert chain[1].text == "Which language?"  # passed up word for word
     assert [q.status for q in chain] == [
         QuestionStatus.ESCALATED,
         QuestionStatus.ESCALATED,
@@ -146,9 +156,11 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
     )
     with Session(harness.engine) as session:
         inbox = OwnerDesk(session).inbox()
+        # The owner sees the worker's own words, plus a note clearly marked as the Captain's.
         assert [q.text for q in inbox.questions] == [
-            "Which language should the farewell module use?"
+            "Which language?\n\n[Note added by Cap (Captain): The brief does not name a language.]"
         ]
+        assert ChainOfCommand(session).about(inbox.questions[0]) == "task #1: Add farewell"
         assert inbox.blocked == []  # it is waiting on an answer, not stuck
 
     owner(harness, lambda desk: desk.answer(chain[2].id, "French"))
@@ -294,3 +306,57 @@ def test_a_reviewer_who_gives_no_verdict_blocks_the_task(harness, ids):
     assert task.status is S.BLOCKED and "ProtocolError" in task.blocked_reason
     with Session(harness.engine) as session:
         assert [t.id for t in OwnerDesk(session).inbox().blocked] == [task_id]
+
+
+def test_reviewers_cannot_be_given_tasks(harness, ids):
+    """Seen live: a Lead planned a 'review the PR' task, which then ran beside the real work."""
+    harness.runner.script("Lena", plan(("Add greeting", "Ada"), ("Review the PR", "Quinn")))
+    owner(harness, lambda desk: desk.brief_team(ids.alpha, "Add a greeting"))
+
+    harness.drain()
+
+    with Session(harness.engine) as session:
+        failed = OwnerDesk(session).inbox().failed_briefs
+        assert "Quinn (QA), who only reviews" in failed[0].detail
+        assert session.exec(select(Task)).all() == []  # nothing from a refused plan is kept
+    plan_prompt = harness.runner.requests_for("Lena")[0]
+    assert "reviewers take no tasks" in plan_prompt.prompt
+    assert "Nobody creates or assigns review tasks" in plan_prompt.system_prompt
+
+
+def test_every_run_is_recorded_word_for_word(harness, ids):
+    harness.runner.script("Ada", writes("src/a.py", "Added it.\nNOTE: keep it small"))
+    harness.runner.script("Quinn", "APPROVE: fine")
+    harness.runner.script("Lena", "APPROVE")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+
+    harness.drain()
+
+    with Session(harness.engine) as session:
+        entries = list(session.exec(select(Transcript).order_by(Transcript.id)))
+    assert [(e.agent_label, e.about) for e in entries] == [
+        ("Ada (Engineer)", f"task:{task_id}"),
+        ("Quinn (QA)", f"qa:{task_id}"),
+        ("Lena (Lead)", f"approval:{task_id}"),
+    ]
+    assert entries[0].reply == "Added it.\nNOTE: keep it small"  # raw, notes included
+    assert entries[0].prompt.startswith(f"Task #{task_id}: Solo job")
+    assert (entries[0].ok, entries[0].cost_usd, entries[0].turns) == (True, 0.25, 3)
+
+
+def test_cancelling_a_task_closes_its_questions_at_every_level(harness, ids):
+    harness.runner.script("Ada", "QUESTION: Which language?")
+    harness.runner.script("Lena", "ESCALATE")
+    harness.runner.script("Cap", "ESCALATE")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada)
+    harness.drain()
+    assert len(questions(harness)) == 3
+
+    owner(harness, lambda desk: desk.cancel(task_id, "Not needed"))
+    harness.drain()  # nothing is left for anyone to do
+
+    assert harness.task(task_id).status is S.CANCELLED
+    assert {q.status for q in questions(harness)} == {QuestionStatus.ANSWERED}
+    assert harness.runner.order == ["Ada", "Lena", "Cap"]
+    with Session(harness.engine) as session:
+        assert OwnerDesk(session).inbox().is_empty

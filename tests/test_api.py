@@ -115,7 +115,16 @@ def test_questions_show_who_asked_whom_with_roles(api, engine, ids):
         ("Ada (Engineer)", "Lena (Lead)"),
         ("Cap (Captain)", "owner"),
     ]
+    assert [q["about"] for q in listed] == ["no specific item", "no specific item"]
     inbox = api.get("/inbox").json()["questions"]
     assert [(q["asker"], q["question"]["text"]) for q in inbox] == [
         ("Cap (Captain)", "Which project?")
     ]
+
+
+def test_tasks_can_be_cancelled_and_transcripts_listed(api, ids):
+    task_id = api.post("/tasks", json={"team_id": ids.alpha, "title": "x"}).json()["id"]
+    cancelled = api.post(f"/tasks/{task_id}/cancel", json={"text": "Not needed"})
+    assert cancelled.json()["status"] == "cancelled"
+    assert api.post(f"/tasks/{task_id}/cancel", json={}).status_code == 409
+    assert api.get("/transcripts").json() == []

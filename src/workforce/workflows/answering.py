@@ -38,7 +38,7 @@ class Answering:
             with session_scope(self._engine) as session:
                 question = session.get_one(Question, question_id)
                 if question.status is QuestionStatus.OPEN:
-                    self._pass_up(session, question, question.text, f"{type(exc).__name__}")
+                    self._pass_up(session, question, "", f"{type(exc).__name__}")
 
     def _answer(self, question_id: int) -> None:
         with session_scope(self._engine) as session:
@@ -59,7 +59,7 @@ class Answering:
                 ),
             )
 
-        outcome = self._staff.consult(actor, prompt)
+        outcome = self._staff.consult(actor, prompt, about=f"question:{question_id}")
         if not outcome.ok:
             raise RuntimeError(outcome.summary)
         reply = parse_reply(outcome.summary)
@@ -71,9 +71,9 @@ class Answering:
             else:
                 self._pass_up(session, question, reply.text, "escalated")
 
-    def _pass_up(self, session: Session, question: Question, text: str, why: str) -> None:
+    def _pass_up(self, session: Session, question: Question, note: str, why: str) -> None:
         log.info("Question %s goes up a level (%s)", question.id, why)
-        ChainOfCommand(session).escalate(question, text)
+        ChainOfCommand(session).escalate(question, note)
 
 
 def _describe_subject(session: Session, subject: Question) -> str:

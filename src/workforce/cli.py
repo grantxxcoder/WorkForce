@@ -3,6 +3,7 @@
 import logging
 import signal
 import threading
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -10,11 +11,12 @@ import httpx
 import typer
 import uvicorn
 from sqlalchemy import Engine
+from sqlmodel import col, func, select
 
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
 from workforce.board.service import Board
-from workforce.chain import OWNER
+from workforce.chain import OWNER, ChainOfCommand
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
@@ -22,7 +24,7 @@ from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
 from workforce.memory import MemoryStore
-from workforce.models import TaskStatus
+from workforce.models import TaskStatus, Transcript, pk
 from workforce.owner import OwnerDesk
 from workforce.seed import seed_from_file
 from workforce.workflows.answering import Answering
@@ -96,7 +98,8 @@ def inbox() -> None:
             typer.echo("Nothing needs you right now.")
         for question in items.questions:
             asker = agent_label(session, question.asker_id)
-            typer.echo(f"[question {question.id}] from {asker}: {question.text}")
+            about = ChainOfCommand(session).about(question)
+            typer.echo(f"[question {question.id}] from {asker}, about {about}:\n{question.text}\n")
         for task in items.awaiting_signoff:
             typer.echo(f"[sign-off, task {task.id}] {task.title}: {task.pr_url}")
         for task in items.blocked:
@@ -105,6 +108,46 @@ def inbox() -> None:
             typer.echo(f"[failed directive {directive.id}] {directive.detail}")
         for brief in items.failed_briefs:
             typer.echo(f"[failed brief {brief.id}] {brief.detail}")
+
+
+@app.command()
+def cancel(task_id: int, reason: str = "") -> None:
+    """Stop a task for good and close any questions still open about it."""
+    with session_scope(_engine(get_settings())) as session:
+        OwnerDesk(session).cancel(task_id, reason)
+        typer.echo(f"Cancelled task {task_id}")
+
+
+@app.command("log")
+def show_log(
+    follow: Annotated[bool, typer.Option("--follow", "-f", help="Keep printing new runs.")] = False,
+    limit: Annotated[int, typer.Option(help="How many past runs to show first.")] = 20,
+) -> None:
+    """Show what each agent was asked and what it replied, in order."""
+    engine = _engine(get_settings())
+    with session_scope(engine) as session:
+        newest = session.exec(select(func.max(Transcript.id))).one() or 0
+    last_seen = max(0, newest - limit)
+    while True:
+        with session_scope(engine) as session:
+            query = select(Transcript).where(col(Transcript.id) > last_seen)
+            for entry in session.exec(query.order_by(col(Transcript.id))):
+                last_seen = pk(entry)
+                typer.echo(_format_transcript(entry))
+        if not follow:
+            return
+        time.sleep(2)
+
+
+def _format_transcript(entry: Transcript) -> str:
+    stamp = entry.created_at.strftime("%H:%M:%S")
+    status = "" if entry.ok else " [FAILED]"
+    rule = "=" * 78
+    return (
+        f"{rule}\n{stamp}  {entry.agent_label}  on {entry.about}{status}  "
+        f"(${entry.cost_usd:.4f}, {entry.turns} turns)\n{rule}\n"
+        f"--- was asked ---\n{entry.prompt}\n\n--- replied ---\n{entry.reply}\n"
+    )
 
 
 @app.command("add-task")
@@ -136,6 +179,7 @@ def worker() -> None:
     http = httpx.Client(timeout=30)
     tokens = build_token_provider(settings, http)
     staff = Staff(
+        engine,
         Deps(
             runner=ClaudeAgentRunner(),
             git=GitWorkspace(
@@ -147,7 +191,7 @@ def worker() -> None:
             tokens=tokens,
             memory=MemoryStore(settings.memory_dir.resolve()),
             max_review_rounds=settings.max_review_rounds,
-        )
+        ),
     )
     dispatcher = Dispatcher(
         engine,
