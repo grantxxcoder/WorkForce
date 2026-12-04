@@ -307,6 +307,15 @@ def test_a_reviewer_who_gives_no_verdict_blocks_the_task(harness, ids):
     with Session(harness.engine) as session:
         assert [t.id for t in OwnerDesk(session).inbox().blocked] == [task_id]
 
+    harness.runner.script("Quinn", "**APPROVE**\n\nLooks right.")
+    harness.runner.script("Lena", "APPROVE")
+    with Session(harness.engine) as session:
+        assert Board(session).retry(task_id, actor="owner").status is S.IN_QA  # not redone
+        session.commit()
+    harness.drain()
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+    assert harness.runner.order == ["Ada", "Quinn", "Quinn", "Lena"]
+
 
 def test_reviewers_cannot_be_given_tasks(harness, ids):
     """Seen live: a Lead planned a 'review the PR' task, which then ran beside the real work."""

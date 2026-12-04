@@ -1,5 +1,6 @@
 """The plain-text conventions agents use to report back, and their parsers."""
 
+import re
 from dataclasses import dataclass
 from typing import Literal, TypeVar
 
@@ -26,16 +27,25 @@ class Notes:
     team: list[str]
 
 
+_DECORATION = "*_#>`- \t"
+"""Markdown that agents wrap markers in, such as ``**APPROVE**`` or ``- NOTE:``."""
+
+
+def _plain(line: str) -> str:
+    """A line with any leading Markdown decoration removed."""
+    return line.strip().lstrip(_DECORATION)
+
+
 def split_notes(text: str) -> tuple[str, Notes]:
     """Separate ``NOTE:`` and ``TEAM NOTE:`` lines from the rest of a reply."""
     body: list[str] = []
     notes = Notes(agent=[], team=[])
     for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(TEAM_NOTE_PREFIX):
-            notes.team.append(stripped.removeprefix(TEAM_NOTE_PREFIX).strip())
-        elif stripped.startswith(NOTE_PREFIX):
-            notes.agent.append(stripped.removeprefix(NOTE_PREFIX).strip())
+        plain = _plain(line)
+        if plain.startswith(TEAM_NOTE_PREFIX):
+            notes.team.append(plain.removeprefix(TEAM_NOTE_PREFIX).strip(_DECORATION))
+        elif plain.startswith(NOTE_PREFIX):
+            notes.agent.append(plain.removeprefix(NOTE_PREFIX).strip(_DECORATION))
         else:
             body.append(line)
     return "\n".join(body).strip(), notes
@@ -44,15 +54,18 @@ def split_notes(text: str) -> tuple[str, Notes]:
 def _from_marker(text: str, *markers: str) -> tuple[str, str] | None:
     """Find the first line starting with a marker; return it and everything after it.
 
-    Agents sometimes add a sentence before the marker, so it need not be the first line.
+    Agents sometimes add a sentence before the marker or wrap it in Markdown
+    (``**APPROVE**``), so neither stops it being recognised.
     """
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        stripped = line.strip()
+        plain = _plain(line)
         for marker in markers:
-            if stripped.startswith(marker):
-                rest = "\n".join([stripped.removeprefix(marker), *lines[index + 1 :]])
-                return marker, rest.strip(" :\n")
+            if plain.startswith(marker):
+                # Drop the rest of the marker word too, as in APPROVED or ESCALATED.
+                first = re.sub(r"^[A-Z]*", "", plain.removeprefix(marker)).lstrip(":*_`.,! ")
+                rest = "\n".join([first, *lines[index + 1 :]])
+                return marker, rest.strip()
     return None
 
 
