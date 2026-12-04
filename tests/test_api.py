@@ -81,3 +81,9 @@ def test_changes_can_only_be_requested_at_signoff(api, ids):
     task_id = api.post("/tasks", json={"team_id": ids.alpha, "title": "x"}).json()["id"]
     response = api.post(f"/tasks/{task_id}/request-changes", json={"text": "redo"})
     assert response.status_code == 409
+
+
+def test_interactive_docs_load(api):
+    """Guards against a dependency update breaking the whole HTTP layer."""
+    assert api.get("/docs").status_code == 200
+    assert "/inbox" in api.get("/openapi.json").json()["paths"]

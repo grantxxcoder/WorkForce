@@ -6,9 +6,9 @@ RUN apt-get update \
     && useradd --create-home --uid 1000 workforce
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints.txt ./
 COPY src ./src
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir -c constraints.txt .
 
 USER workforce
 ENV WORKFORCE_DATA_DIR=/data

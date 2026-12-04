@@ -96,6 +96,6 @@ src/workforce/
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 pytest && ruff check . && ruff format --check . && mypy src
 ```
