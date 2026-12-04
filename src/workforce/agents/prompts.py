@@ -20,6 +20,17 @@ Standing rules:
   yourself) or "{TEAM_NOTE_PREFIX}" (for your whole team). At most two, and only when the
   fact will matter again."""
 
+_OPERATING_MODEL = """\
+How this workplace runs (true for everyone; plan, ask and answer accordingly):
+- Workers change files only with their file tools, inside a private checkout of the
+  repository. Nobody has a shell or git, and nobody can run code or tests yet.
+- The system does the rest automatically for every task: it creates the branch, commits
+  the worker's changes, pushes, and opens one pull request, using the worker's final
+  summary as the description.
+- So never ask anyone to run commands, create branches, commit, push or open pull
+  requests, and never wait for access to do so. A worker's job is done when the files
+  are edited and the summary is written."""
+
 Clarifications = list[tuple[str, str]]
 
 
@@ -35,6 +46,7 @@ def build_system_prompt(agent: Agent, role: Role, *, agent_notes: str, team_note
         f"You may only modify files matching: {', '.join(role.write_scope)}"
         if role.write_scope
         else "",
+        _OPERATING_MODEL,
         _STANDING_RULES,
         f"Your notes:\n{agent_notes}" if agent_notes else "",
         f"Your team's notes:\n{team_notes}" if team_notes else "",

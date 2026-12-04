@@ -1,5 +1,6 @@
 import pytest
 
+from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import (
     CaptainPlan,
     LeadPlan,
@@ -11,6 +12,7 @@ from workforce.agents.protocol import (
     split_notes,
 )
 from workforce.memory import MemoryStore
+from workforce.models import Agent, Role
 
 
 def test_notes_are_split_from_the_reply():
@@ -82,3 +84,14 @@ def test_memory_archives_everything_before_trimming(tmp_path):
     assert archives, "nothing was archived"
     everything = "".join(path.read_text() for path in archives) + notes
     assert all(f"fact number {index} " in everything for index in range(12))
+
+
+def test_every_agent_is_told_how_the_workplace_runs():
+    """Without this, Leads ask for git commands and workers wait for a shell they never get."""
+    role = Role(name="Engineer", purpose="Build.", instructions="Carefully.", model="m")
+    prompt = build_system_prompt(
+        Agent(name="Ada", role_id=1, team_id=1), role, agent_notes="", team_notes=""
+    )
+    assert "Nobody has a shell or git" in prompt
+    assert "opens one pull request" in prompt
+    assert prompt.startswith("You are Ada, a Engineer.")
