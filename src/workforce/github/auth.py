@@ -81,4 +81,4 @@ def build_token_provider(settings: Settings, http: httpx.Client) -> TokenProvide
         )
     if settings.github_token:
         return StaticTokenProvider(settings.github_token)
-    raise ValueError("No GitHub credentials configured; see .env.example")
+    raise ValueError("No GitHub credentials configured; see secrets.env.example")
