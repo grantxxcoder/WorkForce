@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     timezone: str = "Europe/London"
 
     max_running_agents: int = 5
+    monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3
     poll_interval_seconds: float = 5.0
 

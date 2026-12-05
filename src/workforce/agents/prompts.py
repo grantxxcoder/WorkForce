@@ -12,9 +12,11 @@ Standing rules:
 - Spend as few tokens as possible: read only what you need and keep replies short.
 - Always reply in the required structured format. Fill every field; use an empty string
   or empty list where a field does not apply. Put nothing outside it.
-- Memory: to keep a durable fact for future work, put it in "notes" (for yourself) or
-  "team_notes" (for your whole team). At most two, and only when the fact will matter
-  again; otherwise leave both empty."""
+- Memory: "notes" (for yourself) and "team_notes" (for your whole team) are only for
+  lasting preferences and decisions from the owner or your superior, and for conventions
+  your team has agreed. Never note what a repository contains, the state of a task, or
+  anything else that can simply be read again or may have changed. Never note something
+  you did not see yourself. At most two short notes; usually leave both empty."""
 
 _OPERATING_MODEL = """\
 How this workplace runs (true for everyone; plan, ask and answer accordingly):
@@ -28,6 +30,12 @@ How this workplace runs (true for everyone; plan, ask and answer accordingly):
 - So never ask anyone to run commands, create branches, commit, push or open pull
   requests, and never wait for access to do so. A worker's job is done when the files
   are edited and the summary is written."""
+
+_NOTES_WARNING = (
+    "The notes below were written on earlier runs and have not been checked. They may be "
+    "wrong or out of date. What you are told now, and what you or a teammate can read now, "
+    "always wins over a note. Never present a note as a verified fact."
+)
 
 Clarifications = list[tuple[str, str]]
 
@@ -47,8 +55,8 @@ def build_system_prompt(agent: Agent, role: Role, *, agent_notes: str, team_note
         _describe_tools(role),
         _OPERATING_MODEL,
         _STANDING_RULES,
-        f"Your notes:\n{agent_notes}" if agent_notes else "",
-        f"Your team's notes:\n{team_notes}" if team_notes else "",
+        f"{_NOTES_WARNING}\n\nYour notes:\n{agent_notes}" if agent_notes else "",
+        f"{_NOTES_WARNING}\n\nYour team's notes:\n{team_notes}" if team_notes else "",
     ]
     return "\n\n".join(section for section in sections if section)
 

@@ -73,7 +73,9 @@ def reset_db(yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion."
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Run the board API."""
-    uvicorn.run(create_app(_engine(get_settings())), host=host, port=port)
+    settings = get_settings()
+    app_ = create_app(_engine(settings), monthly_cap_usd=settings.monthly_cap_usd)
+    uvicorn.run(app_, host=host, port=port)
 
 
 @app.command()
@@ -170,6 +172,30 @@ def _format_transcript(entry: Transcript) -> str:
         f"(${entry.cost_usd:.4f}, {entry.turns} turns)\n{rule}\n"
         f"--- was asked ---\n{entry.prompt}\n\n--- replied ---\n{entry.reply}\n"
     )
+
+
+@app.command()
+def memory(
+    name: Annotated[str, typer.Argument(help="An agent or team name. Omit to list all.")] = "",
+    team: Annotated[bool, typer.Option("--team", help="NAME is a team, not an agent.")] = False,
+    clear: Annotated[bool, typer.Option("--clear", help="Empty it (archived first).")] = False,
+) -> None:
+    """Review what agents and teams remember, or clear a notes file."""
+    store = MemoryStore(get_settings().memory_dir.resolve())
+    group = "teams" if team else "agents"
+    if not name:
+        listing = store.files()
+        for kind, slug, size in listing:
+            typer.echo(f"{kind[:-1]:5}  {slug:24} {size} characters")
+        if not listing:
+            typer.echo("Nobody has noted anything yet.")
+    elif clear:
+        cleared = store.clear(group, name)
+        typer.echo(
+            f"Cleared {name} (a copy is in its archive)." if cleared else "Nothing to clear."
+        )
+    else:
+        typer.echo(store.show(group, name) or "No notes.")
 
 
 @app.command("add-task")

@@ -1,13 +1,17 @@
-// The office view: a low-poly room per team, an agent at each desk, live from /office/state.
+// The office view: a themed low-poly room per team, an agent at each desk, live from
+// /office/state. Furniture lives in props.js; shared drawing helpers in kit.js.
 import * as THREE from "three";
 import { OrbitControls } from "/office/static/vendor/OrbitControls.js";
+import { MONO, blob, box, css, cylinder, drawLabel, flat, glow, makeLabel } from "./kit.js";
+import * as props from "./props.js";
 
 const POLL_MS = 2000;
-const ROOM = { width: 11, depth: 9, wall: 4.3, gap: 2.5 };
-const BOARD_Y = 2.75; // high on the back wall, clear of the monitors and heads
+const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
+const PITCH = { x: ROOM.width + ROOM.gap, z: ROOM.depth + ROOM.corridor + 0.6 };
+const BOARD_AT = { x: -2.4, y: 2.75 }; // high on the back wall, clear of monitors and heads
+const WALK_SPEED = 2.6; // units per second
 // Side by side on a wide screen; one behind the other on a phone held upright.
 const roomsPerRow = () => (innerWidth < innerHeight ? 1 : 3);
-const MONO = 'ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace';
 
 const THEMES = {
   "midnight-neon": {
@@ -27,12 +31,27 @@ const THEMES = {
     body: 0xff7a59, rug: 0xb5485d, screen: 0xffe2a8,
   },
 };
+// What furnishes each theme, beyond the sofa and coffee corner every room has:
+// something against the left wall, something in the corner, and one thing for fun.
+const FURNISHING = {
+  "midnight-neon": { wall: props.bookshelf, corner: props.standingLamp, fun: props.arcade },
+  "nordic-wood": { wall: props.bookshelf, corner: props.coatRack, fun: props.pingPong },
+  "retro-terminal": { wall: props.filingCabinets, corner: props.standingLamp, fun: props.vendingMachine },
+  "sunset-studio": { wall: props.filingCabinets, corner: props.coatRack, fun: props.beanBags },
+};
+// Where the fun item goes: [x, z, rotation].
+const FUN_PLACE = new Map([
+  [props.arcade, [6.35, 3.3, -Math.PI / 2]],
+  [props.vendingMachine, [6.4, 3.3, -Math.PI / 2]],
+  [props.pingPong, [4.75, 3.5, 0]],
+  [props.beanBags, [5.6, 3.3, -Math.PI / 2]],
+]);
+
 // Each agent gets its own colour: its shirt in the room and the stripe on its cards.
 const AGENT_COLOURS = [
   0xff6b6b, 0x4dabf7, 0xffd43b, 0x69db7c, 0xda77f2, 0xff922b, 0x38d9a9, 0xf783ac, 0xa9e34b, 0x748ffc,
 ];
 const agentColour = (id) => AGENT_COLOURS[(id ?? 0) % AGENT_COLOURS.length];
-const css = (value) => `#${value.toString(16).padStart(6, "0")}`;
 const CAPTAIN_THEME_KEY = "workforce.captainTheme";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -42,14 +61,14 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0c14);
-scene.fog = new THREE.Fog(0x0a0c14, 45, 110);
+scene.fog = new THREE.Fog(0x0a0c14, 70, 190);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = !reducedMotion;
 controls.maxPolarAngle = Math.PI / 2.15;
 controls.minDistance = 6;
-controls.maxDistance = 90;
+controls.maxDistance = 150;
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4f6a, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -57,7 +76,7 @@ sun.position.set(14, 26, 18);
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(160, 48),
+  new THREE.CircleGeometry(260, 48),
   new THREE.MeshStandardMaterial({ color: 0x0d1019, roughness: 1 }),
 );
 ground.rotation.x = -Math.PI / 2;
@@ -82,63 +101,7 @@ addEventListener("resize", () => {
 });
 resize();
 
-// ---------------------------------------------------------------- helpers
-const flat = (color, extra = {}) =>
-  new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
-
-function box(width, height, depth, material, x = 0, y = 0, z = 0) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-  mesh.position.set(x, y, z);
-  return mesh;
-}
-
-/** A text label that always faces the camera. `lines` is [{text, font, color}]. */
-function makeLabel(lines, { background = "rgba(10,12,20,0.82)", scale = 1 } = {}) {
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
-  sprite.renderOrder = 10;
-  sprite.userData.scale = scale;
-  drawLabel(sprite, lines, background);
-  return sprite;
-}
-
-function drawLabel(sprite, lines, background = "rgba(10,12,20,0.82)") {
-  const pad = 18;
-  const probe = document.createElement("canvas").getContext("2d");
-  let width = 0;
-  let height = pad;
-  for (const line of lines) {
-    probe.font = line.font;
-    width = Math.max(width, probe.measureText(line.text).width);
-    line.size = parseInt(line.font.match(/(\d+)px/)[1], 10);
-    height += line.size * 1.3;
-  }
-  const canvasEl = document.createElement("canvas");
-  canvasEl.width = Math.ceil(width + pad * 2);
-  canvasEl.height = Math.ceil(height + pad * 0.6);
-  const ctx = canvasEl.getContext("2d");
-  ctx.fillStyle = background;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, canvasEl.width, canvasEl.height, 16);
-  ctx.fill();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  let y = pad * 0.7;
-  for (const line of lines) {
-    ctx.font = line.font;
-    ctx.fillStyle = line.color;
-    ctx.shadowColor = line.glow || "transparent";
-    ctx.shadowBlur = line.glow ? 14 : 0;
-    ctx.fillText(line.text, canvasEl.width / 2, y);
-    y += line.size * 1.3;
-  }
-  sprite.material.map?.dispose();
-  sprite.material.map = new THREE.CanvasTexture(canvasEl);
-  sprite.material.map.colorSpace = THREE.SRGBColorSpace;
-  sprite.material.needsUpdate = true;
-  const unit = 0.0095 * sprite.userData.scale;
-  sprite.scale.set(canvasEl.width * unit, canvasEl.height * unit, 1);
-}
-
+// ---------------------------------------------------------------- labels
 const agentLabelLines = (agent) => [
   { text: agent.name, font: "700 44px system-ui, sans-serif", color: "#ffffff" },
   { text: agent.role, font: "400 26px system-ui, sans-serif", color: "#aab3c5" },
@@ -301,41 +264,79 @@ function fit(ctx, text, maxWidth) {
 }
 
 // ---------------------------------------------------------------- building rooms
-const rooms = new Map(); // room id -> { group, agents: Map(agent id -> figure) }
+const rooms = new Map(); // room id -> { group, board, spots, extras }
 const figures = new Map(); // agent id -> figure
 const pickable = []; // meshes the pointer can hit
 
-function themeFor(room) {
+function themeKey(room) {
   const key = room.theme || localStorage.getItem(CAPTAIN_THEME_KEY) || "sunset-studio";
-  return THEMES[key] || THEMES["midnight-neon"];
+  return THEMES[key] ? key : "midnight-neon";
+}
+
+/** Put a prop in a room and return its idle spots in the room's coordinates. */
+function place(parent, prop, x, z, rotation = 0) {
+  prop.position.set(x, 0, z);
+  prop.rotation.y = rotation;
+  parent.add(prop);
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  return (prop.userData.spots || []).map((spot) => ({
+    x: x + spot.x * cos + spot.z * sin,
+    z: z - spot.x * sin + spot.z * cos,
+    face: spot.face + rotation,
+    pose: spot.pose,
+  }));
 }
 
 function buildRoom(room, index) {
-  const theme = themeFor(room);
+  const key = themeKey(room);
+  const theme = THEMES[key];
+  const { width, depth, wall, corridor } = ROOM;
+  const isCaptain = room.id === "captain";
   const group = new THREE.Group();
-  const column = index % roomsPerRow();
-  const row = Math.floor(index / roomsPerRow());
-  group.position.set(column * (ROOM.width + ROOM.gap), 0, row * (ROOM.depth + ROOM.gap));
+  group.position.set((index % roomsPerRow()) * PITCH.x, 0, Math.floor(index / roomsPerRow()) * PITCH.z);
 
-  const { width, depth, wall } = ROOM;
+  // Shell: floor, two walls with a glowing trim, a rug under the desks.
+  const wallMaterial = flat(theme.wall);
   group.add(box(width, 0.24, depth, flat(theme.floor), 0, -0.12, 0));
-  group.add(box(width, wall, 0.25, flat(theme.wall), 0, wall / 2, -depth / 2));
-  group.add(box(0.25, wall, depth, flat(theme.wall), -width / 2, wall / 2, 0));
-  const glow = flat(theme.accent, { emissive: theme.accent, emissiveIntensity: 0.9 });
-  group.add(box(width, 0.1, 0.3, glow, 0, wall + 0.05, -depth / 2));
-  group.add(box(0.3, 0.1, depth, glow, -width / 2, wall + 0.05, 0));
-  group.add(box(width * 0.62, 0.03, depth * 0.5, flat(theme.rug), 0.4, 0.02, 0.6));
+  group.add(box(width, wall, 0.25, wallMaterial, 0, wall / 2, -depth / 2));
+  group.add(box(0.25, wall, depth, wallMaterial, -width / 2, wall / 2, 0));
+  group.add(box(width, 0.1, 0.3, glow(theme.accent), 0, wall + 0.05, -depth / 2));
+  group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
+  group.add(box(8.6, 0.03, 6.2, flat(theme.rug), BOARD_AT.x, 0.02, 0.2));
+  group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
-  // A window and a plant, so rooms are not bare boxes.
-  group.add(box(0.06, 1.3, 2.6, flat(0x9fd8ff, { emissive: 0x4a90c2, emissiveIntensity: 0.5 }),
-    -width / 2 + 0.16, 1.9, 1.2));
+  // Front: a low wall with a doorway onto the corridor.
+  const front = depth / 2;
+  group.add(box(8.2, 0.9, 0.2, wallMaterial, -2.9, 0.45, front));
+  group.add(box(3.6, 0.9, 0.2, wallMaterial, 5.2, 0.45, front));
+  const door = props.doorway(theme);
+  door.position.set(2.3, 0, front);
+  group.add(door);
   const plant = new THREE.Group();
-  plant.add(box(0.45, 0.45, 0.45, flat(0x7a5a45), 0, 0.22, 0));
-  const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), flat(0x3f9b5c));
-  leaves.position.y = 0.85;
-  plant.add(leaves);
-  plant.position.set(width / 2 - 0.8, 0, -depth / 2 + 0.8);
+  plant.add(box(0.45, 0.45, 0.45, flat(0x7a5a45), 0, 0.22, 0), blob(0.5, flat(0x3f9b5c), 0, 0.85, 0));
+  plant.position.set(0.6, 0, front - 0.7);
   group.add(plant);
+
+  // Corridor segment in front of this room; neighbours' segments join up.
+  const hall = front + corridor / 2;
+  group.add(box(PITCH.x, 0.2, corridor, flat(0x1b1e2b), 0, -0.14, hall));
+  group.add(box(PITCH.x, 0.03, 1.3, flat(0x2d3350), 0, -0.02, hall));
+  group.add(box(PITCH.x, 0.3, 0.14, flat(0x2a2e3f), 0, 0.1, front + corridor));
+  group.add(cylinder(0.12, 0.12, 0.05, glow(theme.accent, 0.9), 2.3, 0.0, hall, 12));
+
+  // Wall board, neon sign, and the floating room sign that opens the room panel.
+  const board = new WallBoard(theme.accent);
+  board.mesh.position.set(BOARD_AT.x, BOARD_AT.y, -front + 0.2);
+  board.mesh.userData.boardRoomId = room.id;
+  board.update(room.board);
+  group.add(box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a), BOARD_AT.x, BOARD_AT.y, -front + 0.15));
+  group.add(board.mesh);
+  pickable.push(board.mesh);
+
+  const neon = props.neonSign(room.name.toUpperCase(), theme);
+  neon.position.set(4.7, 3.3, -front + 0.17);
+  group.add(neon);
 
   const sign = makeLabel(
     [
@@ -344,98 +345,121 @@ function buildRoom(room, index) {
     ],
     { scale: 1.5 },
   );
-  sign.position.set(0, wall + 1.0, -depth / 2);
+  sign.position.set(0, wall + 1.0, -front);
   sign.userData.roomId = room.id;
   group.add(sign);
   pickable.push(sign);
 
-  const board = new WallBoard(theme.accent);
-  board.mesh.position.set(0.6, BOARD_Y, -depth / 2 + 0.2);
-  board.mesh.userData.boardRoomId = room.id;
-  board.update(room.board);
-  const frame = box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a));
-  frame.position.set(0.6, BOARD_Y, -depth / 2 + 0.15);
-  group.add(frame);
-  group.add(board.mesh);
-  pickable.push(board.mesh);
+  // Lounge on the right: sofa and table, coffee corner, one fun thing, two extras.
+  const furnishing = FURNISHING[key];
+  const sofaSpots = place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
+  place(group, props.coffeeTable(theme), 4.8, -0.6, Math.PI / 2);
+  const coffeeSpots = place(group, props.coffeeCounter(theme), 5.1, -front + 0.55);
+  const funSpots = place(group, furnishing.fun(theme), ...FUN_PLACE.get(furnishing.fun));
+  place(group, furnishing.wall(theme), -width / 2 + 0.5, 3.9, Math.PI / 2);
+  place(group, furnishing.corner(theme), 6.4, 1.3);
+  // Idle agents spread out: sofa, coffee, fun, then the second place at each.
+  const spots = [sofaSpots[0], coffeeSpots[0], funSpots[0], sofaSpots[1], funSpots[1], coffeeSpots[1]];
 
-  const entry = { group, agents: new Map(), board };
+  const extras = {};
+  if (isCaptain) {
+    extras.whiteboard = props.whiteboard();
+    extras.whiteboard.position.set(-width / 2 + 0.2, 2.4, -2.9);
+    extras.whiteboard.rotation.y = Math.PI / 2;
+    extras.meter = props.spendMeter();
+    extras.meter.position.set(1.95, 1.0, -front + 0.2);
+    extras.beacon = props.beacon();
+    extras.beacon.position.set(-width / 2 + 0.5, wall + 0.1, -front + 0.5);
+    group.add(extras.whiteboard, extras.meter, extras.beacon);
+  }
+
   room.agents.forEach((agent, seat) => {
-    const figure = buildDesk(agent, theme, seat, room.agents.length);
-    group.add(figure.group);
-    entry.agents.set(agent.id, figure);
+    const figure = buildDesk(group, agent, theme, seat, room.agents.length);
+    figure.idleSpot = spots[seat % spots.length];
     figures.set(agent.id, figure);
   });
   office.add(group);
-  rooms.set(room.id, entry);
+  rooms.set(room.id, { group, board, extras });
 }
 
-function buildDesk(agent, theme, seat, count) {
-  const perRow = Math.min(3, Math.max(1, Math.ceil(count / 2)));
-  const column = seat % perRow;
-  const row = Math.floor(seat / perRow);
-  const spacing = 3.2;
-  const group = new THREE.Group();
-  group.position.set((column - (perRow - 1) / 2) * spacing + 0.4, 0, -1.6 + row * 3.4);
+function buildDesk(room, agent, theme, seat, count) {
+  const perRow = Math.min(3, count);
+  const column = seat % 3;
+  const row = Math.floor(seat / 3);
+  const x = (column - (perRow - 1) / 2) * 3.0 + BOARD_AT.x;
+  const z = count <= 3 ? -1.4 : -2.8 + row * 3.6;
+  const desk = new THREE.Group();
+  desk.position.set(x, 0, z);
+  room.add(desk);
 
-  const desk = flat(theme.desk);
-  group.add(box(2.0, 0.1, 1.0, desk, 0, 0.95, 0));
-  for (const [x, z] of [[-0.9, -0.4], [0.9, -0.4], [-0.9, 0.4], [0.9, 0.4]]) {
-    group.add(box(0.1, 0.95, 0.1, desk, x, 0.475, z));
+  const wood = flat(theme.desk);
+  desk.add(box(2.0, 0.1, 1.0, wood, 0, 0.95, 0));
+  for (const [legX, legZ] of [[-0.9, -0.4], [0.9, -0.4], [-0.9, 0.4], [0.9, 0.4]]) {
+    desk.add(box(0.1, 0.95, 0.1, wood, legX, 0.475, legZ));
   }
-  group.add(box(0.9, 0.56, 0.06, flat(0x15171f), 0, 1.42, -0.3));
-  group.add(box(0.08, 0.2, 0.08, flat(0x15171f), 0, 1.08, -0.3));
-  const screen = box(0.8, 0.46, 0.02, new THREE.MeshStandardMaterial({
-    color: 0x050608, emissive: theme.screen, emissiveIntensity: 0,
-  }), 0, 1.42, -0.26);
-  group.add(screen);
-  group.add(box(0.7, 0.04, 0.25, flat(0x2a2d38), 0, 1.02, 0.15));
+  const shell = flat(0x15171f);
+  const screenMaterial = () =>
+    new THREE.MeshStandardMaterial({ color: 0x050608, emissive: theme.screen, emissiveIntensity: 0 });
+  const screens = [box(0.8, 0.46, 0.02, screenMaterial(), -0.05, 1.42, -0.26)];
+  desk.add(box(0.9, 0.56, 0.06, shell, -0.05, 1.42, -0.3), box(0.08, 0.2, 0.08, shell, -0.05, 1.08, -0.3));
+  desk.add(screens[0], box(0.7, 0.04, 0.25, flat(0x2a2d38), -0.05, 1.02, 0.15));
+  desk.add(box(0.7, 0.12, 0.7, flat(0x2a2d38), 0, 0.55, 0.95), box(0.7, 0.8, 0.1, flat(0x2a2d38), 0, 1.0, 1.31));
 
-  // The agent: a simple low-poly person sitting behind the desk, facing the screen.
+  const lamp = props.deskLamp(theme);
+  lamp.position.set(-0.82, 1.0, -0.28);
+  const papers = props.paperStack();
+  papers.position.set(0.74, 1.0, 0.22);
+  desk.add(lamp, papers);
+  if (agent.kind === "lead") {
+    const second = props.secondMonitor(theme);
+    second.position.set(0.78, 1.0, -0.26);
+    second.rotation.y = -0.5;
+    desk.add(second);
+    screens.push(second.userData.screen);
+  }
+
+  // The agent. `person` walks about the room; `body` rises when standing.
   const person = new THREE.Group();
-  person.position.set(0, 0, 0.95);
-  const skin = flat(0xf0c8a0);
+  const home = { x, z: z + 0.95, face: 0, pose: "sit" };
+  person.position.set(home.x, 0, home.z);
   const clothes = flat(agentColour(agent.id));
-  person.add(box(0.7, 0.12, 0.7, flat(0x2a2d38), 0, 0.55, 0)); // chair seat
-  person.add(box(0.7, 0.8, 0.1, flat(0x2a2d38), 0, 1.0, 0.36)); // chair back
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.75, 6), clothes);
-  torso.position.y = 1.0;
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), skin);
-  head.position.y = 1.62;
-  const armLeft = box(0.12, 0.12, 0.6, clothes, -0.33, 1.08, -0.32);
-  const armRight = box(0.12, 0.12, 0.6, clothes, 0.33, 1.08, -0.32);
-  person.add(torso, head, armLeft, armRight);
+  const torso = cylinder(0.26, 0.32, 0.75, clothes, 0, 1.0, 0, 6);
+  const head = blob(0.24, flat(0xf0c8a0), 0, 1.62, 0);
+  const arms = [box(0.12, 0.12, 0.6, clothes, -0.33, 1.08, -0.32), box(0.12, 0.12, 0.6, clothes, 0.33, 1.08, -0.32)];
+  const body = new THREE.Group();
+  body.add(torso, head, ...arms);
   if (agent.kind === "captain") {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.14, 8), flat(0xffffff));
-    cap.position.y = 1.86;
-    const peak = box(0.4, 0.04, 0.22, flat(0x1c2333), 0, 1.8, -0.26);
-    person.add(cap, peak);
+    body.add(cylinder(0.27, 0.27, 0.14, flat(0xffffff), 0, 1.86, 0), box(0.4, 0.04, 0.22, flat(0x1c2333), 0, 1.8, -0.26));
   } else if (agent.kind === "lead") {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.04, 4, 8), flat(0xffd166));
     band.rotation.x = Math.PI / 2;
     band.position.y = 1.72;
-    person.add(band);
+    body.add(band);
   }
-  group.add(person);
+  const phones = props.headphones(theme);
+  phones.position.set(0, 1.66, 0);
+  phones.visible = false;
+  body.add(phones);
+  const legs = new THREE.Group();
+  legs.add(box(0.17, 0.72, 0.2, flat(0x2a2d38), -0.14, 0.36, 0), box(0.17, 0.72, 0.2, flat(0x2a2d38), 0.14, 0.36, 0));
+  legs.visible = false;
 
   const alert = makeLabel([{ text: "!", font: `900 80px ${MONO}`, color: "#1a1200" }],
     { background: "#ffb020", scale: 0.8 });
-  alert.position.set(0.55, 2.55, 0.95);
+  alert.position.set(0.55, 2.55, 0);
   alert.visible = false;
-  group.add(alert);
-
   const label = makeLabel(agentLabelLines(agent));
-  label.position.set(0, 3.05, 0.95);
-  label.userData.agentId = agent.id;
-  group.add(label);
+  label.position.set(0, 3.05, 0);
+  person.add(body, legs, alert, label);
+  room.add(person);
 
   for (const mesh of [torso, head, label]) {
     mesh.userData.agentId = agent.id;
     pickable.push(mesh);
   }
   return {
-    group, person, head, torso, arms: [armLeft, armRight], screen, alert, label,
-    phase: Math.random() * Math.PI * 2, state: null, online: null,
+    person, body, legs, head, torso, arms, screens, lamp, papers, phones, alert, label, home,
+    idleSpot: null, placed: false, phase: Math.random() * Math.PI * 2, state: null, online: null,
   };
 }
 
@@ -444,12 +468,49 @@ function applyAgent(figure, agent) {
     drawLabel(figure.label, agentLabelLines(agent));
     figure.online = agent.online;
   }
+  const working = agent.state === "working";
   figure.state = agent.state;
   figure.alert.visible = agent.state === "blocked";
-  figure.screen.material.emissiveIntensity = agent.state === "working" ? 1.1 : 0.05;
-  // Idle agents lean back from the desk; working agents sit up to it.
-  figure.person.rotation.x = agent.state === "working" ? 0 : 0.16;
-  figure.torso.material.opacity = 1;
+  figure.lamp.userData.setLit(working);
+  figure.papers.userData.setCount(agent.open_tasks);
+  figure.phones.visible = working;
+  for (const screen of figure.screens) screen.material.emissiveIntensity = working ? 1.1 : 0.05;
+}
+
+/** Where a figure should be: at its desk unless it is idle and has somewhere to relax. */
+const destination = (figure) =>
+  figure.state === "idle" && figure.idleSpot ? figure.idleSpot : figure.home;
+
+const POSE_HEIGHT = { sit: 0, lounge: -0.16, stand: 0.44 };
+
+function setPose(figure, pose) {
+  figure.body.position.y = POSE_HEIGHT[pose];
+  figure.legs.visible = pose === "stand";
+  figure.label.position.y = 3.05 + POSE_HEIGHT[pose];
+}
+
+/** Walk a figure towards its destination, or settle it there. */
+function moveFigure(figure, dt, time) {
+  const target = destination(figure);
+  const { person } = figure;
+  const dx = target.x - person.position.x;
+  const dz = target.z - person.position.z;
+  const distance = Math.hypot(dx, dz);
+  if (!figure.placed || reducedMotion || distance < 0.04) {
+    person.position.set(target.x, 0, target.z);
+    person.rotation.y = target.face;
+    setPose(figure, target.pose);
+    figure.placed = true;
+    figure.walking = false;
+    return;
+  }
+  const step = Math.min(distance, WALK_SPEED * dt);
+  person.position.x += (dx / distance) * step;
+  person.position.z += (dz / distance) * step;
+  person.position.y = Math.abs(Math.sin(time * 9 + figure.phase)) * 0.06;
+  person.rotation.y = Math.atan2(-dx, -dz);
+  setPose(figure, "stand");
+  figure.walking = true;
 }
 
 // ---------------------------------------------------------------- state from the server
@@ -480,13 +541,13 @@ function rebuild(data) {
 function frameOffice(count) {
   const columns = Math.min(count, roomsPerRow());
   const rowsCount = Math.ceil(count / roomsPerRow());
-  const spanX = columns * (ROOM.width + ROOM.gap) - ROOM.gap;
-  const spanZ = rowsCount * (ROOM.depth + ROOM.gap) - ROOM.gap;
-  const centre = new THREE.Vector3((spanX - ROOM.width) / 2, 1, (spanZ - ROOM.depth) / 2);
+  const spanX = columns * PITCH.x - ROOM.gap;
+  const spanZ = rowsCount * PITCH.z;
+  const centre = new THREE.Vector3((spanX - ROOM.width) / 2, 1, (spanZ - ROOM.depth) / 2 - 1);
   const portrait = innerWidth < innerHeight;
   const reach = portrait
-    ? Math.max(spanX * 2.4, spanZ * 1.45) + 6
-    : Math.max(spanX * 0.8, spanZ * 1.25) + 6;
+    ? Math.max(spanX * 2.3, spanZ * 1.35) + 6
+    : Math.max(spanX * 0.78, spanZ * 1.2) + 6;
   controls.target.copy(centre);
   camera.position.set(centre.x + reach * 0.18, reach * 0.72, centre.z + reach * 0.8);
   controls.update();
@@ -504,7 +565,11 @@ function render(data) {
     framed = true;
   }
   for (const room of data.rooms) {
-    rooms.get(room.id)?.board.update(room.board);
+    const built = rooms.get(room.id);
+    built?.board.update(room.board);
+    built?.extras.meter?.userData.set(data.summary.spent_month_usd, data.summary.monthly_cap_usd);
+    built?.extras.whiteboard?.userData.set(data.latest_request);
+    built?.extras.beacon?.userData.set(data.summary.waiting_on_owner > 0);
     for (const agent of room.agents) {
       const figure = figures.get(agent.id);
       if (figure) applyAgent(figure, agent);
@@ -592,6 +657,7 @@ function roomPanel(room) {
   return `
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
+    <p><button type="button" class="action" data-look="1">Look at this room</button></p>
     <h3>Theme</h3><div class="themes">${swatches}</div>
     <h3>Who is here</h3><ul class="members">${members}</ul>`;
 }
@@ -652,6 +718,7 @@ addEventListener("keydown", (event) => event.key === "Escape" && closePanel());
 document.getElementById("panel-body").addEventListener("click", async (event) => {
   const agentButton = event.target.closest("[data-agent]");
   if (agentButton) return select("agent", Number(agentButton.dataset.agent));
+  if (event.target.closest("[data-look]") && selected) return faceRoom(selected.id);
   const themeButton = event.target.closest("[data-theme]");
   if (!themeButton || !selected) return;
   if (selected.id === "captain") {
@@ -699,20 +766,25 @@ let time = 0;
 function animate() {
   const dt = Math.min(timer.getDelta(), 0.1);
   time += dt;
-  for (const room of rooms.values()) room.board.tick(dt);
+  for (const room of rooms.values()) {
+    room.board.tick(dt);
+    room.extras.beacon?.userData.tick(time, reducedMotion);
+  }
   for (const figure of figures.values()) {
+    moveFigure(figure, dt, time);
+    const atDesk = !figure.walking && destination(figure) === figure.home;
+    const typing = figure.state === "working" && atDesk && !reducedMotion;
     const t = time * 9 + figure.phase;
-    if (figure.state === "working" && !reducedMotion) {
-      figure.arms[0].position.y = 1.08 + Math.sin(t) * 0.035;
-      figure.arms[1].position.y = 1.08 + Math.cos(t * 1.15) * 0.035;
-      figure.head.rotation.y = Math.sin(time * 0.9 + figure.phase) * 0.18;
-      figure.screen.material.emissiveIntensity = 1.0 + Math.sin(t * 0.6) * 0.18;
-    } else {
-      figure.arms[0].position.y = figure.arms[1].position.y = 1.08;
-      figure.head.rotation.y = 0;
-      // A slow breath, so idle agents do not look frozen.
-      figure.torso.scale.y = reducedMotion ? 1 : 1 + Math.sin(time * 1.2 + figure.phase) * 0.012;
+    figure.arms[0].position.y = 1.08 + (typing ? Math.sin(t) * 0.035 : 0);
+    figure.arms[1].position.y = 1.08 + (typing ? Math.cos(t * 1.15) * 0.035 : 0);
+    figure.head.rotation.y = typing ? Math.sin(time * 0.9 + figure.phase) * 0.18 : 0;
+    if (typing) {
+      for (const screen of figure.screens) {
+        screen.material.emissiveIntensity = 1.0 + Math.sin(t * 0.6) * 0.18;
+      }
     }
+    // A slow breath, so nobody looks frozen.
+    figure.torso.scale.y = reducedMotion ? 1 : 1 + Math.sin(time * 1.2 + figure.phase) * 0.012;
     if (figure.alert.visible && !reducedMotion) {
       figure.alert.position.y = 2.55 + Math.sin(time * 4 + figure.phase) * 0.08;
     }
@@ -723,6 +795,14 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
+}
+
+/** Bring one room into view, from the front and above. */
+function faceRoom(roomId) {
+  const centre = rooms.get(roomId).group.getWorldPosition(new THREE.Vector3());
+  controls.target.set(centre.x + 0.6, 1.2, centre.z - 0.6);
+  camera.position.set(centre.x + 3.5, 12.5, centre.z + 15);
+  controls.update();
 }
 
 function toScreen(object) {
@@ -742,6 +822,10 @@ window.workforceOffice = {
   },
   isBoardMoving(roomId) {
     return [...rooms.get(roomId).board.cards.values()].some((entry) => entry.moving);
+  },
+  faceRoom,
+  isWalking(agentId) {
+    return Boolean(figures.get(agentId).walking);
   },
   /** Move the camera to face one room's wall board. */
   faceBoard(roomId) {

@@ -120,9 +120,9 @@ class Staff:
                 )
             )
         if reply is not None:
-            self.deps.memory.remember_for_agent(actor.agent.name, reply.notes)
+            self.deps.memory.remember_for_agent(actor.agent.name, reply.notes, source=about)
             if actor.team is not None:
-                self.deps.memory.remember_for_team(actor.team.name, reply.team_notes)
+                self.deps.memory.remember_for_team(actor.team.name, reply.team_notes, source=about)
         return Run(outcome, reply)
 
     def system_prompt(self, actor: Actor) -> str:

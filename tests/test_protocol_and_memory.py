@@ -114,11 +114,14 @@ def test_unstructured_replies_are_rejected(text):
 def test_memory_appends_dated_notes_per_agent_and_team(tmp_path):
     memory = MemoryStore(tmp_path)
     assert memory.agent_notes("Ada") == ""
-    memory.remember_for_agent("Ada", ["likes small PRs", ""])
-    memory.remember_for_agent("Ada", ["tests live in tests/"])
-    memory.remember_for_team("Alpha Team", ["use tabs"])
+    memory.remember_for_agent("Ada", ["likes small PRs", ""], source="task:1")
+    memory.remember_for_agent("Ada", ["owner wants British spelling"], source="qa:2")
+    memory.remember_for_team("Alpha Team", ["use tabs"], source="brief:3")
     lines = memory.agent_notes("Ada").splitlines()
-    assert [line.split(": ", 1)[1] for line in lines] == ["likes small PRs", "tests live in tests/"]
+    assert [line.split(" ", 2)[2] for line in lines] == [
+        "(from task:1): likes small PRs",
+        "(from qa:2): owner wants British spelling",
+    ]
     assert "use tabs" in memory.team_notes("Alpha Team")
     assert (tmp_path / "teams" / "alpha-team" / "notes.md").exists()
 
@@ -126,7 +129,7 @@ def test_memory_appends_dated_notes_per_agent_and_team(tmp_path):
 def test_memory_archives_everything_before_trimming(tmp_path):
     memory = MemoryStore(tmp_path, max_chars=300)
     for index in range(12):
-        memory.remember_for_agent("Ada", [f"fact number {index} " + "x" * 20])
+        memory.remember_for_agent("Ada", [f"fact number {index} " + "x" * 20], source="t")
 
     notes = memory.agent_notes("Ada")
     assert len(notes) <= 300
@@ -137,6 +140,43 @@ def test_memory_archives_everything_before_trimming(tmp_path):
     assert archives, "nothing was archived"
     everything = "".join(path.read_text() for path in archives) + notes
     assert all(f"fact number {index} " in everything for index in range(12))
+
+
+def test_notes_are_limited_to_two_short_ones_per_run(tmp_path):
+    memory = MemoryStore(tmp_path)
+    memory.remember_for_agent("Ada", ["one\nline", "two " + "x" * 400, "three"], source="task:1")
+    lines = memory.agent_notes("Ada").splitlines()
+    assert len(lines) == 2 and lines[0].endswith("one line")
+    assert len(lines[1].split("): ", 1)[1]) == 300
+
+
+def test_notes_can_be_listed_shown_and_cleared_with_a_copy_kept(tmp_path):
+    memory = MemoryStore(tmp_path)
+    memory.remember_for_agent("Atlas", ["base commit 3f9a1c2 has an app folder"], source="q:6")
+    memory.remember_for_team("Alpha", ["use tabs"], source="brief:1")
+    assert [(group, name) for group, name, _ in memory.files()] == [
+        ("agents", "atlas"),
+        ("teams", "alpha"),
+    ]
+    assert "3f9a1c2" in memory.show("agents", "Atlas")
+
+    assert memory.clear("agents", "Atlas") is True
+    assert memory.agent_notes("Atlas") == ""
+    assert memory.clear("agents", "Atlas") is False
+    (archive,) = (tmp_path / "agents" / "atlas" / "archive").glob("*.md")
+    assert "3f9a1c2" in archive.read_text()
+    assert memory.team_notes("Alpha") != ""
+
+
+def test_notes_reach_an_agent_marked_as_unverified():
+    """Seen live: an invented 'fact' was noted, then quoted back later as 'my earlier record'."""
+    role = Role(name="Captain", purpose="P.", instructions="I.", model="m")
+    agent = Agent(name="Atlas", role_id=1)
+    with_notes = build_system_prompt(agent, role, agent_notes="- a note", team_notes="")
+    without = build_system_prompt(agent, role, agent_notes="", team_notes="")
+    assert "have not been checked" in with_notes and "always wins over a note" in with_notes
+    assert "have not been checked" not in without
+    assert "Never note what a repository contains" in without
 
 
 def test_every_agent_is_told_how_the_workplace_runs():
