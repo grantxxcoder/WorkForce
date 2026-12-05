@@ -53,11 +53,11 @@ def test_only_one_captain(engine):
 
 
 def test_only_the_captain_may_have_no_team(engine):
-    reseed_with(engine, {"name": "Drifter", "role": "Engineer"}, match="only the Captain")
+    reseed_with(engine, {"name": "Drifter", "role": "Engineer"}, match="have no team")
     reseed_with(
         engine,
         {"name": "Cap", "role": "Captain", "kind": "captain", "team": "Alpha"},
-        match="only the Captain",
+        match="have no team",
     )
 
 

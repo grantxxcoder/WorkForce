@@ -27,6 +27,7 @@ class AgentKind(StrEnum):
     CAPTAIN = "captain"
     LEAD = "lead"
     WORKER = "worker"
+    COACH = "coach"
 
 
 class TaskStatus(StrEnum):
@@ -249,4 +250,88 @@ class DrillResult(SQLModel, table=True):
     passed: bool
     detail: str = ""
     cost_usd: float = 0.0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DrillTarget(StrEnum):
+    """Which kind of job a Coach-written drill tests."""
+
+    CAPTAIN = "captain"
+    LEAD = "lead"
+    QA = "qa"
+    WORKER = "worker"
+
+
+class IncidentStatus(StrEnum):
+    OPEN = "open"  # passed on by the Captain, waiting for the Coach
+    DRILLED = "drilled"  # the Coach wrote a drill for it
+    DISMISSED = "dismissed"  # the Coach found nothing to train
+
+
+class RetrainingStatus(StrEnum):
+    DUE = "due"  # the agent takes the drill at its next free moment
+    COACHING = "coaching"  # failed; the Coach is adjusting the role's instructions
+    PASSED = "passed"
+    FAILED = "failed"  # still failing after the allowed rounds; needs the owner
+
+
+class Incident(SQLModel, table=True):
+    """Something an agent got wrong on real work."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="agent.id", index=True)
+    agent_label: str
+    kind: str  # scope, malformed, review, rejected, reported
+    detail: str
+    task_id: int | None = Field(default=None, foreign_key="task.id")
+    status: IncidentStatus = Field(default=IncidentStatus.OPEN, index=True)
+    outcome: str = ""  # why it was dismissed, or why no drill could be written
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class CoachDrill(SQLModel, table=True):
+    """A drill the Coach wrote after an incident. Part of the fitness test from then on."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    incident_id: int = Field(foreign_key="incident.id")
+    target: DrillTarget
+    title: str
+    lesson: str
+    situation: str
+    files: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
+    rules: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+    active: bool = True
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Retraining(SQLModel, table=True):
+    """One agent owing one drill."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    drill_id: int = Field(foreign_key="coachdrill.id", index=True)
+    agent_id: int = Field(foreign_key="agent.id", index=True)
+    status: RetrainingStatus = Field(default=RetrainingStatus.DUE, index=True)
+    rounds: int = 0
+    ordered_by: str = ""
+    detail: str = ""
+
+
+class TeamReview(SQLModel, table=True):
+    """A Lead still has to decide who else on the team takes a new drill."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    drill_id: int = Field(foreign_key="coachdrill.id", index=True)
+    team_id: int = Field(foreign_key="team.id")
+    done: bool = False
+    decision: str = ""
+
+
+class Lesson(SQLModel, table=True):
+    """A rule the Coach added to a role after an agent failed a drill."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    role_id: int = Field(foreign_key="role.id", index=True)
+    drill_id: int = Field(foreign_key="coachdrill.id")
+    text: str
     created_at: datetime = Field(default_factory=utcnow)

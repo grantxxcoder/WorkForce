@@ -222,3 +222,52 @@ def test_the_latest_request_and_the_cap_are_reported(engine, api):
     assert state["latest_request"] == {"id": 2, "text": "Add a Warrior theme", "status": "open"}
     assert state["summary"]["monthly_cap_usd"] == 40
     assert api.get("/office/state").json()["summary"]["monthly_cap_usd"] == 100.0
+
+
+def test_the_training_room_appears_with_a_coach_and_shows_who_is_training(engine, ids):
+    from tests.test_training import coach_seed
+    from workforce.models import CoachDrill, DrillTarget, IncidentStatus, RetrainingStatus
+    from workforce.seed import seed
+    from workforce.training import incidents
+    from workforce.training.workflow import enrol
+
+    with Session(engine) as session:
+        assert [room["id"] for room in office_state(session)["rooms"]] == ["captain", 1, 2]
+        seed(session, coach_seed())
+        waiting = incidents.report(session, ids.bo, incidents.SCOPE, "Edited the CI file")
+        drilled = incidents.report(session, ids.ada, incidents.REVIEW, "Sent back three times")
+        drilled.status = IncidentStatus.DRILLED
+        drill = CoachDrill(
+            key="coach-2-x", incident_id=drilled.id, target=DrillTarget.WORKER,
+            title="Reads the task twice", lesson="l", situation="s",
+        )  # fmt: skip
+        session.add(drill)
+        session.flush()
+        due = enrol(session, drill.id, ids.ada, ordered_by="Coach")
+        failed = enrol(session, drill.id, ids.cy, ordered_by="Coach")
+        failed.status = RetrainingStatus.FAILED
+        session.add(Activity(agent_id=ids.ada, about=f"retrain:{due.id}"))
+        session.commit()
+        state = office_state(session)
+
+    captain, training, *_ = state["rooms"]
+    assert (captain["id"], training["id"], training["name"]) == (
+        "captain",
+        "training",
+        "Training Room",
+    )
+    assert [agent["label"] for agent in training["agents"]] == ["Rex (Coach)"]
+    cards = {c["key"]: [(x["id"], x["blocked"]) for x in c["cards"]] for c in training["board"]}
+    assert cards == {
+        "incident": [(f"I{waiting.id}", False)],
+        "due": [(f"R{due.id}", False)],
+        "coaching": [],
+        "passed": [],
+        "failed": [(f"R{failed.id}", True)],
+    }
+    ada, bo = agent_in(state, "Ada"), agent_in(state, "Bo")
+    assert (ada["training"], ada["doing"], bo["training"]) == (
+        True,
+        "Taking a training drill",
+        False,
+    )

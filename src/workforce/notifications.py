@@ -1,15 +1,24 @@
 """Turns things that need the owner into messages, and decides when they may be sent."""
 
 from datetime import datetime, time
+from zlib import crc32
 from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, col, select
 
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label
-from workforce.models import ChatMessage, ChatStatus, Notification, NotificationStatus, utcnow
+from workforce.models import (
+    ChatMessage,
+    ChatStatus,
+    Incident,
+    Notification,
+    NotificationStatus,
+    utcnow,
+)
 from workforce.owner import OwnerDesk
 from workforce.reports import task_report
+from workforce.training import admin
 
 
 class Notifier:
@@ -57,6 +66,12 @@ class Notifier:
                 f"failed-brief:{brief.id}",
                 f"COULD NOT PLAN brief {brief.id}: {brief.text}\n{brief.detail}",
             )
+        for incident in self._session.exec(select(Incident).order_by(col(Incident.id))):
+            if admin.settled(self._session, incident):
+                report = admin.incident_report(self._session, incident)
+                created += self._queue(
+                    f"training:{incident.id}:{crc32(report.encode())}", f"TRAINING REPORT\n{report}"
+                )
         for chat in self._session.exec(
             select(ChatMessage).where(col(ChatMessage.status) != ChatStatus.OPEN)
         ):

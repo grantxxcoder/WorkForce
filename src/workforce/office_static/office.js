@@ -30,7 +30,13 @@ const THEMES = {
     label: "Sunset Studio", floor: 0x4a2a3d, wall: 0xe58a5b, accent: 0xffd166, desk: 0x8a4652,
     body: 0xff7a59, rug: 0xb5485d, screen: 0xffe2a8,
   },
+  // The Training Room always looks like this; it is not offered as a team theme.
+  "iron-gym": {
+    label: "Iron Gym", floor: 0x23262e, wall: 0x3b404d, accent: 0xff4d3d, desk: 0x2b2f3a,
+    body: 0xff4d3d, rug: 0x14161b, screen: 0xffb199,
+  },
 };
+const TRAINING_ROOM = "training";
 // What furnishes each theme, beyond the sofa and coffee corner every room has:
 // something against the left wall, something in the corner, and one thing for fun.
 const FURNISHING = {
@@ -38,6 +44,7 @@ const FURNISHING = {
   "nordic-wood": { wall: props.bookshelf, corner: props.coatRack, fun: props.pingPong },
   "retro-terminal": { wall: props.filingCabinets, corner: props.standingLamp, fun: props.vendingMachine },
   "sunset-studio": { wall: props.filingCabinets, corner: props.coatRack, fun: props.beanBags },
+  "iron-gym": { wall: props.dumbbellRack, corner: props.punchBag, fun: props.weightBench },
 };
 // Where the fun item goes: [x, z, rotation].
 const FUN_PLACE = new Map([
@@ -45,6 +52,7 @@ const FUN_PLACE = new Map([
   [props.vendingMachine, [6.4, 3.3, -Math.PI / 2]],
   [props.pingPong, [4.75, 3.5, 0]],
   [props.beanBags, [5.6, 3.3, -Math.PI / 2]],
+  [props.weightBench, [4.9, 3.0, 0]],
 ]);
 
 // Each agent gets its own colour: its shirt in the room and the stripe on its cards.
@@ -269,6 +277,7 @@ const figures = new Map(); // agent id -> figure
 const pickable = []; // meshes the pointer can hit
 
 function themeKey(room) {
+  if (room.id === TRAINING_ROOM) return "iron-gym";
   const key = room.theme || localStorage.getItem(CAPTAIN_THEME_KEY) || "sunset-studio";
   return THEMES[key] ? key : "midnight-neon";
 }
@@ -352,14 +361,23 @@ function buildRoom(room, index) {
 
   // Lounge on the right: sofa and table, coffee corner, one fun thing, two extras.
   const furnishing = FURNISHING[key];
-  const sofaSpots = place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
-  place(group, props.coffeeTable(theme), 4.8, -0.6, Math.PI / 2);
+  const isTraining = room.id === TRAINING_ROOM;
+  const sofaSpots = isTraining
+    ? place(group, props.treadmill(theme), 6.1, -0.5, -Math.PI / 2)
+    : place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
+  place(group, isTraining ? props.kettlebells(theme) : props.coffeeTable(theme), 4.4, -0.6, Math.PI / 2);
   const coffeeSpots = place(group, props.coffeeCounter(theme), 5.1, -front + 0.55);
   const funSpots = place(group, furnishing.fun(theme), ...FUN_PLACE.get(furnishing.fun));
-  place(group, furnishing.wall(theme), -width / 2 + 0.5, 3.9, Math.PI / 2);
-  place(group, furnishing.corner(theme), 6.4, 1.3);
+  const wallSpots = place(group, furnishing.wall(theme), -width / 2 + 0.5, 3.9, Math.PI / 2);
+  // The punch bag needs room to swing, so it stands on the open floor by the door.
+  const cornerSpots = place(group, furnishing.corner(theme), ...(isTraining ? [-1.4, 3.3] : [6.4, 1.3]));
   // Idle agents spread out: sofa, coffee, fun, then the second place at each.
-  const spots = [sofaSpots[0], coffeeSpots[0], funSpots[0], sofaSpots[1], funSpots[1], coffeeSpots[1]];
+  const spots = [sofaSpots[0], coffeeSpots[0], funSpots[0], sofaSpots[1], funSpots[1], coffeeSpots[1]]
+    .filter(Boolean);
+  // Where visiting agents take their drills.
+  const trainSpots = isTraining
+    ? [funSpots[0], cornerSpots[0], sofaSpots[0], wallSpots[0], funSpots[1]]
+    : [];
 
   const extras = {};
   if (isCaptain) {
@@ -379,7 +397,7 @@ function buildRoom(room, index) {
     figures.set(agent.id, figure);
   });
   office.add(group);
-  rooms.set(room.id, { group, board, extras });
+  rooms.set(room.id, { group, board, extras, trainSpots });
 }
 
 function buildDesk(room, agent, theme, seat, count) {
@@ -430,6 +448,12 @@ function buildDesk(room, agent, theme, seat, count) {
   body.add(torso, head, ...arms);
   if (agent.kind === "captain") {
     body.add(cylinder(0.27, 0.27, 0.14, flat(0xffffff), 0, 1.86, 0), box(0.4, 0.04, 0.22, flat(0x1c2333), 0, 1.8, -0.26));
+  } else if (agent.kind === "coach") {
+    body.add(
+      cylinder(0.26, 0.26, 0.12, flat(0xff4d3d), 0, 1.84, 0),
+      box(0.36, 0.04, 0.2, flat(0xff4d3d), 0, 1.8, -0.26),
+      blob(0.06, flat(0xffd166), 0, 1.28, -0.3), // the whistle
+    );
   } else if (agent.kind === "lead") {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.04, 4, 8), flat(0xffd166));
     band.rotation.x = Math.PI / 2;
@@ -468,8 +492,9 @@ function applyAgent(figure, agent) {
     drawLabel(figure.label, agentLabelLines(agent));
     figure.online = agent.online;
   }
-  const working = agent.state === "working";
+  const working = agent.state === "working" && !agent.training;
   figure.state = agent.state;
+  figure.training = agent.training;
   figure.alert.visible = agent.state === "blocked";
   figure.lamp.userData.setLit(working);
   figure.papers.userData.setCount(agent.open_tasks);
@@ -478,8 +503,11 @@ function applyAgent(figure, agent) {
 }
 
 /** Where a figure should be: at its desk unless it is idle and has somewhere to relax. */
-const destination = (figure) =>
-  figure.state === "idle" && figure.idleSpot ? figure.idleSpot : figure.home;
+const destination = (figure) => {
+  if (figure.training && figure.gymSpot) return figure.gymSpot;
+  return figure.state === "idle" && figure.idleSpot ? figure.idleSpot : figure.home;
+};
+const TELEPORT_BEYOND = 13; // further than a room: appear there instead of crossing walls
 
 const POSE_HEIGHT = { sit: 0, lounge: -0.16, stand: 0.44 };
 
@@ -496,7 +524,7 @@ function moveFigure(figure, dt, time) {
   const dx = target.x - person.position.x;
   const dz = target.z - person.position.z;
   const distance = Math.hypot(dx, dz);
-  if (!figure.placed || reducedMotion || distance < 0.04) {
+  if (!figure.placed || reducedMotion || distance < 0.04 || distance > TELEPORT_BEYOND) {
     person.position.set(target.x, 0, target.z);
     person.rotation.y = target.face;
     setPose(figure, target.pose);
@@ -535,7 +563,28 @@ function rebuild(data) {
   figures.clear();
   pickable.length = 0;
   data.rooms.forEach(buildRoom);
+  assignGymSpots();
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
+}
+
+/** Give every agent from another room a place in the Training Room, in its own room's
+ * coordinates, so it can be sent there while it takes a drill. */
+function assignGymSpots() {
+  const gym = rooms.get(TRAINING_ROOM);
+  if (!gym || !gym.trainSpots.length) return;
+  let next = 0;
+  for (const figure of figures.values()) {
+    const home = figure.person.parent;
+    if (home === gym.group) continue;
+    const spot = gym.trainSpots[next % gym.trainSpots.length];
+    next += 1;
+    figure.gymSpot = {
+      x: gym.group.position.x - home.position.x + spot.x,
+      z: gym.group.position.z - home.position.z + spot.z,
+      face: spot.face,
+      pose: spot.pose,
+    };
+  }
 }
 
 function frameOffice(count) {
@@ -658,7 +707,7 @@ function roomPanel(room) {
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
     <p><button type="button" class="action" data-look="1">Look at this room</button></p>
-    <h3>Theme</h3><div class="themes">${swatches}</div>
+    ${room.id === TRAINING_ROOM ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
     <h3>Who is here</h3><ul class="members">${members}</ul>`;
 }
 
@@ -677,7 +726,8 @@ function boardPanel(room) {
     return `<h3>${column.label} &middot; ${column.cards.length + (column.hidden || 0)}</h3>
       ${cards ? `<ul class="log cards">${cards}</ul>` : '<p class="none">Nothing here.</p>'}${more}`;
   }).join("");
-  return `<h2>${title}</h2><p class="role">Task board</p>${columns}`;
+  const kind = room.id === TRAINING_ROOM ? "Incidents and retraining" : "Task board";
+  return `<h2>${title}</h2><p class="role">${kind}</p>${columns}`;
 }
 
 function renderPanel() {

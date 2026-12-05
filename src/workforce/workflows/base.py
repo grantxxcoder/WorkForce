@@ -21,6 +21,7 @@ from workforce.github.client import GitHubClient
 from workforce.labels import format_label
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team, Transcript, pk
+from workforce.training import incidents
 from workforce.workspace.git import GitWorkspace
 
 _MAX_DIFF_CHARS = 20_000
@@ -102,12 +103,16 @@ class Staff:
         """Run the agent, record the exchange, check its reply and file its notes."""
         outcome = self.deps.runner.run(request)
         reply: R | None = None
+        malformed = ""
         if outcome.ok:
             try:
                 reply = read_reply(outcome.structured, outcome.summary, reply_model)
             except ProtocolError as exc:
                 outcome = replace(outcome, ok=False, summary=f"{exc}\nRaw reply: {outcome.summary}")
+                malformed = f"Reply about {about} did not follow the required format: {exc}"
         with session_scope(self._engine) as session:
+            if malformed:
+                incidents.report(session, pk(actor.agent), incidents.MALFORMED, malformed)
             session.add(
                 Transcript(
                     agent_id=pk(actor.agent),
@@ -128,11 +133,14 @@ class Staff:
 
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
+        with session_scope(self._engine) as session:
+            lessons = incidents.lessons_for(session, pk(actor.role))
         return build_system_prompt(
             actor.agent,
             actor.role,
             agent_notes=memory.agent_notes(actor.agent.name),
             team_notes=memory.team_notes(actor.team.name) if actor.team else "",
+            lessons=lessons,
         )
 
     def consult(

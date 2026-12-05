@@ -22,7 +22,7 @@ from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
 from workforce.fitness.drills import CAPTAIN, LEAD, QA, WORKER
-from workforce.fitness.test import FitnessTest
+from workforce.fitness.test import FitnessTest, coach_drills
 from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
@@ -33,6 +33,8 @@ from workforce.reports import signoff_reports, task_report
 from workforce.seed import seed_from_file
 from workforce.telegram.bot import TelegramBot
 from workforce.telegram.client import TelegramClient
+from workforce.training import admin
+from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
@@ -187,6 +189,14 @@ def fitness(
             typer.echo(f"{name}:")
             for item in library:
                 typer.echo(f"  {item.key:18} {item.title}. Guards against: {item.lesson}")
+        with session_scope(_engine(get_settings())) as session:
+            added = coach_drills(session)
+        if added:
+            typer.echo("Added by the Coach:")
+        for row in added:
+            typer.echo(
+                f"  {row.key} ({row.target.value}) {row.title}. Guards against: {row.lesson}"
+            )
         return
     engine = _engine(get_settings())
     outcomes = FitnessTest(engine, ClaudeAgentRunner()).run(agent or None, drill or None)
@@ -203,6 +213,47 @@ def fitness(
     typer.echo(f"\n{passed} of {len(outcomes)} drills passed. Cost: ${cost:.2f}")
     if passed < len(outcomes):
         raise typer.Exit(1)
+
+
+@app.command()
+def training() -> None:
+    """Show recent incidents, the drills written for them and how retraining went."""
+    with session_scope(_engine(get_settings())) as session:
+        typer.echo(admin.training_report(session))
+
+
+@app.command()
+def incident(
+    agent: str,
+    what: str,
+    task: Annotated[int | None, typer.Option(help="The task it happened on.")] = None,
+) -> None:
+    """Report something an agent got wrong. The Coach turns it into a drill."""
+    with session_scope(_engine(get_settings())) as session:
+        filed = admin.report_incident(session, agent, what, task)
+        typer.echo(f"Incident {filed.id} filed for {filed.agent_label}; the Coach has it")
+
+
+@app.command()
+def retrain(
+    agent: str,
+    drill: str,
+    condition: Annotated[
+        str, typer.Option(help="A rule to add to the agent's role before it retakes the drill.")
+    ] = "",
+) -> None:
+    """Make an agent take a Coach drill again at its next free moment."""
+    with session_scope(_engine(get_settings())) as session:
+        admin.retrain(session, agent, drill, condition)
+        typer.echo(f"{agent} will take {drill} at its next free moment")
+
+
+@app.command(name="drill-remove")
+def drill_remove(drill: str) -> None:
+    """Take a drill the Coach wrote out of the fitness test."""
+    with session_scope(_engine(get_settings())) as session:
+        admin.remove_drill(session, drill)
+        typer.echo(f"Removed {drill}")
 
 
 @app.command()
@@ -378,6 +429,7 @@ def worker() -> None:
         [
             Answering(engine, staff),
             Review(engine, staff),
+            Training(engine, staff),  # retraining goes ahead of new work
             Briefing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),

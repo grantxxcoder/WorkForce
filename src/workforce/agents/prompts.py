@@ -1,6 +1,8 @@
 """Prompt assembly. Kept short on purpose: every token here is paid on every run."""
 
-from workforce.agents.protocol import MAX_CHECKS
+from collections.abc import Sequence
+
+from workforce.agents.protocol import MAX_CHECKS, RULE_HELP
 from workforce.models import Agent, Role, Task
 
 _STANDING_RULES = """\
@@ -41,7 +43,14 @@ _NOTES_WARNING = (
 Clarifications = list[tuple[str, str]]
 
 
-def build_system_prompt(agent: Agent, role: Role, *, agent_notes: str, team_notes: str) -> str:
+def build_system_prompt(
+    agent: Agent,
+    role: Role,
+    *,
+    agent_notes: str,
+    team_notes: str,
+    lessons: Sequence[str] = (),
+) -> str:
     sections = [
         f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
         f"Purpose: {role.purpose}",
@@ -52,6 +61,9 @@ def build_system_prompt(agent: Agent, role: Role, *, agent_notes: str, team_note
         else "",
         f"You may only modify files matching: {', '.join(role.write_scope)}"
         if role.write_scope
+        else "",
+        "Lessons from training. Follow them:\n" + "\n".join(f"- {text}" for text in lessons)
+        if lessons
         else "",
         _describe_tools(role),
         _OPERATING_MODEL,
@@ -175,4 +187,40 @@ def chat_prompt(message: str, status_report: str) -> str:
         "Reply to the owner briefly and plainly, using only the facts above. If the answer "
         "is not in them, say that you do not know. If the owner is asking for new work to "
         "be done, tell them to send it as a plain message (not with /ask) so you can plan it.",
+    )
+
+
+def drill_design_prompt(*, who: str, kind: str, detail: str, relayed_by: str, files: str) -> str:
+    return _join(
+        f"{relayed_by} passes on this incident, word for word.",
+        f"Who: {who}\nWhat went wrong ({kind}):\n{detail}",
+        "Write one short drill that an agent in that job would fail if it repeated this "
+        "mistake, and pass otherwise. Test the general behaviour, not this exact case. The "
+        "drill runs in a small practice project, never the real one, with these files:\n"
+        f"{files}",
+        f"A reply is marked only by these rule kinds:\n{RULE_HELP}",
+        'If the incident is not something training would change, decide "none".',
+    )
+
+
+def coaching_prompt(
+    *, who: str, instructions: str, lessons: Sequence[str], drill: str, lesson: str, failure: str
+) -> str:
+    return _join(
+        f"{who} failed a drill.",
+        f"The drill: {drill}\nIt guards against: {lesson}\nWhy the reply failed: {failure}",
+        f"The role's instructions:\n{instructions}",
+        "Lessons already added:\n" + "\n".join(f"- {text}" for text in lessons) if lessons else "",
+        "Write one short instruction to add to the role so its agents pass next time.",
+    )
+
+
+def team_retraining_prompt(*, who: str, detail: str, drill: str, lesson: str, roster: str) -> str:
+    return _join(
+        "An agent got something wrong on real work, and the Coach has added a drill for it.",
+        f"Who: {who}\nWhat went wrong:\n{detail}",
+        f"The drill: {drill}\nIt guards against: {lesson}",
+        f"These members of your team do the same kind of job and have not taken it:\n{roster}",
+        "Name those who need to take the drill. Each one costs tokens, so name only those "
+        "you have reason to think would make the same mistake. An empty list is a fine answer.",
     )

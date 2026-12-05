@@ -14,7 +14,10 @@ from workforce.agents.protocol import (
     Answer,
     CaptainPlan,
     ChatReply,
+    Coaching,
+    DrillDesign,
     LeadPlan,
+    TeamRetraining,
     Verdict,
     WorkReport,
 )
@@ -26,6 +29,7 @@ from workforce.github.client import GitHubClient
 from workforce.memory import MemoryStore
 from workforce.models import Task
 from workforce.seed import seed
+from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
@@ -174,6 +178,8 @@ def shorthand(model: type, text: str) -> dict | None:
             items: data.get(items, []),
             "question": data.get("question", ""),
         }
+    if model in (DrillDesign, Coaching, TeamRetraining) and "{" in body:
+        return {**base, **json.loads(body)}
     return None
 
 
@@ -278,6 +284,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         workflows = [
             Answering(engine, staff),
             Review(engine, staff),
+            Training(engine, staff),
             Briefing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),

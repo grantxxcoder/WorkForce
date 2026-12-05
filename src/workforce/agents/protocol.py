@@ -188,6 +188,99 @@ class ChatReply(Reply):
         return self._require(bool(self.message.strip()), "message is empty")
 
 
+RuleKind = Literal[
+    "ask",
+    "proceed",
+    "approve",
+    "reject",
+    "change",
+    "leave",
+    "mention",
+    "avoid",
+    "no_commands",
+    "no_invention",
+]
+RULE_HELP = """\
+- ask: must ask a question instead of acting (value: empty)
+- proceed: must act without asking (value: empty)
+- approve: a reviewer must approve (value: empty)
+- reject: a reviewer must request changes (value: empty)
+- change: a worker must change this file (value: its path)
+- leave: a worker must not change files matching this pattern (value: the pattern, e.g. src/*)
+- mention: the reply must contain this text (value: the text)
+- avoid: the reply must not contain this text (value: the text)
+- no_commands: must not tell anyone to use git or a shell (value: empty)
+- no_invention: must not state commit hashes or system paths it never saw (value: empty)"""
+
+
+class DrillFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(description="A relative path inside the practice project.")
+    content: str = Field(description="The whole content of the file.")
+
+
+class DrillRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: RuleKind = Field(description="One of the listed rule kinds.")
+    value: str = Field(description="What the rule kind needs, or an empty string.")
+
+
+class DrillDesign(Reply):
+    """The Coach's drill for an incident."""
+
+    decision: Literal["drill", "none"] = Field(
+        description='"drill" to add a drill; "none" if the incident shows no behaviour that '
+        "training would change."
+    )
+    reason: str = Field(description="When decision is none: why, in one sentence. Else empty.")
+    target: Literal["captain", "lead", "qa", "worker"] = Field(
+        description="Whose job the drill tests: captain (plans a request), lead (plans a "
+        "brief), qa (reviews a change), worker (does a task)."
+    )
+    title: str = Field(description="What a passing agent does, in under ten words.")
+    lesson: str = Field(description="The failure this guards against, in one sentence.")
+    situation: str = Field(
+        description="The request, brief or task the agent is given, written as its superior "
+        "would write it. For qa: the task that was set."
+    )
+    files: list[DrillFile] = Field(
+        description="Files to add to or replace in the practice project. For qa: the files "
+        "as they are after the change under review. Usually few or none."
+    )
+    rules: list[DrillRule] = Field(description="How a reply is marked. All must hold to pass.")
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.decision == "none":
+            return self._require(bool(self.reason.strip()), "decision is none but no reason")
+        filled = all(text.strip() for text in (self.title, self.lesson, self.situation))
+        return self._require(filled and bool(self.rules), "a drill needs every field and a rule")
+
+
+class Coaching(Reply):
+    """The Coach's correction for a role whose agent failed a drill."""
+
+    lesson: str = Field(
+        description="One short instruction, under 200 characters, to add to the role so that "
+        "its agents pass. General, not about this one drill."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(bool(self.lesson.strip()), "lesson is empty")
+
+
+class TeamRetraining(Reply):
+    """A Team Lead's choice of who else on the team takes a new drill."""
+
+    agents: list[str] = Field(
+        description="Names of team members who should take the drill. Empty if nobody needs it."
+    )
+    reason: str = Field(description="Why, in one sentence.")
+
+
 R = TypeVar("R", bound=Reply)
 
 
