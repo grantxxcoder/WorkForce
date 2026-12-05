@@ -1,4 +1,7 @@
-"""What the owner can say to the bot, and what each message does. No Telegram in here."""
+"""What the owner can say to the bot, and what each message does.
+
+Nothing here knows which chat app is in use.
+"""
 
 from collections.abc import Callable
 
@@ -12,6 +15,7 @@ from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Te
 from workforce.owner import OwnerDesk
 from workforce.reports import signoff_reports, task_report
 from workforce.status import status_report
+from workforce.style import owner_style, set_owner_style
 from workforce.training import admin
 
 HELP = """\
@@ -30,6 +34,7 @@ Reply to a question to answer it.
 /incident <agent name>: <what went wrong> - have the Coach write a drill for it
 /standard <rule> - a lasting rule for how agents work or write; everyone it covers retrains
 /retrain <agent name> <drill> [condition] - have an agent retake a drill
+/style [new text | reset] - show or change how agents write to you
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
@@ -82,6 +87,7 @@ class OwnerCommands:
             "/incident": self._incident,
             "/standard": self._standard,
             "/retrain": self._retrain,
+            "/style": self._style,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -151,6 +157,15 @@ class OwnerCommands:
     def _standard(self, argument: str) -> str:
         filed = admin.set_standard(self._session, argument)
         return f"Standard {filed.id} passed to the Coach. /training shows how it goes."
+
+    def _style(self, argument: str) -> str:
+        if not argument:
+            return f"How agents write to you:\n{owner_style(self._session)}"
+        try:
+            set_owner_style(self._session, argument)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+        return "Done. Every agent follows it from their next piece of work."
 
     def _retrain(self, argument: str) -> str:
         name, drill, condition = [*argument.split(maxsplit=2), "", "", ""][:3]

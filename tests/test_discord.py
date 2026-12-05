@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlmodel import Session, select
 
-from tests.test_telegram import FakeGitHub, ask_owner, make_task
+from tests.test_chat import FakeGitHub, ask_owner, make_task
 from workforce.config import Settings
 from workforce.discord.bot import DiscordBot, from_discord, to_discord
 from workforce.discord.client import DiscordClient, DiscordError, Incoming

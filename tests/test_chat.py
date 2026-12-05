@@ -1,4 +1,4 @@
-"""The owner's side: commands, notifications with quiet hours, and the Telegram loop."""
+"""The owner's side: commands and notifications with quiet hours."""
 
 from datetime import UTC, datetime, time
 
@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from tests.conftest import writes
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
-from workforce.config import Settings
+from workforce.chat.commands import HELP, OwnerCommands
 from workforce.github.auth import StaticTokenProvider
 from workforce.github.client import GitHubClient, GitHubError
 from workforce.models import (
@@ -18,7 +18,6 @@ from workforce.models import (
     ChatMessage,
     Directive,
     Notification,
-    NotificationStatus,
     Question,
     QuestionStatus,
     Task,
@@ -26,11 +25,7 @@ from workforce.models import (
 )
 from workforce.models import TaskStatus as S
 from workforce.notifications import Notifier
-from workforce.telegram.bot import TelegramBot
-from workforce.telegram.client import Incoming, TelegramClient, TelegramError
-from workforce.telegram.commands import HELP, OwnerCommands
 
-OWNER_CHAT = 111
 PR = "https://github.com/acme/demo/pull/7"
 
 
@@ -43,26 +38,6 @@ class FakeGitHub:
         if self.refuse_with:
             raise GitHubError(self.refuse_with)
         self.merged.append(pr_url)
-
-
-class FakeTelegram:
-    def __init__(self) -> None:
-        self.inbox: list[Incoming] = []
-        self.sent: list[tuple[int, str]] = []
-
-    def receive(self, text: str, *, chat_id: int = OWNER_CHAT, reply_to: int | None = None) -> None:
-        self.inbox.append(Incoming(len(self.inbox) + 1, chat_id, text, reply_to))
-
-    def get_updates(self, *, offset: int, timeout: int) -> list[Incoming]:
-        return [incoming for incoming in self.inbox if incoming.update_id >= offset]
-
-    def send_message(self, chat_id: int, text: str) -> int:
-        self.sent.append((chat_id, text))
-        return 1000 + len(self.sent)
-
-    @property
-    def texts(self) -> list[str]:
-        return [text for _, text in self.sent]
 
 
 @pytest.fixture
@@ -321,132 +296,6 @@ def test_work_that_returns_to_signoff_is_announced_again(engine, ids, say):
         assert notifier_for(session).collect() == 1
 
 
-# --- the Telegram loop ----------------------------------------------------------------
-
-
-@pytest.fixture
-def bot_setup(engine, github):
-    def build(notify_from: time = time(0), notify_until: time = time(23, 59, 59)):
-        telegram = FakeTelegram()
-        settings = Settings(
-            telegram_bot_token="t",
-            telegram_owner_chat_id=OWNER_CHAT,
-            notify_from=notify_from,
-            notify_until=notify_until,
-        )
-        return TelegramBot(engine, telegram, github, settings), telegram
-
-    return build
-
-
-def test_owner_messages_are_handled_and_answered(engine, bot_setup):
-    bot, telegram = bot_setup()
-    telegram.receive("Add a greeting")
-    telegram.receive("/inbox")
-    bot.step()
-    bot.step()  # already-handled messages are not handled twice
-    assert telegram.sent == [
-        (OWNER_CHAT, "Sent to the Captain as request 1."),
-        (OWNER_CHAT, "Nothing needs you right now."),
-    ]
-    with Session(engine) as session:
-        assert len(session.exec(select(Directive)).all()) == 1
-
-
-def test_anyone_else_is_ignored(engine, bot_setup):
-    bot, telegram = bot_setup()
-    telegram.receive("/pause all", chat_id=999)
-    telegram.receive("Do my bidding", chat_id=999)
-    bot.step()
-    assert telegram.sent == []
-    with Session(engine) as session:
-        assert session.exec(select(Directive)).all() == []
-        assert not any(team.paused for team in session.exec(select(Team)))
-
-
-def test_replying_to_a_question_message_answers_that_question(engine, ids, bot_setup):
-    bot, telegram = bot_setup()
-    first, second = ask_owner(engine, ids), ask_owner(engine, ids, "Which repo?")
-    bot.step()
-    assert [text.split(" from")[0] for text in telegram.texts] == ["QUESTION 1", "QUESTION 2"]
-    bot.step()
-    assert len(telegram.sent) == 2  # sent once, not on every loop
-
-    second_message_id = get(engine, Notification, 2).telegram_message_id
-    telegram.receive("The Demo repo", reply_to=second_message_id)
-    bot.step()
-    assert telegram.texts[-1] == "Answered question 2. The work resumes."
-    assert get(engine, Question, second).answer == "The Demo repo"
-    assert get(engine, Question, first).status is QuestionStatus.OPEN
-
-
-def test_outside_hours_notifications_wait_but_replies_do_not(engine, ids, bot_setup):
-    bot, telegram = bot_setup(notify_from=time(0), notify_until=time(0))  # never in hours
-    ask_owner(engine, ids)
-    telegram.receive("/inbox")
-    bot.step()
-    assert telegram.texts == ["Question 1 from Cap (Captain): Which language?"]
-    assert get(engine, Notification, 1).status is NotificationStatus.PENDING
-
-    in_hours, _ = bot_setup()
-    in_hours._client = telegram
-    in_hours._offset = 99
-    in_hours.step()
-    assert telegram.texts[-1].startswith("QUESTION 1 from Cap (Captain)")
-    assert get(engine, Notification, 1).status is NotificationStatus.SENT
-
-
-# --- the real clients, against fake servers --------------------------------------------
-
-
-def telegram_client(handler) -> TelegramClient:
-    return TelegramClient(httpx.Client(transport=httpx.MockTransport(handler)), "TOKEN")
-
-
-def test_telegram_client_reads_updates():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/botTOKEN/getUpdates"
-        result = [
-            {"update_id": 5, "message": {"chat": {"id": 111}, "text": "hi"}},
-            {
-                "update_id": 6,
-                "message": {
-                    "chat": {"id": 111},
-                    "text": "yes",
-                    "reply_to_message": {"message_id": 42},
-                },
-            },
-            {"update_id": 7, "message": {"chat": {"id": 111}, "photo": []}},
-        ]
-        return httpx.Response(200, json={"ok": True, "result": result})
-
-    updates = telegram_client(handler).get_updates(offset=5, timeout=1)
-    assert updates == [
-        Incoming(5, 111, "hi", None),
-        Incoming(6, 111, "yes", 42),
-        Incoming(7, 111, "", None),
-    ]
-
-
-def test_telegram_client_splits_long_messages_and_reports_errors():
-    sent: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        import json
-
-        sent.append(json.loads(request.content)["text"])
-        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent)}})
-
-    assert telegram_client(handler).send_message(111, "x" * 9000) == 1
-    assert [len(chunk) for chunk in sent] == [4000, 4000, 1000]
-
-    def failing(_: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"ok": False, "description": "Unauthorized"})
-
-    with pytest.raises(TelegramError, match="Unauthorized"):
-        telegram_client(failing).send_message(111, "hi")
-
-
 def test_github_client_squash_merges_and_explains_refusals():
     calls: list[tuple[str, bytes]] = []
 
@@ -494,3 +343,25 @@ def test_standards_and_retraining_from_chat(engine, ids, say):
     with Session(engine) as session:
         standard = session.exec(select(Incident)).one()
         assert (standard.kind, standard.detail) == ("standard", "Keep reports short")
+
+
+def test_the_owner_sets_how_agents_write_to_him(harness, engine, ids, say):
+    from workforce.style import DEFAULT_OWNER_STYLE
+    from workforce.workflows.base import load_actor
+
+    assert say("/style") == f"How agents write to you:\n{DEFAULT_OWNER_STYLE}"
+    assert "at most 5 short bullet points" in DEFAULT_OWNER_STYLE
+    assert say("/style " + "x" * 2001).startswith("Not done: Keep the style under 2000")
+
+    def first_prompt() -> str:
+        with Session(engine) as session:
+            actor = load_actor(session, ids.ada)
+        return harness.staff.system_prompt(actor)
+
+    assert f"Writing for the owner. Whatever he will read {'(the summary'}" in first_prompt()
+    assert DEFAULT_OWNER_STYLE in first_prompt()
+    assert say("/style Two lines at most.").startswith("Done.")
+    changed = first_prompt()
+    assert "follows this:\nTwo lines at most." in changed and DEFAULT_OWNER_STYLE not in changed
+    say("/style reset")
+    assert DEFAULT_OWNER_STYLE in first_prompt()

@@ -122,42 +122,7 @@ curl -X POST http://127.0.0.1:8000/briefs \
   -H 'Content-Type: application/json' -d '{"team_id": 1, "text": "What the team should deliver"}'
 ```
 
-## 6. Talk to the Captain from Telegram (optional)
-
-1. In Telegram, open a chat with **@BotFather**, send `/newbot`, and follow the prompts.
-   It gives you a token that looks like `1234567890:AA...`.
-2. Add it to your secrets file (`nano ~/.config/workforce/workforce.env`):
-   ```
-   WORKFORCE_TELEGRAM_BOT_TOKEN=1234567890:AA...
-   ```
-3. Find your chat id. Run this, then send any message to your new bot in Telegram:
-   ```bash
-   docker compose run --rm api workforce telegram-chat-id
-   ```
-   It prints a line like `WORKFORCE_TELEGRAM_OWNER_CHAT_ID=123456789`. Add that line to
-   the secrets file too.
-4. Restart: `docker compose up -d`
-5. Send `/help` to the bot.
-
-The bot obeys only that one chat id and ignores everyone else.
-
-What you can do there:
-
-- **Send a plain message** to give the Captain new work.
-- **Reply to a question** the bot sends you to answer it.
-- `/status`, `/inbox`, `/ask <question>` to see what is going on.
-- `/approve <task>` merges the pull request and marks the task done; `/reject <task> <what
-  to change>` sends it back.
-- `/retry`, `/cancel`, `/reassign`, `/task`, `/brief`, `/pause`, `/resume`: see `/help`.
-
-Notifications (questions, sign-offs, failures) are only sent between 07:00 and 16:00
-UK time; outside those hours they wait and arrive at 07:00. Replies to your own messages
-come back immediately at any hour. Change the window with `WORKFORCE_NOTIFY_FROM`,
-`WORKFORCE_NOTIFY_UNTIL` and `WORKFORCE_TIMEZONE`.
-
-## 6b. Or talk to the Captain from Discord
-
-Use Discord or Telegram, not both: each notification is sent once.
+## 6. Talk to the Captain from Discord
 
 1. In Discord, make a private server for yourself: the **+** in the server list, "Create
    My Own", "For me and my friends".
@@ -183,8 +148,7 @@ docker compose logs --tail 20 discord
 7. In Discord, open your server's member list, click the bot and send it a direct message:
    `!help`.
 
-A plain message is a request for the Captain. Commands are the same as on Telegram but
-start with `!` instead of `/` (Discord keeps `/` for itself): `!status`, `!inbox`,
+A plain message is a request for the Captain. Commands start with `!` (Discord keeps `/` for itself): `!status`, `!inbox`,
 `!approve 5`, `!error <message>`. To answer a question, use Discord's **Reply** on the
 question message. The bot obeys only your user id, and it checks for messages every
 three seconds. Treat the token like a password.
@@ -295,6 +259,14 @@ docker compose logs --tail 40 worker | docker compose run --rm -T api workforce 
 
 An error report goes ahead of any work still waiting to start, at every level. Work an
 agent is already doing is never interrupted.
+
+## How agents write to you
+
+Every agent is told to write to you in plain, conversational words, at one of three
+levels of detail: 5 bullet points at most by default (front-end work, small fixes, small
+features), up to 10 for logic changes, and full detail only for first-time problems,
+maths and architecture choices. See it with `!style`, replace it with `!style <text>`,
+and restore the default with `!style reset`.
 
 ## Letting agents run checks (the sandbox)
 

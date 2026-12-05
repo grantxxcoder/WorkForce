@@ -6,16 +6,16 @@ import pytest
 from sqlmodel import Session, select
 
 from tests.conftest import Harness, writes
-from tests.test_telegram import notifier_for
+from tests.test_chat import notifier_for
 from workforce.agents.protocol import MAX_CHECKS, Verdict
 from workforce.board.service import Board, BoardError
+from workforce.chat.commands import OwnerCommands
 from workforce.dispatcher import Dispatcher
 from workforce.github.client import GitHubClient
 from workforce.models import Brief, Directive, Task
 from workforce.models import TaskStatus as S
 from workforce.owner import OwnerDesk
 from workforce.reports import NOTHING_TO_CHECK, signoff_reports, task_report
-from workforce.telegram.commands import OwnerCommands
 from workforce.workflows.base import Job
 
 ERROR = "TypeError: tour is undefined at home.js:42"
@@ -163,7 +163,7 @@ def test_a_checklist_is_kept_short():
     assert Verdict(**approve).checks == []
 
 
-def test_errors_and_reports_from_telegram(engine, ids):
+def test_errors_and_reports_from_chat(engine, ids):
     def say(text: str) -> str:
         with Session(engine) as session:
             reply = OwnerCommands(session, GitHubClient.__new__(GitHubClient)).handle(text)

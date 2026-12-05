@@ -5,6 +5,7 @@ no network, no secrets, a time limit and the container's CPU and memory limits.
 """
 
 import os
+import shutil
 import signal
 import subprocess
 from pathlib import Path
@@ -57,22 +58,31 @@ def create_sandbox_app(*, worktrees_dir: Path, deps_dir: Path) -> FastAPI:
         try:
             return _run(request.command, cwd, request.timeout_seconds)
         finally:
-            for link in made:
-                link.unlink(missing_ok=True)
+            for overlay in made:
+                shutil.rmtree(overlay, ignore_errors=True)  # removes links, never targets
 
     return app
 
 
 def _link_dependencies(cwd: Path, links: dict[str, str], deps: Path) -> list[Path]:
-    """Point names like ``node_modules`` at the installed copy, for this run only."""
+    """Make names like ``node_modules`` available in the checkout, for this run only.
+
+    The installed copy is read-only, but tools write scratch files beside their packages
+    (Vite, for one, needs ``node_modules/.vite-temp``). So the checkout gets a real folder
+    of its own whose entries point at the installed ones: reading goes to the installed
+    copy, writing stays in the checkout and is thrown away afterwards.
+    """
     made: list[Path] = []
     for name, source in links.items():
-        target, link = Path(source).resolve(), cwd / name
+        target, overlay = Path(source).resolve(), cwd / name
         if Path(name).name != name or not target.is_relative_to(deps):
             raise HTTPException(400, f"Refusing to link {name!r} to {source!r}")
-        if target.exists() and not link.exists() and not link.is_symlink():
-            link.symlink_to(target, target_is_directory=target.is_dir())
-            made.append(link)
+        if not target.is_dir() or overlay.exists() or overlay.is_symlink():
+            continue
+        overlay.mkdir()
+        made.append(overlay)
+        for entry in target.iterdir():
+            (overlay / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
     return made
 
 

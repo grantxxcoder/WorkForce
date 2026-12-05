@@ -53,6 +53,7 @@ def build_system_prompt(
     team_notes: str,
     lessons: Sequence[str] = (),
     checks: Sequence[str] = (),
+    owner_style: str = "",
 ) -> str:
     sections = [
         f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
@@ -71,6 +72,10 @@ def build_system_prompt(
         _describe_tools(role, checks),
         _OPERATING_MODEL,
         _STANDING_RULES,
+        "Writing for the owner. Whatever he will read (the summary of your work, a question, "
+        f"a review report, things for him to check, a chat reply) follows this:\n{owner_style}"
+        if owner_style
+        else "",
         f"{_NOTES_WARNING}\n\nYour notes:\n{agent_notes}" if agent_notes else "",
         f"{_NOTES_WARNING}\n\nYour team's notes:\n{team_notes}" if team_notes else "",
     ]

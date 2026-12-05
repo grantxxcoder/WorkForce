@@ -14,7 +14,7 @@ First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 | 1 | Board, data model, one worker from task to pull request | done |
 | 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
 | 2b | Per-team containers so agents can run code; package approval | planned |
-| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | done, not yet run live |
+| 3 | Discord: Captain chat, escalation, approvals, quiet hours | done |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
 | 5 | 3D office view | this release |
 | 6 | Meetings by voice | planned |
@@ -64,12 +64,12 @@ whiteboard with the latest request and a beacon for anything waiting on the owne
 It is view-only apart from themes, works on a phone, and bundles three.js so nothing is
 loaded from the internet.
 
-### Telegram
+### Discord
 
-The owner can do everything from a Telegram chat with the bot: send a plain message to
-give the Captain work, reply to a question to answer it, and use commands such as
-`/status`, `/ask`, `/approve` and `/pause` (see `/help`). The bot uses long polling, so
-nothing is exposed to the internet, and it obeys only the owner's chat id. Notifications
+The owner can do everything from a private Discord conversation with the bot: send a
+plain message to give the Captain work, reply to a question to answer it, and use
+commands such as `!status`, `!ask`, `!approve` and `!pause` (see `!help`). The bot polls
+over HTTPS, so nothing is exposed to the internet, and it obeys only the owner's user id. Notifications
 are held outside 07:00 to 16:00 UK time; replies to the owner's own messages are not.
 
 ### Memory
@@ -123,7 +123,12 @@ src/workforce/
   chain.py           chain of command: who asks whom, and how answers come back
   memory.py          notes files with archiving
   owner.py           what the owner can do: direct, answer, inbox
-  telegram/          bot loop, Telegram client, the owner's commands
+  chat/commands.py   the owner's commands
+  discord/           bot loop and Discord client
+  sandbox/           where agents' checks run; installing dependencies
+  training/          incidents, Coach drills, retraining, standards
+  fitness/           the fitness test and its practice project
+  style.py           how agents write to the owner
   notifications.py   what to tell the owner, and when it may be sent
   status.py          plain-text picture of the workforce
   office.py          what the office view shows

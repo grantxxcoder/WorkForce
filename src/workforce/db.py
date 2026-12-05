@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -40,6 +40,7 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE project ADD COLUMN setup_command VARCHAR NOT NULL DEFAULT ''",
         "ALTER TABLE project ADD COLUMN deps JSON NOT NULL DEFAULT '[]'",
     ],
+    9: ["ALTER TABLE notification RENAME COLUMN telegram_message_id TO message_id"],
 }
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 
@@ -62,7 +63,9 @@ def init_db(engine: Engine) -> None:
         if not is_new:
             for version in range(found, SCHEMA_VERSION):
                 for statement in MIGRATIONS[version]:
-                    connection.exec_driver_sql(statement)
+                    # A table newer than the database is created below, already current.
+                    if statement.split()[2] in inspect(connection).get_table_names():
+                        connection.exec_driver_sql(statement)
         SQLModel.metadata.create_all(connection)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
