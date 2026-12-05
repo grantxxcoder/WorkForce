@@ -220,6 +220,7 @@ docker compose up -d
 | Start again | `docker compose up -d` |
 | Apply new code | `git pull && docker compose build && docker compose up -d` |
 | What needs me? | `docker compose run --rm api workforce inbox` |
+| What do agents remember? | `docker compose run --rm api workforce memory` (add a name to read one; `--clear` to empty it) |
 | Who said what? | `docker compose run --rm api workforce log` (add `--follow` to watch live) |
 | Apply seed changes | `docker compose run --rm api workforce seed /config/seed.toml` |
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |

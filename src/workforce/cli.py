@@ -172,6 +172,30 @@ def _format_transcript(entry: Transcript) -> str:
     )
 
 
+@app.command()
+def memory(
+    name: Annotated[str, typer.Argument(help="An agent or team name. Omit to list all.")] = "",
+    team: Annotated[bool, typer.Option("--team", help="NAME is a team, not an agent.")] = False,
+    clear: Annotated[bool, typer.Option("--clear", help="Empty it (archived first).")] = False,
+) -> None:
+    """Review what agents and teams remember, or clear a notes file."""
+    store = MemoryStore(get_settings().memory_dir.resolve())
+    group = "teams" if team else "agents"
+    if not name:
+        listing = store.files()
+        for kind, slug, size in listing:
+            typer.echo(f"{kind[:-1]:5}  {slug:24} {size} characters")
+        if not listing:
+            typer.echo("Nobody has noted anything yet.")
+    elif clear:
+        cleared = store.clear(group, name)
+        typer.echo(
+            f"Cleared {name} (a copy is in its archive)." if cleared else "Nothing to clear."
+        )
+    else:
+        typer.echo(store.show(group, name) or "No notes.")
+
+
 @app.command("add-task")
 def add_task(
     team_id: int,

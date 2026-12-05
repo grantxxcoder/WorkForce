@@ -74,8 +74,15 @@ are held outside 07:00 to 16:00 UK time; replies to the owner's own messages are
 
 Every agent and every team has a notes file under `data/memory/`. Agents add to it
 through the `notes` and `team_notes` fields of their reply, and the notes are included
-the next time they run. When a file grows too large, the whole file is copied to a dated
-archive beside it before the oldest notes are dropped, so nothing is ever lost.
+the next time they run.
+
+Notes are for lasting preferences, decisions and conventions only, never for what a
+repository contains or the state of a task. Each note records which job it came from,
+at most two short ones are kept per run, and agents are told that notes are unverified
+and that anything they can read now wins. Review or clear them with `workforce memory`.
+
+When a file grows too large, or is cleared, the whole file is first copied to a dated
+archive beside it, so nothing is ever lost.
 
 ## Governance
 

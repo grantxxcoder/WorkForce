@@ -20,10 +20,12 @@ class Reply(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     notes: list[str] = Field(
-        description="Durable facts worth remembering yourself for future work. Usually empty."
+        description="Lasting preferences or decisions worth remembering yourself. Never "
+        "repository contents or task state. Usually empty."
     )
     team_notes: list[str] = Field(
-        description="Durable facts your whole team should remember. Usually empty."
+        description="Lasting conventions your whole team should remember. Never repository "
+        "contents or task state. Usually empty."
     )
 
     def _require(self, condition: bool, message: str) -> Self:
