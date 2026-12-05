@@ -34,6 +34,7 @@ Reply to a question to answer it.
 /incident <agent name>: <what went wrong> - have the Coach write a drill for it
 /standard <rule> - a lasting rule for how agents work or write; everyone it covers retrains
 /retrain <agent name> <drill> [condition] - have an agent retake a drill
+/lessons - every rule added to a role; /lesson-remove <number> takes one out
 /style [new text | reset] - show or change how agents write to you
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
@@ -88,6 +89,8 @@ class OwnerCommands:
             "/standard": self._standard,
             "/retrain": self._retrain,
             "/style": self._style,
+            "/lessons": lambda _: admin.lessons_report(self._session),
+            "/lesson-remove": self._lesson_remove,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -157,6 +160,10 @@ class OwnerCommands:
     def _standard(self, argument: str) -> str:
         filed = admin.set_standard(self._session, argument)
         return f"Standard {filed.id} passed to the Coach. /training shows how it goes."
+
+    def _lesson_remove(self, argument: str) -> str:
+        removed = admin.remove_lesson(self._session, _id_only(argument, "/lesson-remove <number>"))
+        return f"Removed: {removed.text}"
 
     def _style(self, argument: str) -> str:
         if not argument:

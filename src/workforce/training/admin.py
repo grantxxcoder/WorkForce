@@ -10,8 +10,10 @@ from workforce.models import (
     CoachDrill,
     Incident,
     IncidentStatus,
+    Lesson,
     Retraining,
     RetrainingStatus,
+    Role,
     TeamReview,
     pk,
 )
@@ -163,3 +165,23 @@ def _drill(session: Session, key: str) -> CoachDrill:
     if drill is None:
         raise NotFoundError(f"There is no Coach drill called {key!r}; see workforce training")
     return drill
+
+
+def lessons_report(session: Session) -> str:
+    """Every rule added to a role by the Coach, a standard or the owner, newest last."""
+    rows = session.exec(
+        select(Lesson, Role)
+        .join(Role, col(Role.id) == col(Lesson.role_id))
+        .order_by(col(Lesson.id))
+    ).all()
+    if not rows:
+        return "No lessons have been added to any role."
+    return "\n".join(f"{lesson.id}. {role.name}: {lesson.text}" for lesson, role in rows)
+
+
+def remove_lesson(session: Session, lesson_id: int) -> Lesson:
+    lesson = session.get(Lesson, lesson_id)
+    if lesson is None:
+        raise NotFoundError(f"There is no lesson {lesson_id}; see the list of lessons")
+    session.delete(lesson)
+    return lesson

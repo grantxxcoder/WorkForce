@@ -87,6 +87,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN config_editor")
+        connection.exec_driver_sql("ALTER TABLE coachdrill DROP COLUMN roles")
         for column in ("checks", "setup_command", "deps", "protected"):
             connection.exec_driver_sql(f"ALTER TABLE project DROP COLUMN {column}")
         for table in ("notification", "chatmessage", "activity"):

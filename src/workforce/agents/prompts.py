@@ -271,7 +271,10 @@ def standard_prompt(*, standard: str, relayed_by: str, roles: str, files: str) -
         f"The roles in the company:\n{roles}",
         "Choose the roles it applies to. Write it as one short instruction to add to those "
         "roles. Then write one short drill for each kind of job among them, which an agent "
-        "passes only by following the standard. Drills run in a small practice project "
-        f"with these files:\n{files}",
+        "passes only by following the standard. A worker can only change files inside its "
+        "write scope and will rightly refuse anything else, so a drill must ask only for "
+        "changes every role it is for may make; give a role with a narrower scope its own "
+        "drill and name that role on it. Drills run in a small practice project with these "
+        f"files:\n{files}",
         f"A reply is marked only by these rule kinds:\n{RULE_HELP}",
     )

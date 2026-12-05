@@ -310,6 +310,8 @@ class CoachDrill(SQLModel, table=True):
     situation: str
     files: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
     rules: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+    # Role names the drill is for. Empty means every role doing that kind of job.
+    roles: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     active: bool = True
     created_at: datetime = Field(default_factory=utcnow)
 

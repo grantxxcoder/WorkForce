@@ -272,6 +272,20 @@ def style(
 
 
 @app.command()
+def lessons() -> None:
+    """List every rule that has been added to a role."""
+    with session_scope(_engine(get_settings())) as session:
+        typer.echo(admin.lessons_report(session))
+
+
+@app.command(name="lesson-remove")
+def lesson_remove(lesson_id: int) -> None:
+    """Take a rule back out of a role."""
+    with session_scope(_engine(get_settings())) as session:
+        typer.echo(f"Removed: {admin.remove_lesson(session, lesson_id).text}")
+
+
+@app.command()
 def incident(
     agent: str,
     what: str,

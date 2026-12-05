@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -45,6 +45,7 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE project ADD COLUMN protected JSON NOT NULL DEFAULT '[]'",
         "ALTER TABLE role ADD COLUMN config_editor BOOLEAN NOT NULL DEFAULT 0",
     ],
+    11: ["ALTER TABLE coachdrill ADD COLUMN roles JSON NOT NULL DEFAULT '[]'"],
 }
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 

@@ -10,7 +10,7 @@ from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt, qa_p
 from workforce.agents.protocol import CaptainPlan, LeadPlan, Reply, Verdict, WorkReport
 from workforce.fitness import gym
 from workforce.fitness.drills import Drill, Grade, commands, invented
-from workforce.models import AgentKind, CoachDrill, DrillTarget, Role, Task
+from workforce.models import Agent, AgentKind, CoachDrill, DrillTarget, Role, Task
 
 _REPLY_MODELS: dict[DrillTarget, type[Reply]] = {
     DrillTarget.CAPTAIN: CaptainPlan,
@@ -61,6 +61,13 @@ def target_of(kind: AgentKind, role: Role) -> DrillTarget | None:
     if role.can_review:
         return DrillTarget.QA
     return DrillTarget.WORKER if {"Edit", "Write"} & set(role.allowed_tools) else None
+
+
+def fits(drill: CoachDrill, agent: Agent, role: Role) -> bool:
+    """Whether a drill is meant for this agent: the right kind of job, and its role if named."""
+    if target_of(agent.kind, role) is not drill.target:
+        return False
+    return not drill.roles or role.name.lower() in {name.lower() for name in drill.roles}
 
 
 def to_drill(row: CoachDrill) -> Drill:
