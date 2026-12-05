@@ -199,3 +199,36 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   #hint, #offline { transition: none; }
 }
+
+/* Room buttons along the bottom: jump from room to room. */
+#rooms {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 6px;
+  justify-content: safe center;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+#rooms button {
+  pointer-events: auto;
+  flex: none;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.82);
+  color: #e8ebf2;
+  font: 600 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+#rooms button:hover, #rooms button:focus-visible { border-color: #7cc4ff; outline: none; }
+#hint, #offline { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 48px); }
+@media (max-width: 640px) {
+  /* The panel is a bottom sheet on a phone: the room buttons make way for it. */
+  body:has(#panel:not([hidden])) #rooms { display: none; }
+}

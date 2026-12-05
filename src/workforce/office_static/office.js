@@ -77,6 +77,11 @@ controls.enableDamping = !reducedMotion;
 controls.maxPolarAngle = Math.PI / 2.15;
 controls.minDistance = 6;
 controls.maxDistance = 150;
+// Like a map: drag slides across the floor, right-drag (or two fingers) turns the view.
+controls.screenSpacePanning = false;
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.addEventListener("start", () => (flight = null)); // the user takes over
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4f6a, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -546,6 +551,7 @@ let state = null;
 let layoutKey = "";
 let selected = null; // { kind: "agent" | "room", id }
 let framed = false;
+let flight = null; // { target, position } while the camera glides to a room
 
 function layoutSignature(data) {
   const captainTheme = localStorage.getItem(CAPTAIN_THEME_KEY) || "";
@@ -625,6 +631,7 @@ function render(data) {
     }
   }
   renderSummary(data.summary);
+  renderRoomBar(data.rooms);
   if (selected) renderPanel();
 }
 
@@ -644,6 +651,27 @@ async function poll() {
 // ---------------------------------------------------------------- HUD and panel
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** One button per room along the bottom: the quick way to get from room to room. */
+function renderRoomBar(list) {
+  const bar = document.getElementById("rooms");
+  const key = JSON.stringify(list.map((room) => [room.id, room.name]));
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.innerHTML = `<button type="button" data-room="all">Whole office</button>` + list.map((room) =>
+    `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
+}
+
+document.getElementById("rooms").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-room]");
+  if (!button || !state) return;
+  if (button.dataset.room === "all") {
+    flight = null;
+    return frameOffice(state.rooms.length);
+  }
+  const room = state.rooms.find((candidate) => String(candidate.id) === button.dataset.room);
+  if (room) flyToRoom(room.id);
+});
 
 function renderSummary(summary) {
   document.getElementById("summary").innerHTML = `
@@ -768,7 +796,7 @@ addEventListener("keydown", (event) => event.key === "Escape" && closePanel());
 document.getElementById("panel-body").addEventListener("click", async (event) => {
   const agentButton = event.target.closest("[data-agent]");
   if (agentButton) return select("agent", Number(agentButton.dataset.agent));
-  if (event.target.closest("[data-look]") && selected) return faceRoom(selected.id);
+  if (event.target.closest("[data-look]") && selected) return flyToRoom(selected.id);
   const themeButton = event.target.closest("[data-theme]");
   if (!themeButton || !selected) return;
   if (selected.id === "captain") {
@@ -842,17 +870,75 @@ function animate() {
     const distance = camera.position.distanceTo(figure.label.getWorldPosition(scratch));
     figure.label.material.opacity = THREE.MathUtils.clamp((distance - 6) / 6, 0, 1);
   }
+  stepFlight(dt);
+  stepKeys(dt);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
 
 /** Bring one room into view, from the front and above. */
-function faceRoom(roomId) {
+/** Where the camera sits to look at one room. */
+function roomView(roomId) {
   const centre = rooms.get(roomId).group.getWorldPosition(new THREE.Vector3());
-  controls.target.set(centre.x + 0.6, 1.2, centre.z - 0.6);
-  camera.position.set(centre.x + 3.5, 12.5, centre.z + 15);
+  return {
+    target: new THREE.Vector3(centre.x + 0.6, 1.2, centre.z - 0.6),
+    position: new THREE.Vector3(centre.x + 3.5, 12.5, centre.z + 15),
+  };
+}
+
+function faceRoom(roomId) {
+  const view = roomView(roomId);
+  flight = null;
+  controls.target.copy(view.target);
+  camera.position.copy(view.position);
   controls.update();
+}
+
+/** Glide to a room instead of jumping, so it is clear where you ended up. */
+function flyToRoom(roomId) {
+  if (!rooms.has(roomId)) return;
+  if (reducedMotion) return faceRoom(roomId);
+  flight = roomView(roomId);
+}
+
+function stepFlight(dt) {
+  if (!flight) return;
+  const ease = 1 - Math.exp(-dt * 4.5);
+  controls.target.lerp(flight.target, ease);
+  camera.position.lerp(flight.position, ease);
+  if (camera.position.distanceTo(flight.position) < 0.15) flight = null;
+}
+
+// Arrow keys or W A S D slide the view across the floor, relative to where you look.
+const held = new Set();
+const KEY_MOVES = {
+  ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+};
+addEventListener("keydown", (event) => {
+  if (!KEY_MOVES[event.code] || event.target.closest("input, textarea, button")) return;
+  held.add(event.code);
+  flight = null;
+  event.preventDefault();
+});
+addEventListener("keyup", (event) => held.delete(event.code));
+addEventListener("blur", () => held.clear());
+
+function stepKeys(dt) {
+  if (!held.size) return;
+  let right = 0;
+  let ahead = 0;
+  for (const code of held) {
+    right += KEY_MOVES[code][0];
+    ahead += KEY_MOVES[code][1];
+  }
+  const forward = camera.getWorldDirection(scratch).setY(0).normalize();
+  const speed = Math.max(8, camera.position.distanceTo(controls.target) * 0.5) * dt;
+  const move = new THREE.Vector3(-forward.z, 0, forward.x).multiplyScalar(right * speed)
+    .addScaledVector(forward, ahead * speed);
+  camera.position.add(move);
+  controls.target.add(move);
 }
 
 function toScreen(object) {
@@ -874,6 +960,9 @@ window.workforceOffice = {
     return [...rooms.get(roomId).board.cards.values()].some((entry) => entry.moving);
   },
   faceRoom,
+  flyToRoom,
+  isFlying: () => flight !== null,
+  cameraTarget: () => controls.target.toArray(),
   isWalking(agentId) {
     return Boolean(figures.get(agentId).walking);
   },
