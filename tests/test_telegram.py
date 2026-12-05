@@ -463,6 +463,11 @@ def test_github_client_squash_merges_and_explains_refusals():
     with pytest.raises(GitHubError, match="Not a pull request link"):
         client.merge_pull_request("https://example.com/nothing")
 
+    client.update_pull_request_body(PR, "New description")
+    assert calls[-1] == ("/repos/acme/demo/pulls/7", b'{"body":"New description"}')
+    with pytest.raises(GitHubError, match="update pull request 8"):
+        client.update_pull_request_body("https://github.com/acme/demo/pull/8", "x")
+
 
 def test_replan_command(engine, say):
     say("Add a theme")

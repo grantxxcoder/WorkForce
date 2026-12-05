@@ -37,12 +37,21 @@ class GitHubClient:
         response.raise_for_status()
         return str(response.json()["html_url"])
 
+    def update_pull_request_body(self, pr_url: str, body: str) -> None:
+        """Replace a pull request's description."""
+        owner, repo, number = _parse_pr_url(pr_url)
+        response = self._http.patch(
+            f"{self._api_url}/repos/{owner}/{repo}/pulls/{number}",
+            headers=self._headers(),
+            json={"body": body},
+        )
+        if not response.is_success:
+            reason = response.json().get("message", response.text)
+            raise GitHubError(f"GitHub refused to update pull request {number}: {reason}")
+
     def merge_pull_request(self, pr_url: str) -> None:
         """Squash-merge the pull request at ``pr_url``. Raises ``GitHubError`` if refused."""
-        match = _PR_URL.search(pr_url)
-        if match is None:
-            raise GitHubError(f"Not a pull request link: {pr_url}")
-        owner, repo, number = match.groups()
+        owner, repo, number = _parse_pr_url(pr_url)
         response = self._http.put(
             f"{self._api_url}/repos/{owner}/{repo}/pulls/{number}/merge",
             headers=self._headers(),
@@ -68,3 +77,11 @@ class GitHubClient:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
+
+
+def _parse_pr_url(pr_url: str) -> tuple[str, str, str]:
+    match = _PR_URL.search(pr_url)
+    if match is None:
+        raise GitHubError(f"Not a pull request link: {pr_url}")
+    owner, repo, number = match.groups()
+    return owner, repo, number
