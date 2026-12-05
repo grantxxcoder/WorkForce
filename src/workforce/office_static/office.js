@@ -62,7 +62,78 @@ const SO_CHOICES = {
   corner: [props.standingLamp, props.coatRack],
   fun: [props.arcade, props.pingPong, props.vendingMachine, props.beanBags],
 };
+// Six characters from the one palette: which green or cream is on the walls, which earthy
+// colour is the accent, what the furniture is made of, and what kind of rug is down.
+const INK = 0x2a2e23, MOSS = 0x3e4433, OLIVE = 0x5a6048, OLIVE_2 = 0x6e7556, SAGE = 0xa7b08a;
+const BONE = 0xf7f5ed, BONE_2 = 0xefead9, BONE_3 = 0xe4dec7, PAPER = 0xfbf9f2;
+const CLAY = 0xb86b3f, CLAY_2 = 0xd97b43, RUST = 0x8e3b1a, AMBER = 0xc48b2b;
+const SO_ROOMS = [
+  { wall: OLIVE, accent: SAGE, desk: INK, floor: BONE_2, rug: BONE_3, rugStyle: "bordered", rug2: OLIVE_2 },
+  { wall: MOSS, accent: CLAY_2, desk: INK, floor: BONE, rug: SAGE, rugStyle: "rings", rug2: BONE_3 },
+  { wall: BONE_3, accent: OLIVE, desk: MOSS, floor: PAPER, rug: SAGE, rugStyle: "stripes", rug2: OLIVE_2 },
+  { wall: INK, accent: AMBER, desk: CLAY, floor: BONE_2, rug: OLIVE_2, rugStyle: "plain", rug2: OLIVE_2 },
+  { wall: OLIVE_2, accent: RUST, desk: INK, floor: BONE_3, rug: CLAY, rugStyle: "rings", rug2: BONE },
+  { wall: SAGE, accent: MOSS, desk: INK, floor: BONE, rug: BONE_3, rugStyle: "stripes", rug2: CLAY },
+];
 let officeMode = "default";
+
+/** The colours for one room. In the Smart Operator look, rooms take turns through the
+ * six characters so neighbours never match. */
+function roomTheme(room, index, key) {
+  if (officeMode !== SO_MODE) return THEMES[key];
+  return { ...THEMES[SO_MODE], ...SO_ROOMS[index % SO_ROOMS.length] };
+}
+
+/** The rug under the desks. Other looks only use the plain one. */
+function addRug(group, theme) {
+  const [x, z, width, depth] = [BOARD_AT.x, 0.2, 8.6, 6.2];
+  const style = theme.rugStyle || "plain";
+  if (style === "rings") {
+    [3.1, 2.4, 1.7, 1.0, 0.4].forEach((radius, ring) => {
+      const colour = ring % 2 ? theme.rug2 : theme.rug;
+      group.add(cylinder(radius, radius, 0.03, flat(colour), x, 0.02 + ring * 0.004, z, 28));
+    });
+    return;
+  }
+  group.add(box(width, 0.03, depth, flat(theme.rug), x, 0.02, z));
+  if (style === "bordered") {
+    group.add(box(width - 0.9, 0.03, depth - 0.9, flat(theme.rug2), x, 0.024, z));
+    group.add(box(width - 1.3, 0.03, depth - 1.3, flat(theme.rug), x, 0.028, z));
+  }
+  if (style === "stripes") {
+    for (let stripe = 0; stripe < 5; stripe += 1) {
+      group.add(box(0.55, 0.03, depth, flat(theme.rug2), x - 3.2 + stripe * 1.6, 0.024, z));
+    }
+  }
+}
+
+/** Extra touches that differ from room to room in the Smart Operator look. */
+function addCharacter(group, room, theme) {
+  const seed = roomSeed(room);
+  const { width, depth } = ROOM;
+  // One to three extra plants, in different corners and of different kinds.
+  const corners = [[-6.2, -4.7], [3.7, 4.5], [-4.6, 4.5], [6.3, -2.6]];
+  const count = 1 + (seed % 3);
+  for (let plant = 0; plant < count; plant += 1) {
+    const [x, z] = corners[(seed + plant * 3) % corners.length];
+    const made = (seed >>> plant) % 2 ? props.tallPlant(theme) : props.potPlant(theme);
+    made.position.set(x, 0, z);
+    group.add(made);
+  }
+  // Wall art on the left wall: rings, a row of colour swatches, or nothing.
+  const art = [props.ringArt, props.swatchArt, null][(seed >>> 4) % 3];
+  if (art && room.id !== "captain") {
+    const made = art(theme);
+    made.rotation.y = Math.PI / 2;
+    made.position.set(-width / 2 + 0.17, 2.3, 1.2);
+    group.add(made);
+  }
+  // A band of the accent colour along the back wall, at one of two heights, in some rooms.
+  if ((seed >>> 6) % 2) {
+    const height = (seed >>> 7) % 2 ? 0.35 : 1.15;
+    group.add(box(width - 0.3, 0.12, 0.05, flat(theme.accent), 0, height, -depth / 2 + 0.15));
+  }
+}
 
 /** A small repeatable number from a room's id, so its layout never changes on reload. */
 function roomSeed(room) {
@@ -352,7 +423,7 @@ function place(parent, prop, x, z, rotation = 0) {
 
 function buildRoom(room, index) {
   const key = themeKey(room);
-  const theme = THEMES[key];
+  const theme = roomTheme(room, index, key);
   const { width, depth, wall, corridor } = ROOM;
   const isCaptain = room.id === "captain";
   const group = new THREE.Group();
@@ -365,7 +436,8 @@ function buildRoom(room, index) {
   group.add(box(0.25, wall, depth, wallMaterial, -width / 2, wall / 2, 0));
   group.add(box(width, 0.1, 0.3, glow(theme.accent), 0, wall + 0.05, -depth / 2));
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
-  group.add(box(8.6, 0.03, 6.2, flat(theme.rug), BOARD_AT.x, 0.02, 0.2));
+  addRug(group, theme);
+  if (officeMode === SO_MODE) addCharacter(group, room, theme);
   group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
   // Front: a low wall with a doorway onto the corridor.

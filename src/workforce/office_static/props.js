@@ -581,3 +581,54 @@ export function drawBadgerPoster(colours) {
     ctx.fillText("doesn't give up", w / 2, h * 0.88);
   };
 }
+
+// ------------------------------------------------------------------ touches of character
+export function potPlant(theme) {
+  return group(
+    cylinder(0.3, 0.22, 0.5, flat(theme.accent), 0, 0.25, 0, 10),
+    blob(0.5, flat(0x4f7a45), 0, 0.95, 0),
+    blob(0.32, flat(0x6b8e4e), 0.25, 1.3, 0.1),
+  );
+}
+
+export function tallPlant(theme) {
+  const made = group(
+    box(0.5, 0.5, 0.5, flat(theme.desk), 0, 0.25, 0),
+    cylinder(0.06, 0.08, 1.5, flat(0x6e5a3c), 0, 1.25, 0, 6),
+  );
+  for (let leaf = 0; leaf < 5; leaf += 1) {
+    const angle = (leaf / 5) * Math.PI * 2;
+    const frond = box(0.9, 0.04, 0.26, flat(leaf % 2 ? 0x4f7a45 : 0x6b8e4e), 0.4, 0, 0);
+    const arm = group(frond);
+    arm.position.set(0, 2.0, 0);
+    arm.rotation.set(0, angle, -0.45);
+    made.add(arm);
+  }
+  return made;
+}
+
+/** A framed print of rings in the room's colours. */
+export function ringArt(theme) {
+  return poster(1.5, 1.5, (ctx, w, h) => {
+    ctx.fillStyle = css(0xf7f5ed);
+    ctx.fillRect(0, 0, w, h);
+    [0.42, 0.33, 0.24, 0.15, 0.06].forEach((radius, ring) => {
+      ctx.fillStyle = css(ring % 2 ? 0xf7f5ed : ring === 2 ? theme.accent : 0x5a6048);
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w * radius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+}
+
+/** Three small frames in a row, each one earthy colour. */
+export function swatchArt(theme) {
+  const made = new THREE.Group();
+  [theme.accent, 0xa7b08a, 0xb86b3f].forEach((colour, index) => {
+    made.add(
+      box(0.74, 0.94, 0.05, flat(0x2a2e23), (index - 1) * 0.95, 0, 0),
+      box(0.6, 0.8, 0.03, flat(colour), (index - 1) * 0.95, 0, 0.03),
+    );
+  });
+  return made;
+}
