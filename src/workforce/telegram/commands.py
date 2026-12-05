@@ -10,6 +10,7 @@ from workforce.github.client import GitHubClient, GitHubError
 from workforce.labels import agent_label
 from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Team
 from workforce.owner import OwnerDesk
+from workforce.reports import signoff_reports, task_report
 from workforce.status import status_report
 
 HELP = """\
@@ -22,6 +23,8 @@ Reply to a question to answer it.
 /answer <question id> <answer>
 /approve <task id> - merge its pull request and mark it done
 /reject <task id> <what to change>
+/report [task id] - what changed and what to check yourself
+/error <error message> - have the Captain get an error fixed, ahead of other waiting work
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
@@ -70,6 +73,8 @@ class OwnerCommands:
             "/approve": self._approve,
             "/reject": self._reject,
             "/retry": self._retry,
+            "/report": self._report,
+            "/error": self._error,
             "/cancel": self._cancel,
             "/replan": self._replan,
             "/reassign": self._reassign,
@@ -118,6 +123,16 @@ class OwnerCommands:
         task_id, feedback = _id_and_text(argument, "/reject <task id> <what to change>")
         self._desk.request_changes(task_id, feedback)
         return f"Task {task_id} sent back with your feedback."
+
+    def _report(self, argument: str) -> str:
+        if argument:
+            task = self._board.get_task(_id_only(argument, "/report [task id]"))
+            return task_report(self._session, task)
+        return "\n\n".join(signoff_reports(self._session)) or "Nothing is waiting for sign-off."
+
+    def _error(self, argument: str) -> str:
+        directive = self._desk.report_error(argument)
+        return f"Error report {directive.id} sent to the Captain, marked urgent."
 
     def _retry(self, argument: str) -> str:
         task = self._board.retry(_id_only(argument, "/retry <task id>"), actor=OWNER)

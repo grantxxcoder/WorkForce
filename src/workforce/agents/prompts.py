@@ -1,5 +1,6 @@
 """Prompt assembly. Kept short on purpose: every token here is paid on every run."""
 
+from workforce.agents.protocol import MAX_CHECKS
 from workforce.models import Agent, Role, Task
 
 _STANDING_RULES = """\
@@ -106,6 +107,10 @@ def qa_prompt(task: Task, diff: str) -> str:
         "The checkout you can read is the author's branch.",
         'Decide "approve" with a one-paragraph report, or "changes" with a specific list of '
         "what must change.",
+        f"When you approve, fill checks with at most {MAX_CHECKS} steps the owner should do "
+        "himself to see that the change works: where to look and what he should see. One short "
+        "instruction each, written for someone using the product, not reading the code. Only "
+        "what this change affects; leave it empty if there is nothing for him to try.",
     )
 
 
@@ -116,7 +121,7 @@ def lead_review_prompt(task: Task, qa_report: str) -> str:
         f"QA report:\n{qa_report}" if qa_report else "No QA review was done.",
         "Rely on the reports; open files only if something looks wrong.",
         'Decide "approve" with one sentence, or "changes" with a specific list of what must '
-        "change.",
+        "change. Leave checks empty.",
     )
 
 

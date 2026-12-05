@@ -29,7 +29,8 @@ class Workflow(Protocol):
 class Dispatcher:
     """Runs pending jobs, at most ``max_running`` at once and one per agent.
 
-    ``workflows`` are consulted in order, so list the most urgent first.
+    ``workflows`` are consulted in order, so list the most urgent first. Urgent jobs (error
+    reports) go to the front of the queue; jobs already running are never interrupted.
     """
 
     def __init__(
@@ -64,6 +65,7 @@ class Dispatcher:
         self._running = {f: job for f, job in self._running.items() if not f.done()}
         with session_scope(self._engine) as session:
             pending = [job for workflow in self._workflows for job in workflow.pending(session)]
+            pending.sort(key=lambda job: not job.urgent)  # stable: order is otherwise kept
             paused = set(
                 session.exec(
                     select(Agent.id)

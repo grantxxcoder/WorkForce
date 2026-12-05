@@ -69,6 +69,7 @@ class Board:
         description: str = "",
         created_by: str,
         brief_id: int | None = None,
+        urgent: bool = False,
     ) -> Task:
         team = self._session.get(Team, team_id)
         if team is None:
@@ -80,6 +81,7 @@ class Board:
             description=description,
             created_by=created_by,
             brief_id=brief_id,
+            urgent=urgent,
         )
         self._session.add(task)
         self._session.flush()
@@ -145,6 +147,11 @@ class Board:
     def feedback(self, task_id: int) -> list[str]:
         """Review feedback given on this task so far, oldest first."""
         return [event.detail for event in self.events(task_id) if event.kind == "feedback"]
+
+    def checks(self, task_id: int) -> list[str]:
+        """What QA last said the owner should check for himself on this task."""
+        found = [event.detail for event in self.events(task_id) if event.kind == "checks"]
+        return found[-1].splitlines() if found else []
 
     def release_interrupted(self, *, actor: str) -> int:
         """Block tasks left in progress by a worker that stopped mid-run."""

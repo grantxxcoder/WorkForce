@@ -2,6 +2,7 @@
 
 import logging
 import signal
+import sys
 import threading
 import time
 from pathlib import Path
@@ -28,6 +29,7 @@ from workforce.labels import agent_label
 from workforce.memory import MemoryStore
 from workforce.models import TaskStatus, Transcript, pk
 from workforce.owner import OwnerDesk
+from workforce.reports import signoff_reports, task_report
 from workforce.seed import seed_from_file
 from workforce.telegram.bot import TelegramBot
 from workforce.telegram.client import TelegramClient
@@ -89,6 +91,32 @@ def tell(text: str) -> None:
 
 
 @app.command()
+def error(
+    message: Annotated[
+        str, typer.Argument(help="The error message. Use - to read it from standard input.")
+    ] = "-",
+) -> None:
+    """Give the Captain an error to get fixed. It goes ahead of other waiting work."""
+    text = sys.stdin.read() if message == "-" else message
+    with session_scope(_engine(get_settings())) as session:
+        directive = OwnerDesk(session).report_error(text)
+        typer.echo(f"Error report {directive.id} sent to the Captain, marked urgent")
+
+
+@app.command()
+def report(
+    task_id: Annotated[int | None, typer.Argument(help="One task; omit for all sign-offs.")] = None,
+) -> None:
+    """Show what changed and what to check yourself, for tasks awaiting sign-off."""
+    with session_scope(_engine(get_settings())) as session:
+        if task_id is not None:
+            typer.echo(task_report(session, Board(session).get_task(task_id)))
+            return
+        reports = signoff_reports(session)
+        typer.echo("\n\n".join(reports) if reports else "Nothing is waiting for sign-off.")
+
+
+@app.command()
 def answer(question_id: int, text: str) -> None:
     """Answer a question that is waiting on you."""
     with session_scope(_engine(get_settings())) as session:
@@ -109,6 +137,7 @@ def inbox() -> None:
             typer.echo(f"[question {question.id}] from {asker}, about {about}:\n{question.text}\n")
         for task in items.awaiting_signoff:
             typer.echo(f"[sign-off, task {task.id}] {task.title}: {task.pr_url}")
+            typer.echo(f"    what to check: workforce report {task.id}")
             typer.echo(f"    approve: workforce approve {task.id}")
             typer.echo(f'    send back: workforce reject {task.id} "what to change"')
         for task in items.blocked:

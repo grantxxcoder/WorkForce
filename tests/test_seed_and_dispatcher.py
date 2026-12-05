@@ -84,6 +84,8 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
     with engine.connect() as connection:
         for column in ("paused", "theme"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
+        for table in ("directive", "brief", "task"):
+            connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
         for table in ("notification", "chatmessage", "activity"):
             connection.exec_driver_sql(f"DROP TABLE {table}")
         connection.exec_driver_sql("PRAGMA user_version = 3")

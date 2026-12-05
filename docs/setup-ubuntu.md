@@ -242,7 +242,24 @@ docker compose up -d
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |
 | Sign off a task | `docker compose run --rm api workforce approve 5` (merges the pull request, marks it done) |
 | Send a task back | `docker compose run --rm api workforce reject 5 "what to change"` |
+| What should I check? | `docker compose run --rm api workforce report` (add a task number for one task) |
+| Report an error | `docker compose run --rm api workforce error "the error message"` (see below) |
 | Fitness test | `docker compose run --rm api workforce fitness` (see below) |
+
+## Checklists and error reports
+
+When QA approves a task it lists up to five things for you to try yourself. The list is
+on the pull request as tick boxes, in the sign-off message, and in `workforce report`.
+
+To get an error fixed, give the message to the Captain. Long ones can be piped in:
+
+```bash
+docker compose run --rm api workforce error "TypeError: tour is undefined at home.js:42"
+docker compose logs --tail 40 worker | docker compose run --rm -T api workforce error
+```
+
+An error report goes ahead of any work still waiting to start, at every level. Work an
+agent is already doing is never interrupted.
 
 ## Fitness test
 

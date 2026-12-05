@@ -21,6 +21,11 @@ from workforce.models import (
 
 P = TypeVar("P", Directive, Brief)
 
+ERROR_REPORT = (
+    "ERROR REPORT from the owner. Something is broken: get the cause found and fixed. "
+    "Change only what the fix needs.\n\nThe error, word for word:\n{message}"
+)
+
 
 @dataclass(frozen=True)
 class Inbox:
@@ -47,12 +52,18 @@ class OwnerDesk:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def direct(self, text: str) -> Directive:
+    def direct(self, text: str, *, urgent: bool = False) -> Directive:
         """Ask the Captain for something."""
-        directive = Directive(text=text)
+        directive = Directive(text=text, urgent=urgent)
         self._session.add(directive)
         self._session.flush()
         return directive
+
+    def report_error(self, message: str) -> Directive:
+        """Hand the Captain an error to get fixed. It goes ahead of other waiting work."""
+        if not message.strip():
+            raise BoardError("There is no error message to report")
+        return self.direct(ERROR_REPORT.format(message=message.strip()), urgent=True)
 
     def brief_team(self, team_id: int, text: str) -> Brief:
         """Hand work straight to a team's Lead, bypassing the Captain."""

@@ -47,7 +47,7 @@ class Execution:
 
     def pending(self, session: Session) -> list[Job]:
         return [
-            Job(f"task:{task.id}", task.assignee_id, partial(self.run, task.id))
+            Job(f"task:{task.id}", task.assignee_id, partial(self.run, task.id), task.urgent)
             for task in Board(session).with_status(TaskStatus.READY)
             if task.id is not None and task.assignee_id is not None
         ]

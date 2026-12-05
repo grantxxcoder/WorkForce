@@ -110,6 +110,7 @@ class Task(SQLModel, table=True):
     status: TaskStatus = Field(default=TaskStatus.BACKLOG, index=True)
     assignee_id: int | None = Field(default=None, foreign_key="agent.id")
     created_by: str
+    urgent: bool = False  # an error report: starts before other waiting work
     brief_id: int | None = Field(default=None, foreign_key="brief.id")
     summary: str = ""  # what the assignee reported on its latest run
     review_rounds: int = 0
@@ -139,6 +140,7 @@ class Directive(SQLModel, table=True):
     text: str
     status: PlanStatus = Field(default=PlanStatus.OPEN, index=True)
     detail: str = ""
+    urgent: bool = False  # an error report: starts before other waiting work
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -151,6 +153,7 @@ class Brief(SQLModel, table=True):
     text: str
     status: PlanStatus = Field(default=PlanStatus.OPEN, index=True)
     detail: str = ""
+    urgent: bool = False  # an error report: starts before other waiting work
     created_by: str
     created_at: datetime = Field(default_factory=utcnow)
 

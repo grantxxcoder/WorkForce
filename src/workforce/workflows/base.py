@@ -43,6 +43,7 @@ class Job:
     key: str
     agent_id: int | None
     run: Callable[[], None]
+    urgent: bool = False
 
 
 @dataclass(frozen=True)
