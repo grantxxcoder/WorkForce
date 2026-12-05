@@ -13,6 +13,7 @@ from workforce.github.client import GitHubClient, GitHubError
 from workforce.labels import agent_label
 from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Team
 from workforce.owner import OwnerDesk
+from workforce.packages import service as packages
 from workforce.reports import signoff_reports, task_report
 from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
@@ -37,6 +38,8 @@ Reply to a question to answer it.
 /lessons - every rule added to a role; /lesson-remove <number> takes one out
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
+/packages - packages agents asked for and where each request stands
+/package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
@@ -104,6 +107,8 @@ class OwnerCommands:
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
             "/lesson-add": self._lesson_add,
+            "/packages": lambda _: packages.report(self._session),
+            "/package": self._package,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -193,6 +198,24 @@ class OwnerCommands:
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         return "Done. Every agent follows it from their next piece of work."
+
+    def _package(self, argument: str) -> str:
+        usage = "/package approve|reject|retry <number> [reason]"
+        action, number, note = [*argument.split(maxsplit=2), "", "", ""][:3]
+        request = packages.get(self._session, _id_only(number.lstrip("#"), usage))
+        name = packages.spec(request)
+        if action == "approve":
+            task = packages.approve(self._session, request, decided_by=OWNER, note=note)
+            return f"Approved {name}. Task {task.id} adds it; you sign that off as usual."
+        if action == "reject":
+            if not note:
+                raise CommandError("Say why, or what to use instead: the agent is told")
+            packages.reject(self._session, request, decided_by=OWNER, note=note)
+            return f"Refused {name}. The agent is told and its task resumes without it."
+        if action == "retry":
+            packages.retry(self._session, request)
+            return f"Trying again to install {name}."
+        raise CommandError(f"Usage: {usage}")
 
     def _retrain(self, argument: str) -> str:
         name, drill, condition = [*argument.split(maxsplit=2), "", "", ""][:3]

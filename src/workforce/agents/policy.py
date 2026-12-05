@@ -1,6 +1,6 @@
 """Deterministic limits on what an agent may touch. Prompts ask; this enforces."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
@@ -11,6 +11,10 @@ RUN_TOOL = "Run"
 """Runs one of the project's checks, chosen by name from a list the owner wrote, inside
 the sandbox. The agent supplies no command and no path, so there is nothing to bypass."""
 RUN_TOOL_CALL = "mcp__workforce__run_check"  # the name the runtime gives our Run tool
+ADD_PACKAGE_CALL = "mcp__workforce__add_package"
+"""Adds the one package a Configurator's task was created for. It takes no arguments."""
+WEB_TOOL = "WebSearch"
+"""Never granted by a role. Given for one job only: deciding on a package request."""
 
 SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS | {RUN_TOOL}
 """Tools whose every path argument is checked below. Anything else is refused,
@@ -68,9 +72,16 @@ def check_tool_call(
     write_scope: list[str],
     can_run: bool = False,
     protected: Sequence[str] = (),
+    granted: Collection[str] = (),
 ) -> str | None:
-    """Return why a tool call is refused, or ``None`` if it is allowed."""
+    """Return why a tool call is refused, or ``None`` if it is allowed.
+
+    ``granted`` names tools this one job was given on top of its role's, none of which
+    takes a path.
+    """
     if tool_name == REPLY_TOOL or (tool_name == RUN_TOOL_CALL and can_run):
+        return None
+    if tool_name in granted:
         return None
     if tool_name not in SUPPORTED_TOOLS:
         return f"The tool {tool_name} is not permitted for this role."

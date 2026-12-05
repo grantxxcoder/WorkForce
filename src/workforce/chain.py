@@ -138,6 +138,16 @@ class ChainOfCommand:
             question = self._session.get_one(Question, question.parent_id)
         return question
 
+    def tip_of(self, question: Question) -> Question:
+        """The highest level a question has reached so far."""
+        while True:
+            passed_up = self._session.exec(
+                select(Question).where(Question.parent_id == question.id)
+            ).first()
+            if passed_up is None:
+                return question
+            question = passed_up
+
     def clarifications(
         self,
         *,

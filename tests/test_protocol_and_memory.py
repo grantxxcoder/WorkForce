@@ -46,7 +46,7 @@ def test_every_schema_is_strict_and_self_contained(model):
 
 def test_schemas_keep_their_field_names_and_allowed_values():
     assert schema_for(Verdict)["properties"]["decision"]["enum"] == ["approve", "changes"]
-    assert schema_for(WorkReport)["properties"]["status"]["enum"] == ["done", "question"]
+    assert schema_for(WorkReport)["properties"]["status"]["enum"] == ["done", "question", "package"]
     task = schema_for(LeadPlan)["properties"]["tasks"]["items"]
     assert list(task["properties"]) == ["title", "description", "assignee"]
 

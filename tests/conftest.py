@@ -17,6 +17,7 @@ from workforce.agents.protocol import (
     Coaching,
     DrillDesign,
     LeadPlan,
+    PackageDecision,
     StandardPlan,
     TeamRetraining,
     Verdict,
@@ -29,12 +30,15 @@ from workforce.github.auth import StaticTokenProvider
 from workforce.github.client import GitHubClient
 from workforce.memory import MemoryStore
 from workforce.models import Task
+from workforce.packages.installer import InstallerError, PackageSpec
+from workforce.sandbox.server import RunResult
 from workforce.seed import seed
 from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
+from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
 from workforce.workspace.git import GitWorkspace
@@ -158,6 +162,12 @@ def shorthand(model: type, text: str) -> dict | None:
     if model is WorkReport:
         if body.startswith("QUESTION:"):
             return {**base, "status": "question", "summary": "", "question": after("QUESTION:")}
+        if body.startswith("PACKAGE:"):  # PACKAGE: name@version: why
+            wanted, _, why = after("PACKAGE:").partition(": ")
+            name, _, version = wanted.rpartition("@")
+            return {**base, "status": "package", "summary": "", "question": "",
+                    "package_name": name, "package_version": version,
+                    "package_reason": why}  # fmt: skip
         return {**base, "status": "done", "summary": body, "question": ""}
     if model is Verdict:
         if body.startswith("APPROVE"):
@@ -169,6 +179,10 @@ def shorthand(model: type, text: str) -> dict | None:
             return {**base, "decision": "answer", "answer": after("ANSWER:"), "note": ""}
         if body.startswith("ESCALATE"):
             return {**base, "decision": "escalate", "answer": "", "note": after("ESCALATE")}
+    if model is PackageDecision:
+        for word in ("approve", "reject", "escalate"):
+            if body.startswith(word.upper()):
+                return {**base, "decision": word, "note": after(word.upper())}
     if model is CaptainPlan and body == "STANDARD":
         return {**base, "decision": "standard", "assignments": [], "question": ""}
     if model is StandardPlan and "{" in body:
@@ -233,6 +247,27 @@ class ScriptedRunner:
         return [name for name, _ in self.calls]
 
 
+class FakeInstaller:
+    """Stands in for the installer container: records what it was asked to do."""
+
+    def __init__(self) -> None:
+        self.added: list[tuple[Path, PackageSpec]] = []
+        self.refreshed: list[str] = []
+        self.broken = ""
+
+    def add(self, cwd: Path, package: PackageSpec) -> RunResult:
+        self.added.append((cwd, package))
+        return RunResult(exit_code=0, output="")
+
+    def refresh(self, project: str) -> None:
+        if self.broken:
+            raise InstallerError(self.broken)
+        self.refreshed.append(project)
+
+
+SAFE_FACTS = "- Downloads last week: 5,000,000.\n- No known vulnerabilities are recorded."
+
+
 @dataclass
 class Harness:
     engine: Engine
@@ -242,6 +277,8 @@ class Harness:
     remote: Path
     memory_dir: Path
     pulls: list[dict] = field(default_factory=list)
+    installer: FakeInstaller = field(default_factory=FakeInstaller)
+    facts: dict[str, str] = field(default_factory=dict)  # package name -> what is "known"
 
     def drain(self) -> None:
         """Run the dispatcher until there is nothing left to start."""
@@ -272,6 +309,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         tokens = StaticTokenProvider("")
         http = httpx.Client(transport=httpx.MockTransport(handler))
         runner = ScriptedRunner()
+        installer, facts = FakeInstaller(), {}
         staff = Staff(
             engine,
             Deps(
@@ -285,10 +323,13 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 tokens=tokens,
                 memory=MemoryStore(tmp_path / "memory"),
                 max_review_rounds=max_review_rounds,
+                installer=installer,
+                package_facts=lambda name, _version: facts.get(name, SAFE_FACTS),
             ),
         )
         workflows = [
             Answering(engine, staff),
+            Packages(engine, staff),
             Review(engine, staff),
             Training(engine, staff),
             Briefing(engine, staff),
@@ -296,7 +337,9 @@ def make_harness(engine, remote: Path, tmp_path: Path):
             Execution(engine, staff),
         ]
         dispatcher = Dispatcher(engine, workflows, max_running=1, poll_interval=0.01)
-        return Harness(engine, runner, staff, dispatcher, remote, tmp_path / "memory", pulls)
+        return Harness(
+            engine, runner, staff, dispatcher, remote, tmp_path / "memory", pulls, installer, facts
+        )
 
     return build
 

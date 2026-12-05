@@ -5,6 +5,7 @@ import signal
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -32,6 +33,8 @@ from workforce.memory import MemoryStore
 from workforce.models import TaskStatus, Transcript, pk
 from workforce.office_life import Weather
 from workforce.owner import OwnerDesk
+from workforce.packages import registry
+from workforce.packages.installer import InstallerClient, create_installer_app
 from workforce.reports import signoff_reports, task_report
 from workforce.sandbox.client import SandboxClient
 from workforce.sandbox.server import create_sandbox_app
@@ -44,6 +47,7 @@ from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
+from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
 from workforce.workspace.git import GitWorkspace
@@ -100,6 +104,22 @@ def sandbox(host: str = "0.0.0.0", port: int = 8100) -> None:
     """Run the sandbox service that executes agents' checks. Runs in its own container."""
     settings = get_settings()
     app_ = create_sandbox_app(worktrees_dir=settings.worktrees_dir, deps_dir=settings.deps_dir)
+    uvicorn.run(app_, host=host, port=port)
+
+
+@app.command()
+def installer(
+    host: str = "0.0.0.0",
+    port: int = 8200,
+    seed_file: Annotated[Path, typer.Option(help="The seed file naming the projects.")] = Path(
+        "/config/seed.toml"
+    ),
+) -> None:
+    """Run the service that fetches approved packages. Runs in its own container."""
+    settings = get_settings()
+    app_ = create_installer_app(
+        repos_dir=settings.repos_dir, deps_dir=settings.deps_dir, seed_file=seed_file
+    )
     uvicorn.run(app_, host=host, port=port)
 
 
@@ -479,10 +499,11 @@ def worker() -> None:
     http = httpx.Client(timeout=30)
     tokens = build_token_provider(settings, http)
     sandbox_client = SandboxClient(http, settings.sandbox_url) if settings.sandbox_url else None
+    fetcher = InstallerClient(http, settings.installer_url) if settings.installer_url else None
     staff = Staff(
         engine,
         Deps(
-            runner=ClaudeAgentRunner(sandbox_client),
+            runner=ClaudeAgentRunner(sandbox_client, fetcher),
             git=GitWorkspace(
                 repos_dir=settings.repos_dir.resolve(),
                 worktrees_dir=settings.worktrees_dir.resolve(),
@@ -494,6 +515,8 @@ def worker() -> None:
             max_review_rounds=settings.max_review_rounds,
             deps_dir=settings.deps_dir.resolve() if sandbox_client else None,
             check_timeout_seconds=settings.check_timeout_seconds,
+            installer=fetcher,
+            package_facts=partial(registry.describe, http),
         ),
     )
     dispatcher = Dispatcher(
@@ -501,6 +524,7 @@ def worker() -> None:
         # Most urgent first: unblock people, finish work in flight, then start new work.
         [
             Answering(engine, staff),
+            Packages(engine, staff),
             Review(engine, staff),
             Training(engine, staff),  # retraining goes ahead of new work
             Briefing(engine, staff),

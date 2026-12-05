@@ -45,6 +45,7 @@ class TaskStatus(StrEnum):
 class QuestionStatus(StrEnum):
     OPEN = "open"
     ESCALATED = "escalated"  # the recipient passed it up; the answer will be relayed back
+    ON_HOLD = "on_hold"  # decided, but the asker is not told until something else is done
     ANSWERED = "answered"
 
 
@@ -353,3 +354,30 @@ class Setting(SQLModel, table=True):
 
     key: str = Field(primary_key=True)
     value: str
+
+
+class PackageStatus(StrEnum):
+    PENDING = "pending"  # waiting for a decision
+    APPROVED = "approved"  # being added by the Configurator
+    INSTALLED = "installed"
+    REJECTED = "rejected"
+    FAILED = "failed"  # approved and merged, but installing it for the sandbox failed
+
+
+class PackageRequest(SQLModel, table=True):
+    """A worker's request for a package the project does not have yet."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    question_id: int = Field(foreign_key="question.id", index=True)
+    task_id: int = Field(foreign_key="task.id")
+    project_id: int = Field(foreign_key="project.id")
+    name: str
+    version: str
+    reason: str
+    dev: bool = False  # needed for building and testing only
+    facts: str = ""
+    status: PackageStatus = Field(default=PackageStatus.PENDING, index=True)
+    decided_by: str = ""
+    note: str = ""
+    install_task_id: int | None = Field(default=None, foreign_key="task.id")
+    created_at: datetime = Field(default_factory=utcnow)

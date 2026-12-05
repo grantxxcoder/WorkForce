@@ -22,6 +22,7 @@ from workforce.github.client import GitHubClient
 from workforce.labels import format_label
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team, Transcript, pk
+from workforce.packages.installer import Installer
 from workforce.sandbox.client import Checks
 from workforce.sandbox.setup import deps_home
 from workforce.style import owner_style
@@ -41,6 +42,8 @@ class Deps:
     max_review_rounds: int = 3
     deps_dir: Path | None = None  # set when a sandbox is available
     check_timeout_seconds: int = 600
+    installer: Installer | None = None  # set when packages can be added
+    package_facts: Callable[[str, str], str] | None = None  # (name, version) -> what is known
 
 
 @dataclass(frozen=True)
@@ -181,6 +184,7 @@ class Staff:
         *,
         about: str,
         ref: str | None = None,
+        web_search: bool = False,
     ) -> Run[R]:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
@@ -197,6 +201,7 @@ class Staff:
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=reply_model,
                     checks=self.checks_for(actor),
+                    web_search=web_search,
                 ),
                 reply_model,
                 about=about,

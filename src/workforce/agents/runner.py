@@ -18,13 +18,16 @@ from claude_agent_sdk.types import HookContext, HookInput, SyncHookJSONOutput
 from pydantic import BaseModel
 
 from workforce.agents.policy import (
+    ADD_PACKAGE_CALL,
     REPLY_TOOL,
     RUN_TOOL,
     RUN_TOOL_CALL,
+    WEB_TOOL,
     check_tool_call,
     unsupported_tools,
 )
 from workforce.agents.protocol import schema_for
+from workforce.packages.installer import Installer, InstallerError, PackageSpec
 from workforce.sandbox.client import Checks, Sandbox, SandboxError
 
 
@@ -41,6 +44,8 @@ class AgentRequest:
     reply_model: type[BaseModel]
     checks: Checks = field(default_factory=Checks)
     protected: tuple[str, ...] = ()  # project files this agent may not change
+    add_package: PackageSpec | None = None  # the approved package this task is to add
+    web_search: bool = False  # for deciding on a package request only
 
 
 @dataclass(frozen=True)
@@ -59,8 +64,9 @@ class AgentRunner(Protocol):
 class ClaudeAgentRunner:
     """Runs the agent through the Claude Agent SDK with tools and paths locked down."""
 
-    def __init__(self, sandbox: Sandbox | None = None) -> None:
+    def __init__(self, sandbox: Sandbox | None = None, installer: Installer | None = None) -> None:
         self._sandbox = sandbox
+        self._installer = installer
 
     def run(self, request: AgentRequest) -> AgentOutcome:
         refused = unsupported_tools(request.allowed_tools)
@@ -70,14 +76,27 @@ class ClaudeAgentRunner:
 
     async def _run(self, request: AgentRequest) -> AgentOutcome:
         builtin = [name for name in request.allowed_tools if name != RUN_TOOL]
-        allowed = [*builtin, REPLY_TOOL]
-        servers: dict[str, Any] = {}
+        own_tools: list[Any] = []
+        granted: list[str] = []
         can_run = can_run_checks(request, self._sandbox)
         if can_run and self._sandbox is not None:
             handler = run_check_handler(request.worktree, request.checks, self._sandbox)
-            run_tool = tool("run_check", describe_checks(request.checks), {"name": str})(handler)
-            servers["workforce"] = create_sdk_mcp_server("workforce", tools=[run_tool])
-            allowed.append(RUN_TOOL_CALL)
+            own_tools.append(
+                tool("run_check", describe_checks(request.checks), {"name": str})(handler)
+            )
+        if request.add_package is not None and self._installer is not None:
+            adder = add_package_handler(request.worktree, request.add_package, self._installer)
+            describe = f"Add {request.add_package} to package.json and the lock file."
+            own_tools.append(tool("add_package", describe, {})(adder))
+            granted.append(ADD_PACKAGE_CALL)
+        if request.web_search:
+            builtin.append(WEB_TOOL)
+            granted.append(WEB_TOOL)
+        allowed = [*builtin, REPLY_TOOL, *([RUN_TOOL_CALL] if can_run else [])]
+        allowed += [name for name in granted if name not in allowed]
+        servers: dict[str, Any] = {}
+        if own_tools:
+            servers["workforce"] = create_sdk_mcp_server("workforce", tools=own_tools)
         options = ClaudeAgentOptions(
             system_prompt=request.system_prompt,
             cwd=request.worktree,
@@ -89,7 +108,9 @@ class ClaudeAgentRunner:
             setting_sources=[],  # ignore settings files in the repo or on the host
             max_turns=request.max_turns,
             max_budget_usd=request.budget_usd,
-            hooks={"PreToolUse": [HookMatcher(hooks=[_path_guard(request, can_run)])]},
+            hooks={
+                "PreToolUse": [HookMatcher(hooks=[_path_guard(request, can_run, tuple(granted))])]
+            },
             # The reply must match the schema for this kind of job.
             output_format={"type": "json_schema", "schema": schema_for(request.reply_model)},
         )
@@ -139,11 +160,26 @@ def run_check_handler(worktree: Path, checks: Checks, sandbox: Sandbox) -> Any:
     return run_check
 
 
+def add_package_handler(worktree: Path, package: PackageSpec, installer: Installer) -> Any:
+    """The Configurator's tool: no arguments, so only the approved package can be added."""
+
+    async def add_package(_args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            result = await asyncio.to_thread(installer.add, worktree, package)
+        except InstallerError as exc:
+            return _tool_text(f"{package} could not be added: {exc}", True)
+        if result.exit_code != 0:
+            return _tool_text(f"Adding {package} failed.\n{result.output}".strip(), True)
+        return _tool_text(f"Added {package} to package.json and the lock file.", False)
+
+    return add_package
+
+
 def _tool_text(text: str, is_error: bool) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}], "is_error": is_error}
 
 
-def _path_guard(request: AgentRequest, can_run: bool = False) -> Any:
+def _path_guard(request: AgentRequest, can_run: bool = False, granted: tuple[str, ...] = ()) -> Any:
     async def guard(
         hook_input: HookInput, _tool_use_id: str | None, _context: HookContext
     ) -> SyncHookJSONOutput:
@@ -155,6 +191,7 @@ def _path_guard(request: AgentRequest, can_run: bool = False) -> Any:
             write_scope=request.write_scope,
             can_run=can_run,
             protected=request.protected,
+            granted=granted,
         )
         if reason is None:
             return {}

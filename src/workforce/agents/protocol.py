@@ -9,6 +9,8 @@ from typing import Any, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from workforce.packages import registry
+
 
 class ProtocolError(ValueError):
     """An agent's reply did not follow its schema."""
@@ -37,9 +39,23 @@ class Reply(BaseModel):
 class WorkReport(Reply):
     """A worker's report on an assigned task."""
 
-    status: Literal["done", "question"] = Field(
+    status: Literal["done", "question", "package"] = Field(
         description='"done" if you completed the task; "question" if you cannot proceed '
-        "without guessing and need an answer first."
+        'without guessing and need an answer first; "package" if the task cannot be done '
+        "without a package the project does not have."
+    )
+    package_name: str = Field(default="", description="When status is package: its npm name.")
+    package_version: str = Field(
+        default="", description="When status is package: one exact version, such as 4.17.21."
+    )
+    package_dev: bool = Field(
+        default=False,
+        description="When status is package: true if it is needed only to build or test.",
+    )
+    package_reason: str = Field(
+        default="",
+        description="When status is package: what it is needed for, and why what the "
+        "project already has will not do.",
     )
     summary: str = Field(
         description="When done: what you changed, in which files, and why. It becomes the "
@@ -55,6 +71,12 @@ class WorkReport(Reply):
         if self.status == "question":
             return self._require(
                 bool(self.question.strip()), "status is question but question is empty"
+            )
+        if self.status == "package":
+            problem = registry.valid(self.package_name, self.package_version)
+            self._require(problem is None, problem or "")
+            return self._require(
+                bool(self.package_reason.strip()), "status is package but the reason is missing"
             )
         return self._require(bool(self.summary.strip()), "summary is empty")
 
@@ -120,6 +142,23 @@ class PlannedTask(BaseModel):
     title: str = Field(description="A short title; it becomes the pull request title.")
     description: str = Field(description="Precisely what the files must contain when done.")
     assignee: str = Field(description="The name of exactly one worker on your team.")
+
+
+class PackageDecision(Reply):
+    """A decision on a request to add a package."""
+
+    decision: Literal["approve", "reject", "escalate"] = Field(
+        description='"approve" to allow it; "reject" to refuse it; "escalate" to pass the '
+        "decision to your superior."
+    )
+    note: str = Field(
+        description="One or two sentences: why. When rejecting, say what to use instead. "
+        "When escalating, say what you could not establish."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(bool(self.note.strip()), "a decision needs its reason")
 
 
 class LeadPlan(Reply):

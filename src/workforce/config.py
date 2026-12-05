@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     # Where agents' checks run. Empty means agents cannot run anything.
     sandbox_url: str = ""
     check_timeout_seconds: int = 600
+    # Where approved packages are fetched. Empty means agents cannot ask for packages.
+    installer_url: str = ""
     discord_owner_user_id: int = 0
     notify_from: time = time(7, 0)
     notify_until: time = time(16, 0)

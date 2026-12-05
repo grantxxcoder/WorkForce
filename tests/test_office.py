@@ -130,7 +130,9 @@ def test_the_office_page_and_its_files_are_served(api):
     )
     for path in files:
         assert api.get(f"/office/static/{path}").status_code == 200, path
-    script = api.get("/office/static/office.js").text
+    fetched = api.get("/office/static/office.js")
+    assert fetched.headers["cache-control"] == "no-cache", "an update must show on refresh"
+    script = fetched.text
     assert "[ONLINE]" in script and "[OFFLINE]" in script
     assert "class WallBoard" in script and "boardRoomId" in script
     assert all(theme in script for theme in THEMES)
