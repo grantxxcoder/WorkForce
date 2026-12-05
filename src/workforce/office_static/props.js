@@ -496,3 +496,139 @@ export function beacon() {
   };
   return made;
 }
+
+// ------------------------------------------------------------------ the office honey badger
+/** A low, long honey badger: black below, a pale mantle from crown to tail. */
+export function honeyBadger() {
+  const black = flat(0x16171c);
+  const pale = flat(0xd9d6cc);
+  const body = group(
+    box(1.15, 0.3, 0.46, black, 0, 0.36, 0),
+    box(1.2, 0.14, 0.5, pale, 0, 0.56, 0), // the mantle
+  );
+  const head = group(
+    box(0.36, 0.26, 0.36, black, 0, 0, 0),
+    box(0.38, 0.1, 0.38, pale, -0.02, 0.16, 0),
+    box(0.16, 0.14, 0.2, black, 0.24, -0.04, 0), // snout
+    blob(0.035, flat(0xffffff), 0.14, 0.04, 0.17),
+    blob(0.035, flat(0xffffff), 0.14, 0.04, -0.17),
+  );
+  head.position.set(0.72, 0.42, 0);
+  const tail = box(0.3, 0.12, 0.14, pale, -0.7, 0.5, 0);
+  const legs = [[0.4, 0.17], [0.4, -0.17], [-0.4, 0.17], [-0.4, -0.17]].map(([x, z]) => {
+    const leg = group(box(0.16, 0.26, 0.14, black, 0, -0.1, 0), box(0.2, 0.05, 0.16, pale, 0.04, -0.24, 0));
+    leg.position.set(x, 0.28, z);
+    return leg;
+  });
+  const made = group(body, head, tail, ...legs);
+  made.userData = { legs, head, tail };
+  return made;
+}
+
+/** A framed poster for a wall. `draw(ctx, width, height)` paints it. */
+export function poster(width, height, draw) {
+  const panel = canvasPanel(width, height, 160);
+  draw(panel.ctx, panel.canvas.width, panel.canvas.height);
+  panel.texture.needsUpdate = true;
+  panel.mesh.position.z = 0.04;
+  return group(box(width + 0.14, height + 0.14, 0.06, flat(0x0b0c10), 0, 0, 0), panel.mesh);
+}
+
+export function drawNamePoster(colours, lines) {
+  return (ctx, w, h) => {
+    ctx.fillStyle = colours.background;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = colours.accent;
+    ctx.fillRect(w * 0.1, h * 0.14, w * 0.22, h * 0.03);
+    ctx.fillStyle = colours.text;
+    ctx.textBaseline = "top";
+    ctx.font = `600 ${Math.round(h * 0.13)}px Fraunces, Georgia, serif`;
+    lines.forEach((line, index) => ctx.fillText(line, w * 0.1, h * (0.24 + index * 0.16)));
+    ctx.fillStyle = colours.accent;
+    ctx.fillRect(w * 0.1, h * 0.86, w * 0.8, h * 0.012);
+  };
+}
+
+/** An original, simple side-on honey badger with its name underneath. */
+export function drawBadgerPoster(colours) {
+  return (ctx, w, h) => {
+    ctx.fillStyle = colours.background;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = colours.soft || colours.accent;
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.4, w * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    const oval = (x, y, rx, ry, colour) => {
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.ellipse(w * x, h * y, w * rx, h * ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    oval(0.48, 0.44, 0.3, 0.1, "#15161b"); // body
+    oval(0.47, 0.39, 0.3, 0.055, "#e2dfd5"); // mantle
+    oval(0.78, 0.42, 0.1, 0.07, "#15161b"); // head
+    oval(0.77, 0.38, 0.09, 0.03, "#e2dfd5");
+    oval(0.87, 0.44, 0.045, 0.03, "#15161b"); // snout
+    oval(0.16, 0.4, 0.07, 0.025, "#e2dfd5"); // tail
+    ctx.fillStyle = "#15161b";
+    for (const x of [0.28, 0.38, 0.6, 0.7]) ctx.fillRect(w * x, h * 0.48, w * 0.06, h * 0.09);
+    oval(0.81, 0.405, 0.012, 0.009, "#ffffff"); // eye
+    ctx.fillStyle = colours.text;
+    ctx.textAlign = "center";
+    ctx.font = `600 ${Math.round(h * 0.085)}px Fraunces, Georgia, serif`;
+    ctx.fillText("Honey Badger", w / 2, h * 0.8);
+    ctx.font = `600 ${Math.round(h * 0.045)}px system-ui, sans-serif`;
+    ctx.fillText("doesn't give up", w / 2, h * 0.88);
+  };
+}
+
+// ------------------------------------------------------------------ touches of character
+export function potPlant(theme) {
+  return group(
+    cylinder(0.3, 0.22, 0.5, flat(theme.accent), 0, 0.25, 0, 10),
+    blob(0.5, flat(0x4f7a45), 0, 0.95, 0),
+    blob(0.32, flat(0x6b8e4e), 0.25, 1.3, 0.1),
+  );
+}
+
+export function tallPlant(theme) {
+  const made = group(
+    box(0.5, 0.5, 0.5, flat(theme.desk), 0, 0.25, 0),
+    cylinder(0.06, 0.08, 1.5, flat(0x6e5a3c), 0, 1.25, 0, 6),
+  );
+  for (let leaf = 0; leaf < 5; leaf += 1) {
+    const angle = (leaf / 5) * Math.PI * 2;
+    const frond = box(0.9, 0.04, 0.26, flat(leaf % 2 ? 0x4f7a45 : 0x6b8e4e), 0.4, 0, 0);
+    const arm = group(frond);
+    arm.position.set(0, 2.0, 0);
+    arm.rotation.set(0, angle, -0.45);
+    made.add(arm);
+  }
+  return made;
+}
+
+/** A framed print of rings in the room's colours. */
+export function ringArt(theme) {
+  return poster(1.5, 1.5, (ctx, w, h) => {
+    ctx.fillStyle = css(0xf7f5ed);
+    ctx.fillRect(0, 0, w, h);
+    [0.42, 0.33, 0.24, 0.15, 0.06].forEach((radius, ring) => {
+      ctx.fillStyle = css(ring % 2 ? 0xf7f5ed : ring === 2 ? theme.accent : 0x5a6048);
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w * radius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+}
+
+/** Three small frames in a row, each one earthy colour. */
+export function swatchArt(theme) {
+  const made = new THREE.Group();
+  [theme.accent, 0xa7b08a, 0xb86b3f].forEach((colour, index) => {
+    made.add(
+      box(0.74, 0.94, 0.05, flat(0x2a2e23), (index - 1) * 0.95, 0, 0),
+      box(0.6, 0.8, 0.03, flat(colour), (index - 1) * 0.95, 0, 0.03),
+    );
+  });
+  return made;
+}
