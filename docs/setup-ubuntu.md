@@ -384,6 +384,7 @@ What happens next, with no action from you:
 | Set a standard for how agents work | `workforce standard "Reports: bullet points, summary first"` |
 | See every rule added to a role | `workforce lessons` (or `!lessons`) |
 | Take a rule back out | `workforce lesson-remove <number>` |
+| Add a rule to a role yourself | `workforce lesson-add "Configurator" "Report in bullet points"` (or `!lesson-add Configurator: ...`) |
 | Remove a drill the Coach wrote | `workforce drill-remove <drill>` |
 
 ### Standards

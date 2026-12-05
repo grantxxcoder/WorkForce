@@ -365,3 +365,16 @@ def test_the_owner_sets_how_agents_write_to_him(harness, engine, ids, say):
     assert "follows this:\nTwo lines at most." in changed and DEFAULT_OWNER_STYLE not in changed
     say("/style reset")
     assert DEFAULT_OWNER_STYLE in first_prompt()
+
+
+def test_the_owner_adds_and_removes_rules_on_a_role(engine, say):
+    assert say("/lessons") == "No lessons have been added to any role."
+    assert say("/lesson-add engineer: Always report in bullets.") == (
+        "Added to Engineer. It applies from their next piece of work."
+    )
+    assert say("/lesson-add Poet: x").startswith("Not done: There is no role called 'Poet'. Roles:")
+    assert say("/lesson-add QA:").startswith("Not done: Say what the rule is")
+    # Shown as "#1" so a chat app cannot renumber the list and hide the real number.
+    assert say("/lessons") == "#1 Engineer: Always report in bullets."
+    assert say("/lesson-remove #1") == "Removed: Always report in bullets."
+    assert say("/lesson-remove 1").startswith("Not done: There is no lesson 1")

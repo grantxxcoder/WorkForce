@@ -35,6 +35,7 @@ Reply to a question to answer it.
 /standard <rule> - a lasting rule for how agents work or write; everyone it covers retrains
 /retrain <agent name> <drill> [condition] - have an agent retake a drill
 /lessons - every rule added to a role; /lesson-remove <number> takes one out
+/lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
@@ -91,6 +92,7 @@ class OwnerCommands:
             "/style": self._style,
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
+            "/lesson-add": self._lesson_add,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -161,8 +163,14 @@ class OwnerCommands:
         filed = admin.set_standard(self._session, argument)
         return f"Standard {filed.id} passed to the Coach. /training shows how it goes."
 
+    def _lesson_add(self, argument: str) -> str:
+        role_name, _, rule = argument.partition(":")
+        role = admin.add_owner_lesson(self._session, role_name, rule)
+        return f"Added to {role.name}. It applies from their next piece of work."
+
     def _lesson_remove(self, argument: str) -> str:
-        removed = admin.remove_lesson(self._session, _id_only(argument, "/lesson-remove <number>"))
+        number = argument.strip().lstrip("#")
+        removed = admin.remove_lesson(self._session, _id_only(number, "/lesson-remove <number>"))
         return f"Removed: {removed.text}"
 
     def _style(self, argument: str) -> str:
