@@ -278,6 +278,13 @@ def lessons() -> None:
         typer.echo(admin.lessons_report(session))
 
 
+@app.command(name="lesson-add")
+def lesson_add(role: str, rule: str) -> None:
+    """Add a rule to a role yourself."""
+    with session_scope(_engine(get_settings())) as session:
+        typer.echo(f"Added to {admin.add_owner_lesson(session, role, rule).name}")
+
+
 @app.command(name="lesson-remove")
 def lesson_remove(lesson_id: int) -> None:
     """Take a rule back out of a role."""

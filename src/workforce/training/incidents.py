@@ -51,5 +51,5 @@ def lessons_for(session: Session, role_id: int) -> list[str]:
     return list(session.exec(query.limit(MAX_LESSONS)))[::-1]
 
 
-def add_lesson(session: Session, role_id: int, drill_id: int, text: str) -> None:
+def add_lesson(session: Session, role_id: int, drill_id: int | None, text: str) -> None:
     session.add(Lesson(role_id=role_id, drill_id=drill_id, text=text.strip()[:MAX_LESSON_CHARS]))

@@ -592,11 +592,11 @@ def test_a_drill_goes_only_to_the_roles_it_was_written_for(coached, ids):
         assert "give a role with a narrower scope its own" in asked
         # Both roles carry the standard itself.
         assert admin.lessons_report(session) == (
-            f"1. Engineer: {STANDARD_LESSON}\n2. Configurator: {STANDARD_LESSON}"
+            f"#1 Engineer: {STANDARD_LESSON}\n#2 Configurator: {STANDARD_LESSON}"
         )
         removed = admin.remove_lesson(session, 2)
         assert removed.text == STANDARD_LESSON
-        assert admin.lessons_report(session) == f"1. Engineer: {STANDARD_LESSON}"
+        assert admin.lessons_report(session) == f"#1 Engineer: {STANDARD_LESSON}"
         with pytest.raises(NotFoundError, match="no lesson 9"):
             admin.remove_lesson(session, 9)
 

@@ -204,3 +204,43 @@ def test_seeding_again_keeps_choices_made_while_running(engine):
     with Session(engine) as session:
         team = session.exec(select(Team).where(Team.name == "Alpha")).one()
         assert (team.theme, team.paused, team.max_agents) == ("nordic-wood", True, 5)
+
+
+def test_lessons_survive_the_table_rebuild(tmp_path):
+    """Version 12 held lessons with a required drill; upgrading keeps every row."""
+    from sqlalchemy import text
+
+    from workforce.db import init_db, make_engine
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    init_db(engine)
+    blank_role = "'R', '', '', '', '', '[]', '[]', 0, 0, 0, 'm', 1, 1"
+    blank_drill = "3, 'k', 1, 'WORKER', 't', 'l', 's', '{}', '[]', '[]', 1, '2026-12-05'"
+    with engine.connect() as connection:
+        run = connection.exec_driver_sql
+        run("PRAGMA foreign_keys=OFF")
+        run(
+            "INSERT INTO role (name, purpose, instructions, output_contract, escalation_rules, "
+            "allowed_tools, write_scope, internet, can_review, config_editor, model, "
+            f"task_budget_usd, max_turns) VALUES ({blank_role})"
+        )
+        run(
+            "INSERT INTO coachdrill (id, key, incident_id, target, title, lesson, situation, "
+            f"files, rules, roles, active, created_at) VALUES ({blank_drill})"
+        )
+        run("DROP TABLE lesson")
+        run(
+            "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "
+            "drill_id INTEGER NOT NULL, text VARCHAR NOT NULL, created_at DATETIME NOT NULL)"
+        )
+        run("INSERT INTO lesson VALUES (7, 1, 3, 'Keep it short.', '2026-12-05 10:00:00')")
+        run("PRAGMA user_version = 12")
+        connection.commit()
+    init_db(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT id, drill_id, text FROM lesson")).all() == [
+            (7, 3, "Keep it short.")
+        ]
+        connection.exec_driver_sql(
+            "INSERT INTO lesson VALUES (8, 1, NULL, 'Mine.', '2026-12-05 10:00:00')"
+        )  # the link is optional now

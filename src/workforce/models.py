@@ -339,11 +339,11 @@ class TeamReview(SQLModel, table=True):
 
 
 class Lesson(SQLModel, table=True):
-    """A rule the Coach added to a role after an agent failed a drill."""
+    """A rule added to a role: by the Coach after a failed drill, by a standard, or by the owner."""
 
     id: int | None = Field(default=None, primary_key=True)
     role_id: int = Field(foreign_key="role.id", index=True)
-    drill_id: int = Field(foreign_key="coachdrill.id")
+    drill_id: int | None = Field(default=None, foreign_key="coachdrill.id")  # none: the owner's
     text: str
     created_at: datetime = Field(default_factory=utcnow)
 

@@ -176,7 +176,21 @@ def lessons_report(session: Session) -> str:
     ).all()
     if not rows:
         return "No lessons have been added to any role."
-    return "\n".join(f"{lesson.id}. {role.name}: {lesson.text}" for lesson, role in rows)
+    # "#6", not "6.": chat apps renumber anything that looks like a numbered list.
+    return "\n".join(f"#{lesson.id} {role.name}: {lesson.text}" for lesson, role in rows)
+
+
+def add_owner_lesson(session: Session, role_name: str, text: str) -> Role:
+    """The owner adds a rule to a role himself."""
+    if not text.strip():
+        raise BoardError("Say what the rule is")
+    wanted = role_name.strip().lower()
+    role = next((r for r in session.exec(select(Role)) if r.name.lower() == wanted), None)
+    if role is None:
+        known = ", ".join(sorted(r.name for r in session.exec(select(Role))))
+        raise NotFoundError(f"There is no role called {role_name.strip()!r}. Roles: {known}")
+    incidents.add_lesson(session, pk(role), None, text)
+    return role
 
 
 def remove_lesson(session: Session, lesson_id: int) -> Lesson:

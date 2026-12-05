@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -46,7 +46,20 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE role ADD COLUMN config_editor BOOLEAN NOT NULL DEFAULT 0",
     ],
     11: ["ALTER TABLE coachdrill ADD COLUMN roles JSON NOT NULL DEFAULT '[]'"],
+    # A lesson the owner adds himself comes from no drill, so the link becomes optional.
+    # SQLite cannot relax a column in place: the table is rebuilt with its rows.
+    12: [
+        "CREATE TABLE lesson_new (id INTEGER NOT NULL PRIMARY KEY, "
+        "role_id INTEGER NOT NULL REFERENCES role (id), "
+        "drill_id INTEGER REFERENCES coachdrill (id), "
+        "text VARCHAR NOT NULL, created_at DATETIME NOT NULL)",
+        "INSERT INTO lesson_new SELECT id, role_id, drill_id, text, created_at FROM lesson",
+        "DROP TABLE lesson",
+        "ALTER TABLE lesson_new RENAME TO lesson",
+        "CREATE INDEX ix_lesson_role_id ON lesson (role_id)",
+    ],
 }
+_REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 
 
@@ -67,9 +80,13 @@ def init_db(engine: Engine) -> None:
             )
         if not is_new:
             for version in range(found, SCHEMA_VERSION):
+                # A table newer than the database is created below, already current.
+                tables = inspect(connection).get_table_names()
+                if _REBUILDS.get(version, tables[0]) not in tables:
+                    continue
                 for statement in MIGRATIONS[version]:
-                    # A table newer than the database is created below, already current.
-                    if statement.split()[2] in inspect(connection).get_table_names():
+                    altered = statement.split()[2] if statement.startswith("ALTER") else None
+                    if altered is None or altered in inspect(connection).get_table_names():
                         connection.exec_driver_sql(statement)
         SQLModel.metadata.create_all(connection)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
