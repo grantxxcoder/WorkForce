@@ -6,8 +6,8 @@ import pytest
 from sqlmodel import Session, select
 
 from tests.conftest import Harness, _role, writes
+from tests.test_chat import notifier_for
 from tests.test_flows import add_ready_task
-from tests.test_telegram import notifier_for
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.board.service import BoardError, NotFoundError
 from workforce.fitness.test import all_drills_for

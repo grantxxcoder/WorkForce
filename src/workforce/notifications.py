@@ -95,17 +95,15 @@ class Notifier:
         local = now.astimezone(self._zone).time()
         return self._from <= local < self._until
 
-    def mark_sent(self, notification: Notification, telegram_message_id: int) -> None:
+    def mark_sent(self, notification: Notification, message_id: int) -> None:
         notification.status = NotificationStatus.SENT
-        notification.telegram_message_id = telegram_message_id
+        notification.message_id = message_id
         notification.sent_at = utcnow()
         self._session.add(notification)
 
-    def question_for_message(self, telegram_message_id: int) -> int | None:
-        """Which question a Telegram message announced, so a reply to it can answer it."""
-        query = select(Notification.question_id).where(
-            Notification.telegram_message_id == telegram_message_id
-        )
+    def question_for_message(self, message_id: int) -> int | None:
+        """Which question a chat message announced, so a reply to it can answer it."""
+        query = select(Notification.question_id).where(Notification.message_id == message_id)
         return self._session.exec(query).first()
 
     def _queue(

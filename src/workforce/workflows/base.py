@@ -24,6 +24,7 @@ from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team, Transcript, pk
 from workforce.sandbox.client import Checks
 from workforce.sandbox.setup import deps_home
+from workforce.style import owner_style
 from workforce.training import incidents
 from workforce.workspace.git import GitWorkspace
 
@@ -152,6 +153,7 @@ class Staff:
         memory = self.deps.memory
         with session_scope(self._engine) as session:
             lessons = incidents.lessons_for(session, pk(actor.role))
+            style = owner_style(session)
         return build_system_prompt(
             actor.agent,
             actor.role,
@@ -159,6 +161,7 @@ class Staff:
             team_notes=memory.team_notes(actor.team.name) if actor.team else "",
             lessons=lessons,
             checks=sorted(self.checks_for(actor).commands),
+            owner_style=style,
         )
 
     def consult(

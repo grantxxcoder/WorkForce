@@ -19,8 +19,6 @@ class Settings(BaseSettings):
     github_app_installation_id: str = ""
     github_app_private_key_path: Path | None = None
 
-    telegram_bot_token: str = ""
-    telegram_owner_chat_id: int = 0
     discord_bot_token: str = ""
     # Where agents' checks run. Empty means agents cannot run anything.
     sandbox_url: str = ""

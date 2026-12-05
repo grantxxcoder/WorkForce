@@ -49,10 +49,6 @@ services:
       - ./data/deps:/data/deps
       - ./config:/config:ro
 
-  telegram:
-    <<: *common
-    command: ["workforce", "telegram"]
-
   discord:
     <<: *common
     command: ["workforce", "discord"]

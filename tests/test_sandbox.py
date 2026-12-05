@@ -60,6 +60,11 @@ def test_installed_dependencies_are_visible_only_during_the_run(box):
     checks = Checks(links={"node_modules": str(deps / "gym" / "node_modules")})
     assert sandbox.run(checkout, "cat node_modules/lib.txt", checks).output == "installed"
     assert not (checkout / "node_modules").exists()  # so it never shows up as a change
+    # Tools may write scratch files beside the packages; the installed copy is untouched.
+    scratch = "mkdir node_modules/.vite-temp && echo x > node_modules/.vite-temp/t && echo ok"
+    assert sandbox.run(checkout, scratch, checks).output == "ok\n"
+    assert sorted(p.name for p in (deps / "gym" / "node_modules").iterdir()) == ["lib.txt"]
+    assert not (checkout / "node_modules").exists()
     # Dependencies that were never installed are simply absent; the check says so itself.
     absent = Checks(links={"node_modules": str(deps / "other" / "node_modules")})
     assert sandbox.run(checkout, "ls node_modules", absent).exit_code != 0

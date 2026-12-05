@@ -7,12 +7,12 @@ import threading
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from workforce.chat.commands import OwnerCommands
 from workforce.config import Settings
 from workforce.db import session_scope
 from workforce.discord.client import DiscordClient, DiscordError, Incoming
 from workforce.github.client import GitHubClient
 from workforce.notifications import Notifier
-from workforce.telegram.commands import OwnerCommands
 
 log = logging.getLogger(__name__)
 # Discord keeps "/" for its own command menu, so commands are typed and shown with "!".
