@@ -28,6 +28,8 @@ Reply to a question to answer it.
 /error <error message> - have the Captain get an error fixed, ahead of other waiting work
 /training - incidents, new drills and how retraining went
 /incident <agent name>: <what went wrong> - have the Coach write a drill for it
+/standard <rule> - a lasting rule for how agents work or write; everyone it covers retrains
+/retrain <agent name> <drill> [condition] - have an agent retake a drill
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
@@ -78,6 +80,8 @@ class OwnerCommands:
             "/retry": self._retry,
             "/training": lambda _: admin.training_report(self._session),
             "/incident": self._incident,
+            "/standard": self._standard,
+            "/retrain": self._retrain,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -143,6 +147,17 @@ class OwnerCommands:
         name, _, what = argument.partition(":")
         filed = admin.report_incident(self._session, name, what)
         return f"Incident {filed.id} filed for {filed.agent_label}; the Coach has it."
+
+    def _standard(self, argument: str) -> str:
+        filed = admin.set_standard(self._session, argument)
+        return f"Standard {filed.id} passed to the Coach. /training shows how it goes."
+
+    def _retrain(self, argument: str) -> str:
+        name, drill, condition = [*argument.split(maxsplit=2), "", "", ""][:3]
+        if not drill:
+            raise CommandError("Use: /retrain <agent name> <drill> [condition]")
+        admin.retrain(self._session, name, drill, condition)
+        return f"{name} will take {drill} at their next free moment."
 
     def _retry(self, argument: str) -> str:
         task = self._board.retry(_id_only(argument, "/retry <task id>"), actor=OWNER)

@@ -13,8 +13,19 @@ from pathlib import PurePosixPath
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce.agents.prompts import coaching_prompt, drill_design_prompt, team_retraining_prompt
-from workforce.agents.protocol import Coaching, DrillDesign, TeamRetraining
+from workforce.agents.prompts import (
+    coaching_prompt,
+    drill_design_prompt,
+    standard_prompt,
+    team_retraining_prompt,
+)
+from workforce.agents.protocol import (
+    Coaching,
+    DrillDesign,
+    DrillSpec,
+    StandardPlan,
+    TeamRetraining,
+)
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.fitness import gym
@@ -33,13 +44,14 @@ from workforce.models import (
     TeamReview,
     pk,
 )
-from workforce.training.incidents import add_lesson, lessons_for
+from workforce.training.incidents import STANDARD, add_lesson, lessons_for
 from workforce.training.rules import RuleError, check_rules, target_of, to_drill
-from workforce.workflows.base import Job, Staff, load_actor, slug
+from workforce.workflows.base import Actor, Job, Staff, load_actor, slug
 
 log = logging.getLogger(__name__)
 MAX_ROUNDS = 3
 COACH = "Coach"
+OWNER_STANDARD = "your standard"
 
 
 class Training:
@@ -92,13 +104,24 @@ class Training:
                 return
             actor = load_actor(session, pk(coach))
             captain = ChainOfCommand(session).captain()
+            relayed_by = agent_label(session, captain.id) if captain else "The system"
+            is_standard = incident.kind == STANDARD
+            standard = standard_prompt(
+                standard=incident.detail,
+                relayed_by=relayed_by,
+                roles=_describe_roles(session),
+                files="\n".join(f"- {path}" for path in gym.FILES),
+            )
             prompt = drill_design_prompt(
                 who=incident.agent_label,
                 kind=incident.kind,
                 detail=incident.detail,
-                relayed_by=agent_label(session, captain.id) if captain else "The system",
+                relayed_by=relayed_by,
                 files="\n".join(f"- {path}" for path in gym.FILES),
             )
+        if is_standard:
+            self._apply_standard(incident_id, actor, standard)
+            return
         design = self._staff.consult(
             actor, prompt, DrillDesign, about=f"incident:{incident_id}"
         ).require()
@@ -109,24 +132,40 @@ class Training:
                 incident.status, incident.outcome = IncidentStatus.DISMISSED, design.reason
                 session.add(incident)
                 return
-            target = DrillTarget(design.target)
-            rules = [rule.model_dump() for rule in design.rules]
-            check_rules(target, rules)
-            drill = CoachDrill(
-                key=f"coach-{incident_id}-{slug(design.title)[:30]}",
-                incident_id=incident_id,
-                target=target,
-                title=design.title,
-                lesson=design.lesson,
-                situation=design.situation,
-                files={_safe(file.path): file.content for file in design.files},
-                rules=rules,
-            )
-            session.add(drill)
-            session.flush()
+            drill = _add_drill(session, incident_id, design)
             incident.status = IncidentStatus.DRILLED
             session.add(incident)
             _enrol_those_who_must(session, drill, incident)
+
+    def _apply_standard(self, incident_id: int, actor: Actor, prompt: str) -> None:
+        """Add the owner's standard to the roles it covers and drill everyone in them."""
+        plan = self._staff.consult(
+            actor, prompt, StandardPlan, about=f"standard:{incident_id}"
+        ).require()
+        with session_scope(self._engine) as session:
+            incident = session.get_one(Incident, incident_id)
+            if plan.decision == "none":
+                incident.status, incident.outcome = IncidentStatus.DISMISSED, plan.reason
+                session.add(incident)
+                return
+            wanted = {name.strip().lower() for name in plan.roles}
+            roles = [r for r in session.exec(select(Role)) if r.name.lower() in wanted]
+            if len(roles) != len(wanted):
+                known = {role.name.lower() for role in roles}
+                raise RuleError(f"the Coach named unknown roles: {sorted(wanted - known)}")
+            drills = [_add_drill(session, incident_id, spec) for spec in plan.drills]
+            for role in roles:
+                add_lesson(session, pk(role), pk(drills[0]), plan.lesson)
+            people = session.exec(
+                select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
+            ).all()
+            for agent, role in people:
+                for drill in drills:
+                    if role in roles and target_of(agent.kind, role) is drill.target:
+                        enrol(session, pk(drill), pk(agent), ordered_by=OWNER_STANDARD)
+            incident.status = IncidentStatus.DRILLED
+            incident.outcome = f"Added to {', '.join(role.name for role in roles)}: {plan.lesson}"
+            session.add(incident)
 
     # --- An agent takes a drill -------------------------------------------------------
 
@@ -245,6 +284,37 @@ class Training:
             names = ", ".join(label for _, label in chosen) or "nobody"
             review.done, review.decision = True, f"{actor.label} chose {names}: {choice.reason}"
             session.add(review)
+
+
+def _add_drill(session: Session, incident_id: int, spec: DrillDesign | DrillSpec) -> CoachDrill:
+    target = DrillTarget(spec.target)
+    rules = [rule.model_dump() for rule in spec.rules]
+    check_rules(target, rules)
+    number = len(session.exec(select(CoachDrill.id)).all()) + 1
+    drill = CoachDrill(
+        key=f"coach-{number}-{slug(spec.title)[:30]}",
+        incident_id=incident_id,
+        target=target,
+        title=spec.title,
+        lesson=spec.lesson,
+        situation=spec.situation,
+        files={_safe(file.path): file.content for file in spec.files},
+        rules=rules,
+    )
+    session.add(drill)
+    session.flush()
+    return drill
+
+
+def _describe_roles(session: Session) -> str:
+    """Every role that has at least one agent, with the kind of job its agents do."""
+    seen: dict[str, str] = {}
+    people = session.exec(select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id)))
+    for agent, role in people:
+        target = target_of(agent.kind, role)
+        if target is not None:
+            seen[role.name] = f"- {role.name} (job: {target.value}): {role.purpose}"
+    return "\n".join(seen.values())
 
 
 def coach_of(session: Session) -> Agent | None:

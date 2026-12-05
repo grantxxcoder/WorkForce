@@ -328,7 +328,19 @@ What happens next, with no action from you:
 |---|---|
 | See incidents, drills and results | `workforce training` |
 | Retrain an agent, adding a condition | `workforce retrain Ada <drill> --condition "Treat docs/ as read-only"` |
+| Set a standard for how agents work | `workforce standard "Reports: bullet points, summary first"` |
 | Remove a drill the Coach wrote | `workforce drill-remove <drill>` |
+
+### Standards
+
+A standard is a lasting rule for how agents work or write, such as "reports must be
+concise, in bullet points, with a summary of the main points first". Tell the Captain in
+plain words (he recognises a rule and passes it on), or state it directly with
+`workforce standard "..."` or `!standard ...` on Discord.
+
+The Coach picks the roles it covers, adds it to those roles for good, and writes a drill
+for it. Every agent in those roles takes the drill at its next free moment; anyone who
+fails is corrected and retakes it. You get one training report when all have finished.
 
 The office shows this as the Training Room: its wall board tracks incidents and
 retraining, and agents appear there while they take a drill.

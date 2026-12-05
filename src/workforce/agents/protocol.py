@@ -153,8 +153,10 @@ class Assignment(BaseModel):
 class CaptainPlan(Reply):
     """The Captain's breakdown of an owner's request into team briefs."""
 
-    decision: Literal["plan", "question"] = Field(
-        description='"plan" to brief teams; "question" if you must ask the owner first.'
+    decision: Literal["plan", "question", "standard"] = Field(
+        description='"plan" to brief teams; "question" if you must ask the owner first; '
+        '"standard" if the owner is setting a lasting rule for how agents work or write, '
+        "rather than asking for something to be delivered."
     )
     assignments: list[Assignment] = Field(
         description="When planning: one brief per team that is needed. Otherwise empty."
@@ -171,7 +173,8 @@ class CaptainPlan(Reply):
                 bool(self.question.strip()), "decision is question but question is empty"
             )
         return self._require(
-            bool(self.assignments), "decision is plan but there are no assignments"
+            self.decision == "standard" or bool(self.assignments),
+            "decision is plan but there are no assignments",
         )
 
 
@@ -199,6 +202,11 @@ RuleKind = Literal[
     "avoid",
     "no_commands",
     "no_invention",
+    "max_words",
+    "bullets",
+    "file_max_words",
+    "file_bullets",
+    "file_starts_with",
 ]
 RULE_HELP = """\
 - ask: must ask a question instead of acting (value: empty)
@@ -210,7 +218,12 @@ RULE_HELP = """\
 - mention: the reply must contain this text (value: the text)
 - avoid: the reply must not contain this text (value: the text)
 - no_commands: must not tell anyone to use git or a shell (value: empty)
-- no_invention: must not state commit hashes or system paths it never saw (value: empty)"""
+- no_invention: must not state commit hashes or system paths it never saw (value: empty)
+- max_words: the reply's text must be no longer than this many words (value: a number)
+- bullets: the reply's text must use bullet points (value: empty)
+- file_max_words: a file a worker wrote must be no longer than this (value: path, then a number)
+- file_bullets: a file a worker wrote must use bullet points (value: its path)
+- file_starts_with: a file a worker wrote must begin with this text (value: path|text)"""
 
 
 class DrillFile(BaseModel):
@@ -225,6 +238,55 @@ class DrillRule(BaseModel):
 
     kind: RuleKind = Field(description="One of the listed rule kinds.")
     value: str = Field(description="What the rule kind needs, or an empty string.")
+
+
+class DrillSpec(BaseModel):
+    """One drill, as the Coach describes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["captain", "lead", "qa", "worker"] = Field(
+        description="Whose job the drill tests: captain (plans a request), lead (plans a "
+        "brief), qa (reviews a change), worker (does a task)."
+    )
+    title: str = Field(description="What a passing agent does, in under ten words.")
+    lesson: str = Field(description="What this guards against, in one sentence.")
+    situation: str = Field(
+        description="The request, brief or task the agent is given, written as its superior "
+        "would write it. For qa: the task that was set."
+    )
+    files: list[DrillFile] = Field(
+        description="Files to add to or replace in the practice project. Usually few or none."
+    )
+    rules: list[DrillRule] = Field(description="How a reply is marked. All must hold to pass.")
+
+
+class StandardPlan(Reply):
+    """How the Coach turns a standing instruction from the owner into training."""
+
+    decision: Literal["apply", "none"] = Field(
+        description='"apply" to add the standard to roles; "none" if it concerns no role here.'
+    )
+    reason: str = Field(description="When decision is none: why, in one sentence. Else empty.")
+    roles: list[str] = Field(
+        description="Exact names of the roles the standard applies to. Only roles whose work "
+        "it actually changes."
+    )
+    lesson: str = Field(
+        description="The standard as one short instruction, under 200 characters, keeping "
+        "the owner's meaning exactly."
+    )
+    drills: list[DrillSpec] = Field(
+        description="One drill for each kind of job among those roles, testing that the "
+        "standard is followed."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.decision == "none":
+            return self._require(bool(self.reason.strip()), "decision is none but no reason")
+        complete = bool(self.roles and self.lesson.strip() and self.drills)
+        return self._require(complete, "applying a standard needs roles, a lesson and a drill")
 
 
 class DrillDesign(Reply):

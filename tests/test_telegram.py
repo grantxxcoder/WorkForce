@@ -475,3 +475,22 @@ def test_replan_command(engine, say):
     say("Add a theme")
     assert say("/replan 1") == "Not done: Request 1 is open; only failed ones are replanned"
     assert say("/replan") == "Not done: Usage: /replan <request id>"
+
+
+def test_standards_and_retraining_from_chat(engine, ids, say):
+    from tests.test_training import coach_seed
+    from workforce.models import Incident
+    from workforce.seed import seed
+
+    assert say("/standard Keep reports short").startswith("Not done: A standard needs")
+    with Session(engine) as session:
+        seed(session, coach_seed())
+        session.commit()
+    assert say("/standard Keep reports short") == (
+        "Standard 1 passed to the Coach. /training shows how it goes."
+    )
+    assert say("/retrain Ada") == "Not done: Use: /retrain <agent name> <drill> [condition]"
+    assert say("/retrain Ada nothing").startswith("Not done: There is no Coach drill")
+    with Session(engine) as session:
+        standard = session.exec(select(Incident)).one()
+        assert (standard.kind, standard.detail) == ("standard", "Keep reports short")

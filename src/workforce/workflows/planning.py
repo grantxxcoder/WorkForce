@@ -26,6 +26,7 @@ from workforce.models import (
     Team,
     pk,
 )
+from workforce.training import admin
 from workforce.workflows.base import Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
@@ -104,6 +105,12 @@ class Planning:
             if plan.decision == "question":
                 ChainOfCommand(session).ask(actor.agent, plan.question, directive_id=directive_id)
                 directive.status = PlanStatus.CLARIFYING
+            elif plan.decision == "standard":
+                # A rule for how agents work, not something to deliver: the owner's own
+                # words go to the Coach, never the Captain's rewording of them.
+                standard = admin.set_standard(session, directive.text)
+                directive.status = PlanStatus.PLANNED
+                directive.detail = f"Passed to the Coach as standard {standard.id}"
             else:
                 for assignment in plan.assignments:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
