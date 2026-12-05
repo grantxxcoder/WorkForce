@@ -1,0 +1,87 @@
+"""Installing a project's dependencies for the sandbox. Only the owner runs this.
+
+It is the one step that needs the internet, so it runs in its own short-lived container
+that has no secrets, and installs exactly what the default branch's lock file pins.
+"""
+
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+class SetupError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class ProjectSetup:
+    name: str
+    repo_owner: str
+    repo_name: str
+    default_branch: str
+    setup_command: str
+    deps: list[str]
+
+
+def project_from_seed(seed_file: Path, name: str) -> ProjectSetup:
+    projects: list[dict[str, Any]] = tomllib.loads(seed_file.read_text()).get("projects", [])
+    for entry in projects:
+        if entry["name"].lower() == name.lower():
+            return ProjectSetup(
+                name=entry["name"],
+                repo_owner=entry["repo_owner"],
+                repo_name=entry["repo_name"],
+                default_branch=entry.get("default_branch", "main"),
+                setup_command=entry.get("setup_command", ""),
+                deps=list(entry.get("deps", [])),
+            )
+    known = ", ".join(entry["name"] for entry in projects) or "none"
+    raise SetupError(f"No project called {name!r} in {seed_file} (found: {known})")
+
+
+def deps_home(deps_dir: Path, project_name: str) -> Path:
+    return deps_dir / project_name.lower().replace(" ", "-")
+
+
+def install(project: ProjectSetup, *, repos_dir: Path, deps_dir: Path) -> Path:
+    """Check out the default branch and run the project's setup command there."""
+    if not project.setup_command:
+        raise SetupError(f"{project.name} has no setup_command in the seed file")
+    clone = repos_dir / project.repo_owner / project.repo_name
+    if not clone.exists():
+        raise SetupError(
+            f"There is no copy of {project.repo_name} yet. It is downloaded the first time "
+            "an agent works on the project; give the team a task first."
+        )
+    home = deps_home(deps_dir, project.name)
+    if home.exists():
+        shutil.rmtree(home)
+    home.mkdir(parents=True)
+    _export(clone, f"origin/{project.default_branch}", home)
+    done = subprocess.run(project.setup_command, shell=True, cwd=home, check=False)
+    if done.returncode != 0:
+        raise SetupError(f"{project.setup_command!r} failed with exit code {done.returncode}")
+    missing = [name for name in project.deps if not (home / name).exists()]
+    if missing:
+        raise SetupError(f"Setup finished but did not create: {', '.join(missing)}")
+    return home
+
+
+def _export(clone: Path, ref: str, into: Path) -> None:
+    with tempfile.TemporaryFile() as archive:
+        done = subprocess.run(
+            ["git", "-C", str(clone), "archive", "--format=tar", ref],
+            stdout=archive,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if done.returncode != 0:
+            raise SetupError(f"Could not read {ref}: {done.stderr.decode().strip()}")
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as tar:
+            tar.extractall(into, filter="data")

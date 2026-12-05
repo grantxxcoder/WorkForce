@@ -32,6 +32,9 @@ from workforce.memory import MemoryStore
 from workforce.models import TaskStatus, Transcript, pk
 from workforce.owner import OwnerDesk
 from workforce.reports import signoff_reports, task_report
+from workforce.sandbox.client import SandboxClient
+from workforce.sandbox.server import create_sandbox_app
+from workforce.sandbox.setup import SetupError, install, project_from_seed
 from workforce.seed import seed_from_file
 from workforce.telegram.bot import TelegramBot
 from workforce.telegram.client import TelegramClient
@@ -84,6 +87,32 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     settings = get_settings()
     app_ = create_app(_engine(settings), monthly_cap_usd=settings.monthly_cap_usd)
     uvicorn.run(app_, host=host, port=port)
+
+
+@app.command()
+def sandbox(host: str = "0.0.0.0", port: int = 8100) -> None:
+    """Run the sandbox service that executes agents' checks. Runs in its own container."""
+    settings = get_settings()
+    app_ = create_sandbox_app(worktrees_dir=settings.worktrees_dir, deps_dir=settings.deps_dir)
+    uvicorn.run(app_, host=host, port=port)
+
+
+@app.command("sandbox-setup")
+def sandbox_setup(
+    project: str,
+    seed_file: Annotated[Path, typer.Option(help="The seed file naming the project.")] = Path(
+        "/config/seed.toml"
+    ),
+) -> None:
+    """Install a project's dependencies for the sandbox. Needs the internet; you run it."""
+    settings = get_settings()
+    try:
+        chosen = project_from_seed(seed_file, project)
+        home = install(chosen, repos_dir=settings.repos_dir, deps_dir=settings.deps_dir)
+    except SetupError as exc:
+        typer.echo(f"Not done: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Installed {', '.join(chosen.deps) or 'dependencies'} for {chosen.name} in {home}")
 
 
 @app.command()
@@ -439,10 +468,11 @@ def worker() -> None:
     engine = _engine(settings)
     http = httpx.Client(timeout=30)
     tokens = build_token_provider(settings, http)
+    sandbox_client = SandboxClient(http, settings.sandbox_url) if settings.sandbox_url else None
     staff = Staff(
         engine,
         Deps(
-            runner=ClaudeAgentRunner(),
+            runner=ClaudeAgentRunner(sandbox_client),
             git=GitWorkspace(
                 repos_dir=settings.repos_dir.resolve(),
                 worktrees_dir=settings.worktrees_dir.resolve(),
@@ -452,6 +482,8 @@ def worker() -> None:
             tokens=tokens,
             memory=MemoryStore(settings.memory_dir.resolve()),
             max_review_rounds=settings.max_review_rounds,
+            deps_dir=settings.deps_dir.resolve() if sandbox_client else None,
+            check_timeout_seconds=settings.check_timeout_seconds,
         ),
     )
     dispatcher = Dispatcher(

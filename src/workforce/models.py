@@ -63,6 +63,11 @@ class Project(SQLModel, table=True):
     repo_owner: str
     repo_name: str
     default_branch: str = "main"
+    # Named commands agents with the Run tool may run in the sandbox, e.g. test = "pytest".
+    checks: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
+    # How the owner installs dependencies for the sandbox, and what that creates.
+    setup_command: str = ""
+    deps: list[str] = Field(default_factory=list, sa_column=Column(JSON))
 
 
 class Team(SQLModel, table=True):

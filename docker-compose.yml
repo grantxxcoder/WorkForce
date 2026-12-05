@@ -18,6 +18,36 @@ services:
   worker:
     <<: *common
     command: ["workforce", "worker"]
+    environment:
+      WORKFORCE_SANDBOX_URL: http://sandbox:8100
+    networks: [default, sandbox]
+
+  # Where agents' checks run. No secrets, no internet, limited CPU and memory. It sees
+  # only the agents' checkouts and the dependencies you installed.
+  sandbox:
+    build: .
+    command: ["workforce", "sandbox"]
+    restart: unless-stopped
+    volumes:
+      - ./data/worktrees:/data/worktrees
+      - ./data/deps:/data/deps:ro
+    networks: [sandbox]
+    cpus: 2
+    mem_limit: 2g
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Installs a project's dependencies for the sandbox. Has internet but no secrets.
+  # Run it yourself:  docker compose run --rm sandbox-setup GymGrowth
+  sandbox-setup:
+    build: .
+    profiles: ["setup"]
+    entrypoint: ["workforce", "sandbox-setup"]
+    volumes:
+      - ./data/repos:/data/repos:ro
+      - ./data/deps:/data/deps
+      - ./config:/config:ro
 
   telegram:
     <<: *common
@@ -26,3 +56,7 @@ services:
   discord:
     <<: *common
     command: ["workforce", "discord"]
+
+networks:
+  sandbox:
+    internal: true   # no route to the internet

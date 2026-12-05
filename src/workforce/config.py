@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_owner_chat_id: int = 0
     discord_bot_token: str = ""
+    # Where agents' checks run. Empty means agents cannot run anything.
+    sandbox_url: str = ""
+    check_timeout_seconds: int = 600
     discord_owner_user_id: int = 0
     notify_from: time = time(7, 0)
     notify_until: time = time(16, 0)
@@ -51,6 +54,11 @@ class Settings(BaseSettings):
     @property
     def worktrees_dir(self) -> Path:
         return self.data_dir / "worktrees"
+
+    @property
+    def deps_dir(self) -> Path:
+        """Dependencies the owner installed for the sandbox, one folder per project."""
+        return self.data_dir / "deps"
 
 
 @lru_cache

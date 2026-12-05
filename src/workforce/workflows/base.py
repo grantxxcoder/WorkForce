@@ -12,6 +12,7 @@ from typing import Generic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from workforce.agents.policy import RUN_TOOL
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, R, read_reply
 from workforce.agents.runner import AgentOutcome, AgentRequest, AgentRunner
@@ -21,6 +22,8 @@ from workforce.github.client import GitHubClient
 from workforce.labels import format_label
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team, Transcript, pk
+from workforce.sandbox.client import Checks
+from workforce.sandbox.setup import deps_home
 from workforce.training import incidents
 from workforce.workspace.git import GitWorkspace
 
@@ -35,6 +38,8 @@ class Deps:
     tokens: TokenProvider
     memory: MemoryStore
     max_review_rounds: int = 3
+    deps_dir: Path | None = None  # set when a sandbox is available
+    check_timeout_seconds: int = 600
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,18 @@ class Staff:
                 self.deps.memory.remember_for_team(actor.team.name, reply.team_notes, source=about)
         return Run(outcome, reply)
 
+    def checks_for(self, actor: Actor) -> Checks:
+        """The project's checks, if this agent's role may run them and a sandbox exists."""
+        project, deps_dir = actor.project, self.deps.deps_dir
+        if project is None or deps_dir is None or RUN_TOOL not in actor.role.allowed_tools:
+            return Checks()
+        home = deps_home(deps_dir, project.name)
+        return Checks(
+            commands=dict(project.checks),
+            links={name: str(home / name) for name in project.deps},
+            timeout_seconds=self.deps.check_timeout_seconds,
+        )
+
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
         with session_scope(self._engine) as session:
@@ -141,6 +158,7 @@ class Staff:
             agent_notes=memory.agent_notes(actor.agent.name),
             team_notes=memory.team_notes(actor.team.name) if actor.team else "",
             lessons=lessons,
+            checks=sorted(self.checks_for(actor).commands),
         )
 
     def consult(
@@ -166,6 +184,7 @@ class Staff:
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=reply_model,
+                    checks=self.checks_for(actor),
                 ),
                 reply_model,
                 about=about,
