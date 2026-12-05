@@ -232,3 +232,5 @@ html, body {
   /* The panel is a bottom sheet on a phone: the room buttons make way for it. */
   body:has(#panel:not([hidden])) #rooms { display: none; }
 }
+#rooms .gap { flex: none; width: 10px; }
+#rooms button[aria-pressed="true"] { border-color: #7cc4ff; color: #7cc4ff; }

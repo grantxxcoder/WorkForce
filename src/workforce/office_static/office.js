@@ -79,8 +79,22 @@ controls.minDistance = 6;
 controls.maxDistance = 150;
 // Like a map: drag slides across the floor, right-drag (or two fingers) turns the view.
 controls.screenSpacePanning = false;
-controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+const DRAG_KEY = "workforce.dragTurns";
+/** What a plain drag does: slide across the floor, or turn the view. The other one is
+ * always on right-drag, Shift+drag, or two fingers. */
+function setDragTurns(turns) {
+  const { PAN, ROTATE, DOLLY } = THREE.MOUSE;
+  controls.mouseButtons = { LEFT: turns ? ROTATE : PAN, MIDDLE: DOLLY, RIGHT: turns ? PAN : ROTATE };
+  controls.touches = {
+    ONE: turns ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN,
+    TWO: turns ? THREE.TOUCH.DOLLY_PAN : THREE.TOUCH.DOLLY_ROTATE,
+  };
+  localStorage.setItem(DRAG_KEY, turns ? "1" : "");
+  const button = document.getElementById("drag-mode");
+  button.textContent = turns ? "Drag: turn" : "Drag: move";
+  button.setAttribute("aria-pressed", String(turns));
+}
+const dragTurns = () => localStorage.getItem(DRAG_KEY) === "1";
 controls.addEventListener("start", () => (flight = null)); // the user takes over
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4f6a, 1.6));
@@ -370,18 +384,21 @@ function buildRoom(room, index) {
   const sofaSpots = isTraining
     ? place(group, props.treadmill(theme), 6.1, -0.5, -Math.PI / 2)
     : place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
-  place(group, isTraining ? props.kettlebells(theme) : props.coffeeTable(theme), 4.4, -0.6, Math.PI / 2);
+  const matSpots = place(group, isTraining ? props.kettlebells(theme) : props.coffeeTable(theme),
+    4.4, -0.6, Math.PI / 2);
   const coffeeSpots = place(group, props.coffeeCounter(theme), 5.1, -front + 0.55);
   const funSpots = place(group, furnishing.fun(theme), ...FUN_PLACE.get(furnishing.fun));
   const wallSpots = place(group, furnishing.wall(theme), -width / 2 + 0.5, 3.9, Math.PI / 2);
   // The punch bag needs room to swing, so it stands on the open floor by the door.
   const cornerSpots = place(group, furnishing.corner(theme), ...(isTraining ? [-1.4, 3.3] : [6.4, 1.3]));
   // Idle agents spread out: sofa, coffee, fun, then the second place at each.
-  const spots = [sofaSpots[0], coffeeSpots[0], funSpots[0], sofaSpots[1], funSpots[1], coffeeSpots[1]]
-    .filter(Boolean);
-  // Where visiting agents take their drills.
+  // In the Training Room the equipment is for visitors, so the Coach only idles at the coffee.
+  const spots = isTraining
+    ? coffeeSpots
+    : [sofaSpots[0], coffeeSpots[0], funSpots[0], sofaSpots[1], funSpots[1], coffeeSpots[1]];
+  // Where visiting agents take their drills: one place each.
   const trainSpots = isTraining
-    ? [funSpots[0], cornerSpots[0], sofaSpots[0], wallSpots[0], funSpots[1]]
+    ? [funSpots[0], cornerSpots[0], sofaSpots[0], wallSpots[0], funSpots[1], ...matSpots]
     : [];
 
   const extras = {};
@@ -583,10 +600,12 @@ function assignGymSpots() {
     const home = figure.person.parent;
     if (home === gym.group) continue;
     const spot = gym.trainSpots[next % gym.trainSpots.length];
+    // More visitors than places: later ones line up beside the equipment, never on top.
+    const lap = Math.floor(next / gym.trainSpots.length) * 0.8;
     next += 1;
     figure.gymSpot = {
-      x: gym.group.position.x - home.position.x + spot.x,
-      z: gym.group.position.z - home.position.z + spot.z,
+      x: gym.group.position.x - home.position.x + spot.x - lap,
+      z: gym.group.position.z - home.position.z + spot.z + lap,
       face: spot.face,
       pose: spot.pose,
     };
@@ -658,11 +677,24 @@ function renderRoomBar(list) {
   const key = JSON.stringify(list.map((room) => [room.id, room.name]));
   if (bar.dataset.key === key) return;
   bar.dataset.key = key;
-  bar.innerHTML = `<button type="button" data-room="all">Whole office</button>` + list.map((room) =>
+  bar.innerHTML = `
+    <button type="button" id="drag-mode" title="Switch what dragging does"></button>
+    <button type="button" data-turn="1" aria-label="Turn left" title="Turn left (Q)">&#x27F2;</button>
+    <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
+    <span class="gap"></span>
+    <button type="button" data-room="all">Whole office</button>` + list.map((room) =>
     `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
+  setDragTurns(dragTurns());
 }
 
 document.getElementById("rooms").addEventListener("click", (event) => {
+  if (event.target.closest("#drag-mode")) return setDragTurns(!dragTurns());
+  const turn = event.target.closest("[data-turn]");
+  if (turn) {
+    flight = null;
+    turnOwed += Number(turn.dataset.turn) * (Math.PI / 4);
+    return;
+  }
   const button = event.target.closest("[data-room]");
   if (!button || !state) return;
   if (button.dataset.room === "all") {
@@ -916,8 +948,19 @@ const KEY_MOVES = {
   ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1],
   ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
 };
+const KEY_TURNS = { KeyQ: 1, KeyE: -1 }; // Q and E turn the view
+const TURN_SPEED = 1.6; // radians per second
+let turnOwed = 0; // radians still to turn after a turn button was pressed
+
+/** Swing the camera around the point it is looking at. */
+function turnView(angle) {
+  const offset = camera.position.clone().sub(controls.target);
+  offset.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
+  camera.position.copy(controls.target).add(offset);
+}
 addEventListener("keydown", (event) => {
-  if (!KEY_MOVES[event.code] || event.target.closest("input, textarea, button")) return;
+  const known = KEY_MOVES[event.code] || KEY_TURNS[event.code];
+  if (!known || event.target.closest("input, textarea, button")) return;
   held.add(event.code);
   flight = null;
   event.preventDefault();
@@ -926,13 +969,18 @@ addEventListener("keyup", (event) => held.delete(event.code));
 addEventListener("blur", () => held.clear());
 
 function stepKeys(dt) {
-  if (!held.size) return;
+  const eased = reducedMotion ? turnOwed : turnOwed * (1 - Math.exp(-dt * 8));
+  turnOwed -= eased;
+  let turn = eased;
   let right = 0;
   let ahead = 0;
   for (const code of held) {
-    right += KEY_MOVES[code][0];
-    ahead += KEY_MOVES[code][1];
+    turn += (KEY_TURNS[code] || 0) * TURN_SPEED * dt;
+    right += KEY_MOVES[code]?.[0] || 0;
+    ahead += KEY_MOVES[code]?.[1] || 0;
   }
+  if (turn) turnView(turn);
+  if (!right && !ahead) return;
   const forward = camera.getWorldDirection(scratch).setY(0).normalize();
   const speed = Math.max(8, camera.position.distanceTo(controls.target) * 0.5) * dt;
   const move = new THREE.Vector3(-forward.z, 0, forward.x).multiplyScalar(right * speed)
@@ -962,6 +1010,15 @@ window.workforceOffice = {
   faceRoom,
   flyToRoom,
   isFlying: () => flight !== null,
+  cameraPosition: () => camera.position.toArray(),
+  gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
+    const home = f.person.parent.position;
+    return [id, +(home.x + f.gymSpot.x).toFixed(2), +(home.z + f.gymSpot.z).toFixed(2)];
+  }),
+  idleSpots: () => [...figures.entries()].filter(([, f]) => f.idleSpot).map(([id, f]) => {
+    const home = f.person.parent.position;
+    return [id, +(home.x + f.idleSpot.x).toFixed(2), +(home.z + f.idleSpot.z).toFixed(2)];
+  }),
   cameraTarget: () => controls.target.toArray(),
   isWalking(agentId) {
     return Boolean(figures.get(agentId).walking);
