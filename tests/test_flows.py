@@ -129,7 +129,7 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
         "APPROVE",
     )
     runner.script("Ada", "QUESTION: Which language?", with_answer)
-    runner.script("Cap", "I cannot know this.\nESCALATE: The brief does not name a language.")
+    runner.script("Cap", "ESCALATE: The brief does not name a language.")
     runner.script("Quinn", "APPROVE")
 
     owner(harness, lambda desk: desk.brief_team(ids.alpha, "Add a farewell"))
@@ -266,7 +266,7 @@ def test_plans_that_cannot_be_used_fail_visibly_instead_of_looping(harness, ids)
     assert harness.runner.order == ["Lena", "Cap"]  # each asked exactly once
     with Session(harness.engine) as session:
         inbox = OwnerDesk(session).inbox()
-        assert "ProtocolError" in inbox.failed_directives[0].detail
+        assert "Expected a structured reply" in inbox.failed_directives[0].detail
         assert ["Nobody" in b.detail or "no Lead" in b.detail for b in inbox.failed_briefs] == [
             True,
             True,
@@ -303,11 +303,11 @@ def test_a_reviewer_who_gives_no_verdict_blocks_the_task(harness, ids):
     harness.drain()
 
     task = harness.task(task_id)
-    assert task.status is S.BLOCKED and "ProtocolError" in task.blocked_reason
+    assert task.status is S.BLOCKED and "Expected a structured reply" in task.blocked_reason
     with Session(harness.engine) as session:
         assert [t.id for t in OwnerDesk(session).inbox().blocked] == [task_id]
 
-    harness.runner.script("Quinn", "**APPROVE**\n\nLooks right.")
+    harness.runner.script("Quinn", "APPROVE: Looks right.")
     harness.runner.script("Lena", "APPROVE")
     with Session(harness.engine) as session:
         assert Board(session).retry(task_id, actor="owner").status is S.IN_QA  # not redone
@@ -348,7 +348,13 @@ def test_every_run_is_recorded_word_for_word(harness, ids):
         ("Quinn (QA)", f"qa:{task_id}"),
         ("Lena (Lead)", f"approval:{task_id}"),
     ]
-    assert entries[0].reply == "Added it.\nNOTE: keep it small"  # raw, notes included
+    assert json.loads(entries[0].reply) == {
+        "notes": ["keep it small"],
+        "team_notes": [],
+        "status": "done",
+        "summary": "Added it.",
+        "question": "",
+    }
     assert entries[0].prompt.startswith(f"Task #{task_id}: Solo job")
     assert (entries[0].ok, entries[0].cost_usd, entries[0].turns) == (True, 0.25, 3)
 

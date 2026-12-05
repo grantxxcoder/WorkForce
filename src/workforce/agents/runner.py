@@ -1,14 +1,17 @@
 """Runs one agent on one task. The interface is small so tests can substitute a fake."""
 
 import asyncio
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
 from claude_agent_sdk.types import HookContext, HookInput, SyncHookJSONOutput
+from pydantic import BaseModel
 
 from workforce.agents.policy import check_tool_call, unsupported_tools
+from workforce.agents.protocol import schema_for
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,7 @@ class AgentRequest:
     model: str
     max_turns: int
     budget_usd: float
+    reply_model: type[BaseModel]
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,7 @@ class AgentOutcome:
     summary: str
     cost_usd: float = 0.0
     turns: int = 0
+    structured: dict[str, Any] | None = None
 
 
 class AgentRunner(Protocol):
@@ -56,15 +61,20 @@ class ClaudeAgentRunner:
             max_turns=request.max_turns,
             max_budget_usd=request.budget_usd,
             hooks={"PreToolUse": [HookMatcher(hooks=[_path_guard(request)])]},
+            # The reply must match the schema for this kind of job.
+            output_format={"type": "json_schema", "schema": schema_for(request.reply_model)},
         )
         outcome = AgentOutcome(ok=False, summary="The agent ended without reporting a result.")
         async for message in query(prompt=request.prompt, options=options):
             if isinstance(message, ResultMessage):
+                structured = message.structured_output
+                as_text = json.dumps(structured) if isinstance(structured, dict) else None
                 outcome = AgentOutcome(
                     ok=not message.is_error,
-                    summary=message.result or f"Stopped: {message.subtype}",
+                    summary=message.result or as_text or f"Stopped: {message.subtype}",
                     cost_usd=message.total_cost_usd or 0.0,
                     turns=message.num_turns,
+                    structured=structured if isinstance(structured, dict) else None,
                 )
         return outcome
 

@@ -2,7 +2,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
@@ -10,6 +10,14 @@ import pytest
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from workforce.agents.protocol import (
+    Answer,
+    CaptainPlan,
+    ChatReply,
+    LeadPlan,
+    Verdict,
+    WorkReport,
+)
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
@@ -20,6 +28,7 @@ from workforce.models import Task
 from workforce.seed import seed
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
+from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
@@ -116,6 +125,56 @@ def remote(tmp_path: Path) -> Path:
 Step = str | Callable[[AgentRequest], AgentOutcome]
 
 
+def shorthand(model: type, text: str) -> dict | None:
+    """Translate the terse replies tests are written in into the real reply schema.
+
+    ``"APPROVE: fine"``, ``"CHANGES: x"``, ``"QUESTION: x"``, ``"ANSWER: x"``, ``"ESCALATE"``,
+    a JSON plan, and ``NOTE:`` / ``TEAM NOTE:`` lines. Anything else is returned as ``None``
+    and reaches the system as an unstructured reply, as a misbehaving model's would.
+    """
+    notes, team_notes, lines = [], [], []
+    for line in text.splitlines():
+        if line.startswith("TEAM NOTE:"):
+            team_notes.append(line.removeprefix("TEAM NOTE:").strip())
+        elif line.startswith("NOTE:"):
+            notes.append(line.removeprefix("NOTE:").strip())
+        else:
+            lines.append(line)
+    body = "\n".join(lines).strip()
+    base = {"notes": notes, "team_notes": team_notes}
+
+    def after(prefix: str) -> str:
+        return body.removeprefix(prefix).lstrip(":").strip()
+
+    if model is ChatReply:
+        return {**base, "message": body}
+    if model is WorkReport:
+        if body.startswith("QUESTION:"):
+            return {**base, "status": "question", "summary": "", "question": after("QUESTION:")}
+        return {**base, "status": "done", "summary": body, "question": ""}
+    if model is Verdict:
+        if body.startswith("APPROVE"):
+            return {**base, "decision": "approve", "report": after("APPROVE")}
+        if body.startswith("CHANGES:"):
+            return {**base, "decision": "changes", "report": after("CHANGES:")}
+    if model is Answer:
+        if body.startswith("ANSWER:"):
+            return {**base, "decision": "answer", "answer": after("ANSWER:"), "note": ""}
+        if body.startswith("ESCALATE"):
+            return {**base, "decision": "escalate", "answer": "", "note": after("ESCALATE")}
+    if model in (LeadPlan, CaptainPlan) and "{" in body:
+        data = json.loads(body[body.find("{") : body.rfind("}") + 1])
+        items = "tasks" if model is LeadPlan else "assignments"
+        decision = "question" if "question" in data else "plan"
+        return {
+            **base,
+            "decision": decision,
+            items: data.get(items, []),
+            "question": data.get("question", ""),
+        }
+    return None
+
+
 def writes(path: str, summary: str = "Added it.", content: str = "hello\n") -> Step:
     """A scripted step: the agent writes one file and reports a summary."""
 
@@ -146,7 +205,11 @@ class ScriptedRunner:
         steps = self.scripts.get(name)
         assert steps, f"{name} was run but has no scripted reply left:\n{request.prompt}"
         step = steps.pop(0)
-        return AgentOutcome(ok=True, summary=step) if isinstance(step, str) else step(request)
+        outcome = AgentOutcome(ok=True, summary=step) if isinstance(step, str) else step(request)
+        structured = shorthand(request.reply_model, outcome.summary) if outcome.ok else None
+        if structured is None:
+            return outcome
+        return replace(outcome, summary=json.dumps(structured), structured=structured)
 
     def requests_for(self, agent: str) -> list[AgentRequest]:
         return [request for name, request in self.calls if name == agent]
@@ -213,6 +276,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         workflows = [
             Answering(engine, staff),
             Review(engine, staff),
+            Briefing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),
         ]

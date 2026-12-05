@@ -23,6 +23,10 @@ for _status in (S.BACKLOG, S.READY, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOF
     ALLOWED_TRANSITIONS[_status] |= {S.CANCELLED}
 
 
+MAX_RETRIES = 3
+"""How many times a blocked task may be retried before it must be cancelled or replaced."""
+
+
 class BoardError(Exception):
     """A request that breaks a board rule."""
 
@@ -112,10 +116,17 @@ class Board:
         return task
 
     def retry(self, task_id: int, *, actor: str) -> Task:
-        """Send a blocked task back to the stage it was blocked in."""
+        """Send a blocked task back to the stage it was blocked in, at most a few times."""
         task = self.get_task(task_id)
         if task.status is not S.BLOCKED:
             raise BoardError(f"Task {task_id} is not blocked")
+        retries = sum(event.kind == "retry" for event in self.events(task_id))
+        if retries >= MAX_RETRIES:
+            raise BoardError(
+                f"Task {task_id} has already been retried {retries} times, which is the limit. "
+                "Fix the cause and create a new task, or cancel this one."
+            )
+        self.log(task, actor, "retry", f"{retries + 1} of {MAX_RETRIES}")
         came_from = next(
             (
                 event.detail.split(" -> ")[0]

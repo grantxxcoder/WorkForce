@@ -1,136 +1,232 @@
-"""The plain-text conventions agents use to report back, and their parsers."""
+"""The reply schemas: every agent run must return exactly one of these structures.
 
-import re
-from dataclasses import dataclass
-from typing import Literal, TypeVar
+The schema is given to the model as a required output format, so replies are validated
+before they reach us. Each kind of job has one schema; all share the two memory fields.
+"""
 
-from pydantic import BaseModel, ValidationError
+import json
+from typing import Any, Literal, Self, TypeVar
 
-QUESTION_PREFIX = "QUESTION:"
-NOTE_PREFIX = "NOTE:"
-TEAM_NOTE_PREFIX = "TEAM NOTE:"
-APPROVE = "APPROVE"
-CHANGES_PREFIX = "CHANGES:"
-ANSWER_PREFIX = "ANSWER:"
-ESCALATE_PREFIX = "ESCALATE"
-
-M = TypeVar("M", bound=BaseModel)
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 class ProtocolError(ValueError):
-    """An agent's reply did not follow the format it was asked for."""
+    """An agent's reply did not follow its schema."""
 
 
-@dataclass(frozen=True)
-class Notes:
-    agent: list[str]
-    team: list[str]
+class Reply(BaseModel):
+    """Fields every reply has."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: list[str] = Field(
+        description="Durable facts worth remembering yourself for future work. Usually empty."
+    )
+    team_notes: list[str] = Field(
+        description="Durable facts your whole team should remember. Usually empty."
+    )
+
+    def _require(self, condition: bool, message: str) -> Self:
+        if not condition:
+            raise ValueError(message)
+        return self
 
 
-_DECORATION = "*_#>`- \t"
-"""Markdown that agents wrap markers in, such as ``**APPROVE**`` or ``- NOTE:``."""
+class WorkReport(Reply):
+    """A worker's report on an assigned task."""
+
+    status: Literal["done", "question"] = Field(
+        description='"done" if you completed the task; "question" if you cannot proceed '
+        "without guessing and need an answer first."
+    )
+    summary: str = Field(
+        description="When done: what you changed, in which files, and why. It becomes the "
+        "pull request description. Otherwise an empty string."
+    )
+    question: str = Field(
+        description="When status is question: the one question you need answered. "
+        "Otherwise an empty string."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.status == "question":
+            return self._require(
+                bool(self.question.strip()), "status is question but question is empty"
+            )
+        return self._require(bool(self.summary.strip()), "summary is empty")
 
 
-def _plain(line: str) -> str:
-    """A line with any leading Markdown decoration removed."""
-    return line.strip().lstrip(_DECORATION)
+class Verdict(Reply):
+    """A reviewer's decision on finished work."""
 
+    decision: Literal["approve", "changes"] = Field(
+        description='"approve" if the work does what the task asks; "changes" if it must be '
+        "reworked."
+    )
+    report: str = Field(
+        description="When approving: a short report of what you checked. When requesting "
+        "changes: a specific list of what must change."
+    )
 
-def split_notes(text: str) -> tuple[str, Notes]:
-    """Separate ``NOTE:`` and ``TEAM NOTE:`` lines from the rest of a reply."""
-    body: list[str] = []
-    notes = Notes(agent=[], team=[])
-    for line in text.splitlines():
-        plain = _plain(line)
-        if plain.startswith(TEAM_NOTE_PREFIX):
-            notes.team.append(plain.removeprefix(TEAM_NOTE_PREFIX).strip(_DECORATION))
-        elif plain.startswith(NOTE_PREFIX):
-            notes.agent.append(plain.removeprefix(NOTE_PREFIX).strip(_DECORATION))
-        else:
-            body.append(line)
-    return "\n".join(body).strip(), notes
-
-
-def _from_marker(text: str, *markers: str) -> tuple[str, str] | None:
-    """Find the first line starting with a marker; return it and everything after it.
-
-    Agents sometimes add a sentence before the marker or wrap it in Markdown
-    (``**APPROVE**``), so neither stops it being recognised.
-    """
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        plain = _plain(line)
-        for marker in markers:
-            if plain.startswith(marker):
-                # Drop the rest of the marker word too, as in APPROVED or ESCALATED.
-                first = re.sub(r"^[A-Z]*", "", plain.removeprefix(marker)).lstrip(":*_`.,! ")
-                rest = "\n".join([first, *lines[index + 1 :]])
-                return marker, rest.strip()
-    return None
-
-
-def extract_question(text: str) -> str | None:
-    found = _from_marker(text, QUESTION_PREFIX)
-    return found[1] if found else None
-
-
-@dataclass(frozen=True)
-class Verdict:
-    approved: bool
-    feedback: str = ""
-
-
-def parse_verdict(text: str) -> Verdict:
-    found = _from_marker(text, CHANGES_PREFIX, APPROVE)
-    if found is None:
-        raise ProtocolError(f"Expected {APPROVE} or {CHANGES_PREFIX} but got: {text.strip()[:200]}")
-    marker, rest = found
-    return Verdict(approved=marker == APPROVE, feedback=rest)
-
-
-@dataclass(frozen=True)
-class Reply:
-    kind: Literal["answer", "escalate"]
-    text: str
-
-
-def parse_reply(text: str) -> Reply:
-    found = _from_marker(text, ANSWER_PREFIX, ESCALATE_PREFIX)
-    if found is None:
-        raise ProtocolError(
-            f"Expected {ANSWER_PREFIX} or {ESCALATE_PREFIX} but got: {text.strip()[:200]}"
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(
+            self.decision == "approve" or bool(self.report.strip()),
+            "decision is changes but report does not say what must change",
         )
-    marker, rest = found
-    return Reply("answer" if marker == ANSWER_PREFIX else "escalate", rest)
+
+    @property
+    def approved(self) -> bool:
+        return self.decision == "approve"
+
+
+class Answer(Reply):
+    """A superior's response to a question from someone who reports to them."""
+
+    decision: Literal["answer", "escalate"] = Field(
+        description='"answer" only if you are sure; "escalate" to pass the question to your '
+        "own superior word for word."
+    )
+    answer: str = Field(description="When answering: the answer. Otherwise an empty string.")
+    note: str = Field(
+        description="When escalating: at most one short sentence stating a fact you know for "
+        "certain that will help. Usually an empty string."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(
+            self.decision == "escalate" or bool(self.answer.strip()),
+            "decision is answer but answer is empty",
+        )
 
 
 class PlannedTask(BaseModel):
-    title: str
-    description: str
-    assignee: str
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(description="A short title; it becomes the pull request title.")
+    description: str = Field(description="Precisely what the files must contain when done.")
+    assignee: str = Field(description="The name of exactly one worker on your team.")
 
 
-class LeadPlan(BaseModel):
-    tasks: list[PlannedTask] = []
-    question: str | None = None
+class LeadPlan(Reply):
+    """A Team Lead's breakdown of a brief into tasks."""
+
+    decision: Literal["plan", "question"] = Field(
+        description='"plan" to create tasks; "question" if the brief is too unclear to plan.'
+    )
+    tasks: list[PlannedTask] = Field(description="When planning: the tasks. Otherwise empty.")
+    question: str = Field(
+        description="When decision is question: one question for your superior. "
+        "Otherwise an empty string."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.decision == "question":
+            return self._require(
+                bool(self.question.strip()), "decision is question but question is empty"
+            )
+        return self._require(bool(self.tasks), "plan has no tasks")
 
 
 class Assignment(BaseModel):
-    team: str
-    brief: str
+    model_config = ConfigDict(extra="forbid")
+
+    team: str = Field(description="The exact name of one of your teams.")
+    brief: str = Field(description="What that team must deliver, self-contained.")
 
 
-class CaptainPlan(BaseModel):
-    assignments: list[Assignment] = []
-    question: str | None = None
+class CaptainPlan(Reply):
+    """The Captain's breakdown of an owner's request into team briefs."""
+
+    decision: Literal["plan", "question"] = Field(
+        description='"plan" to brief teams; "question" if you must ask the owner first.'
+    )
+    assignments: list[Assignment] = Field(
+        description="When planning: one brief per team that is needed. Otherwise empty."
+    )
+    question: str = Field(
+        description="When decision is question: one question for the owner. "
+        "Otherwise an empty string."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.decision == "question":
+            return self._require(
+                bool(self.question.strip()), "decision is question but question is empty"
+            )
+        return self._require(
+            bool(self.assignments), "decision is plan but there are no assignments"
+        )
 
 
-def parse_json(text: str, model: type[M]) -> M:
-    """Validate the JSON object in a reply, ignoring any prose or code fence around it."""
+class ChatReply(Reply):
+    """The Captain's reply to the owner in conversation."""
+
+    message: str = Field(
+        description="Your reply to the owner: short, plain text, based only on the status "
+        "report you were given."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(bool(self.message.strip()), "message is empty")
+
+
+R = TypeVar("R", bound=Reply)
+
+
+def schema_for(model: type[BaseModel]) -> dict[str, Any]:
+    """The JSON schema sent to the model: self-contained, strict, every field required."""
+    schema = model.model_json_schema()
+    definitions = schema.pop("$defs", {})
+
+    def tidy(node: Any) -> Any:
+        if isinstance(node, list):
+            return [tidy(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            return tidy(definitions[node["$ref"].rsplit("/", 1)[-1]])
+        cleaned: dict[str, Any] = {}
+        for key, value in node.items():
+            if key == "properties":  # field names are data, not annotations: keep them all
+                cleaned[key] = {name: tidy(field) for name, field in value.items()}
+            elif key != "title":
+                cleaned[key] = tidy(value)
+        if cleaned.get("type") == "object":
+            cleaned["additionalProperties"] = False
+            cleaned["required"] = list(cleaned.get("properties", {}))
+        return cleaned
+
+    result: dict[str, Any] = tidy(schema)
+    return result
+
+
+def read_reply(structured: Any, text: str, model: type[R]) -> R:
+    """Validate an agent's reply against its schema.
+
+    ``structured`` is the output the model was required to produce. If the runtime did
+    not supply it, a JSON object in the reply text is accepted instead.
+    """
+    data = structured if isinstance(structured, dict) else _json_object_in(text)
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        problems = "; ".join(error["msg"] for error in exc.errors())
+        raise ProtocolError(
+            f"Reply did not follow the {model.__name__} schema: {problems}"
+        ) from exc
+
+
+def _json_object_in(text: str) -> Any:
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
-        raise ProtocolError(f"Expected a JSON object but got: {text.strip()[:200]}")
+        raise ProtocolError(f"Expected a structured reply but got: {text.strip()[:200]}")
     try:
-        return model.model_validate_json(text[start : end + 1])
-    except ValidationError as exc:
-        raise ProtocolError(f"The JSON did not match the expected shape: {exc}") from exc
+        return json.loads(text[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise ProtocolError(f"Expected a structured reply but got: {text.strip()[:200]}") from exc

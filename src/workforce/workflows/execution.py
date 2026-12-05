@@ -10,13 +10,13 @@ from sqlmodel import Session
 
 from workforce.agents.policy import out_of_scope
 from workforce.agents.prompts import task_prompt
-from workforce.agents.protocol import extract_question
-from workforce.agents.runner import AgentOutcome, AgentRequest
+from workforce.agents.protocol import WorkReport
+from workforce.agents.runner import AgentRequest
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.models import Project, Task, TaskStatus
-from workforce.workflows.base import Actor, Job, Staff, load_actor, slug
+from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ class Execution:
             start_point=f"origin/{branch if resuming else project.default_branch}",
         )
         try:
-            outcome = self._staff.run(
+            run = self._staff.run(
                 actor,
                 AgentRequest(
                     system_prompt=self._staff.system_prompt(actor),
@@ -109,31 +109,32 @@ class Execution:
                     model=actor.role.model,
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
+                    reply_model=WorkReport,
                 ),
+                WorkReport,
                 about=f"task:{task.id}",
             )
-            return self._deliver(assignment, outcome, worktree, branch)
+            return self._deliver(assignment, run, worktree, branch)
         finally:
             deps.git.remove_worktree(clone, worktree)
 
     def _deliver(
-        self, assignment: _Assignment, outcome: AgentOutcome, worktree: Path, branch: str
+        self, assignment: _Assignment, run: Run[WorkReport], worktree: Path, branch: str
     ) -> _Result:
         task, actor, project = assignment.task, assignment.actor, assignment.project
-        deps, cost = self._staff.deps, outcome.cost_usd
+        deps, cost, report = self._staff.deps, run.outcome.cost_usd, run.reply
 
         def blocked(reason: str, question: str | None = None) -> _Result:
             deps.git.discard_changes(worktree)
             return _Result(TaskStatus.BLOCKED, reason, cost, question=question)
 
-        if not outcome.ok:
-            return blocked(f"Agent stopped with an error: {outcome.summary}")
-        question = extract_question(outcome.summary)
-        if question is not None:
-            return blocked(f"Waiting for an answer: {question}", question)
+        if report is None:
+            return blocked(f"Agent stopped with an error: {run.outcome.summary}")
+        if report.status == "question":
+            return blocked(f"Waiting for an answer: {report.question}", report.question)
         changed = deps.git.changed_files(worktree)
         if not changed:
-            return blocked(f"Agent made no changes. It said: {outcome.summary}")
+            return blocked(f"Agent made no changes. It said: {report.summary}")
         violations = out_of_scope(changed, actor.role.write_scope)
         if violations:
             return blocked(f"Changes outside write scope were discarded: {', '.join(violations)}")
@@ -152,10 +153,10 @@ class Execution:
             head=branch,
             base=project.default_branch,
             title=task.title,
-            body=f"{signature}\n\n{outcome.summary}",
+            body=f"{signature}\n\n{report.summary}",
         )
         return _Result(
-            TaskStatus.IN_QA, pr_url, cost, summary=outcome.summary, branch=branch, pr_url=pr_url
+            TaskStatus.IN_QA, pr_url, cost, summary=report.summary, branch=branch, pr_url=pr_url
         )
 
     def _record(self, assignment: _Assignment, result: _Result) -> None:

@@ -70,6 +70,8 @@ class Team(SQLModel, table=True):
     type: TeamType
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5
+    paused: bool = False  # a paused team starts no new work; running jobs finish
+    theme: str = "midnight-neon"  # how the team's room looks in the office view
 
 
 class Role(SQLModel, table=True):
@@ -188,3 +190,46 @@ class Transcript(SQLModel, table=True):
     cost_usd: float = 0.0
     turns: int = 0
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class NotificationStatus(StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+
+
+class Notification(SQLModel, table=True):
+    """A message for the owner. Held back outside notification hours unless urgent."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    dedupe_key: str = Field(unique=True, index=True)  # the same event is announced once
+    text: str
+    urgent: bool = False  # a direct reply to the owner; sent at any hour
+    question_id: int | None = Field(default=None, foreign_key="question.id")
+    status: NotificationStatus = Field(default=NotificationStatus.PENDING, index=True)
+    telegram_message_id: int | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    sent_at: datetime | None = None
+
+
+class ChatStatus(StrEnum):
+    OPEN = "open"
+    ANSWERED = "answered"
+    FAILED = "failed"
+
+
+class ChatMessage(SQLModel, table=True):
+    """Something the owner asked the Captain in conversation, and the Captain's reply."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    text: str
+    reply: str = ""
+    status: ChatStatus = Field(default=ChatStatus.OPEN, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Activity(SQLModel, table=True):
+    """Which agents are running right now. A row exists only while its job runs."""
+
+    agent_id: int = Field(primary_key=True, foreign_key="agent.id")
+    about: str
+    started_at: datetime = Field(default_factory=utcnow)

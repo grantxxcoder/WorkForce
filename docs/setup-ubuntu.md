@@ -118,15 +118,86 @@ curl -X POST http://127.0.0.1:8000/briefs \
   -H 'Content-Type: application/json' -d '{"team_id": 1, "text": "What the team should deliver"}'
 ```
 
+## 6. Talk to the Captain from Telegram (optional)
+
+1. In Telegram, open a chat with **@BotFather**, send `/newbot`, and follow the prompts.
+   It gives you a token that looks like `1234567890:AA...`.
+2. Add it to your secrets file (`nano ~/.config/workforce/workforce.env`):
+   ```
+   WORKFORCE_TELEGRAM_BOT_TOKEN=1234567890:AA...
+   ```
+3. Find your chat id. Run this, then send any message to your new bot in Telegram:
+   ```bash
+   docker compose run --rm api workforce telegram-chat-id
+   ```
+   It prints a line like `WORKFORCE_TELEGRAM_OWNER_CHAT_ID=123456789`. Add that line to
+   the secrets file too.
+4. Restart: `docker compose up -d`
+5. Send `/help` to the bot.
+
+The bot obeys only that one chat id and ignores everyone else.
+
+What you can do there:
+
+- **Send a plain message** to give the Captain new work.
+- **Reply to a question** the bot sends you to answer it.
+- `/status`, `/inbox`, `/ask <question>` to see what is going on.
+- `/approve <task>` merges the pull request and marks the task done; `/reject <task> <what
+  to change>` sends it back.
+- `/retry`, `/cancel`, `/reassign`, `/task`, `/brief`, `/pause`, `/resume`: see `/help`.
+
+Notifications (questions, sign-offs, failures) are only sent between 07:00 and 16:00
+UK time; outside those hours they wait and arrive at 07:00. Replies to your own messages
+come back immediately at any hour. Change the window with `WORKFORCE_NOTIFY_FROM`,
+`WORKFORCE_NOTIFY_UNTIL` and `WORKFORCE_TIMEZONE`.
+
+## 7. The office view
+
+Open http://127.0.0.1:8000/office in a browser on this machine.
+
+- Each team has a room; the Captain has an office. Every agent sits at a desk with a
+  name tag showing `[ONLINE]` in green while it is running and `[OFFLINE]` in red otherwise.
+- Working agents type at a lit screen. A blocked agent has an orange `!` above it.
+- Drag to look around; scroll or pinch to zoom.
+- Click an agent to see what it is doing, its current task and its recent output.
+- Click a room's name sign to change that room's theme (Midnight Neon, Nordic Wood, Retro
+  Terminal, Sunset Studio) and see who is in it.
+
+The page refreshes itself every two seconds and loads nothing from the internet.
+
+### From your phone, with Tailscale
+
+Tailscale gives your devices a private network, so your phone can reach the laptop from
+anywhere without opening anything to the internet.
+
+1. Install Tailscale on the laptop (`curl -fsSL https://tailscale.com/install.sh | sh`,
+   then `sudo tailscale up`) and on your phone, signed in to the same account.
+2. On the laptop, share the app with your own devices only:
+   ```bash
+   sudo tailscale serve --bg 8000
+   ```
+   It prints an address like `https://your-laptop.your-tailnet.ts.net`.
+3. On your phone, with Tailscale switched on, open that address followed by `/office`.
+
+The whole API is reachable at that address by any device on your Tailscale account, and
+it has no login of its own. Do not use `tailscale funnel`, which would make it public.
+
 ## Upgrading from an earlier phase
 
-The database layout changes between phases and there are no migrations yet, so the board
-is reset. Memory files and repository copies in `data/` are kept.
+From schema version 3 onward (phase 2a with transcripts), upgrades keep your data:
+
+```bash
+git pull
+docker compose build
+docker compose up -d
+```
+
+Older databases cannot be upgraded and must be reset. Memory files and repository copies
+in `data/` are kept:
 
 ```bash
 docker compose down
 git pull
-cp config/seed.example.toml config/seed.toml    # then re-apply any edits you had made
 docker compose build
 docker compose run --rm api workforce reset-db --yes
 docker compose run --rm api workforce seed /config/seed.toml

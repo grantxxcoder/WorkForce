@@ -1,0 +1,213 @@
+"""What the owner can say to the bot, and what each message does. No Telegram in here."""
+
+from collections.abc import Callable
+
+from sqlmodel import Session, col, select
+
+from workforce.board.service import Board, BoardError
+from workforce.chain import OWNER
+from workforce.github.client import GitHubClient, GitHubError
+from workforce.labels import agent_label
+from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Team
+from workforce.owner import OwnerDesk
+from workforce.status import status_report
+
+HELP = """\
+Send a plain message to give the Captain new work.
+Reply to a question to answer it.
+
+/status - teams, agents and unfinished tasks
+/inbox - what is waiting on you
+/ask <question> - ask the Captain about the current state
+/answer <question id> <answer>
+/approve <task id> - merge its pull request and mark it done
+/reject <task id> <what to change>
+/retry <task id> - send a blocked task back to the stage that failed
+/cancel <task id> [reason]
+/reassign <task id> <agent name>
+/task <agent name>: <title> - create a task for one worker yourself
+/brief <team name>: <what to deliver> - brief a Team Lead directly
+/pause <team name|all> and /resume <team name|all>"""
+
+
+class CommandError(ValueError):
+    """The owner's message could not be carried out; the text is shown to them."""
+
+
+class OwnerCommands:
+    def __init__(self, session: Session, github: GitHubClient) -> None:
+        self._session = session
+        self._github = github
+        self._desk = OwnerDesk(session)
+        self._board = Board(session)
+
+    def handle(self, text: str, *, answering_question: int | None = None) -> str:
+        """Carry out one message from the owner and return the reply to show them."""
+        text = text.strip()
+        try:
+            if answering_question is not None and not text.startswith("/"):
+                return self._answer(f"{answering_question} {text}")
+            if not text.startswith("/"):
+                directive = self._desk.direct(text)
+                return f"Sent to the Captain as request {directive.id}."
+            name, _, argument = text.partition(" ")
+            handler = self._handlers().get(name.split("@")[0].lower())
+            if handler is None:
+                return f"Unknown command {name}.\n\n{HELP}"
+            return handler(argument.strip())
+        except (CommandError, BoardError, GitHubError) as exc:
+            return f"Not done: {exc}"
+
+    def _handlers(self) -> dict[str, Callable[[str], str]]:
+        return {
+            "/start": lambda _: HELP,
+            "/help": lambda _: HELP,
+            "/status": lambda _: status_report(self._session),
+            "/inbox": lambda _: self._inbox(),
+            "/ask": self._ask,
+            "/answer": self._answer,
+            "/approve": self._approve,
+            "/reject": self._reject,
+            "/retry": self._retry,
+            "/cancel": self._cancel,
+            "/reassign": self._reassign,
+            "/task": self._task,
+            "/brief": self._brief,
+            "/pause": lambda argument: self._set_paused(argument, True),
+            "/resume": lambda argument: self._set_paused(argument, False),
+        }
+
+    def _inbox(self) -> str:
+        inbox = self._desk.inbox()
+        if inbox.is_empty:
+            return "Nothing needs you right now."
+        lines: list[str] = []
+        for question in inbox.questions:
+            asker = agent_label(self._session, question.asker_id)
+            lines.append(f"Question {question.id} from {asker}: {question.text}")
+        lines += [
+            f"Sign-off: task {task.id}, {task.title}: {task.pr_url}"
+            for task in inbox.awaiting_signoff
+        ]
+        lines += [
+            f"Blocked: task {task.id}, {task.title}: {task.blocked_reason}"
+            for task in inbox.blocked
+        ]
+        lines += [f"Failed request {d.id}: {d.detail}" for d in inbox.failed_directives]
+        lines += [f"Failed brief {b.id}: {b.detail}" for b in inbox.failed_briefs]
+        return "\n\n".join(lines)
+
+    def _ask(self, argument: str) -> str:
+        if not argument:
+            raise CommandError("Say what to ask: /ask <question>")
+        self._session.add(ChatMessage(text=argument))
+        return "Asked the Captain. The reply will follow."
+
+    def _answer(self, argument: str) -> str:
+        question_id, text = _id_and_text(argument, "/answer <question id> <answer>")
+        self._desk.answer(question_id, text)
+        return f"Answered question {question_id}. The work resumes."
+
+    def _approve(self, argument: str) -> str:
+        task = self._task_awaiting_signoff(_id_only(argument, "/approve <task id>"))
+        if not task.pr_url:
+            raise CommandError(f"Task {task.id} has no pull request to merge")
+        self._github.merge_pull_request(task.pr_url)
+        self._board.transition(_pk(task), TaskStatus.DONE, actor=OWNER, detail="Merged")
+        return f"Merged and done: task {task.id}, {task.title}."
+
+    def _reject(self, argument: str) -> str:
+        task_id, feedback = _id_and_text(argument, "/reject <task id> <what to change>")
+        self._desk.request_changes(task_id, feedback)
+        return f"Task {task_id} sent back with your feedback."
+
+    def _retry(self, argument: str) -> str:
+        task = self._board.retry(_id_only(argument, "/retry <task id>"), actor=OWNER)
+        return f"Task {task.id} is back in {task.status.value}."
+
+    def _cancel(self, argument: str) -> str:
+        head, _, reason = argument.partition(" ")
+        task_id = _id_only(head, "/cancel <task id> [reason]")
+        self._desk.cancel(task_id, reason.strip())
+        return f"Task {task_id} cancelled."
+
+    def _reassign(self, argument: str) -> str:
+        task_id, name = _id_and_text(argument, "/reassign <task id> <agent name>")
+        agent = self._agent_named(name)
+        self._board.assign(task_id, _pk(agent), actor=OWNER)
+        return f"Task {task_id} is now assigned to {agent_label(self._session, agent.id)}."
+
+    def _task(self, argument: str) -> str:
+        name, title = _name_and_text(argument, "/task <agent name>: <title>")
+        agent = self._agent_named(name)
+        if agent.kind is not AgentKind.WORKER or agent.team_id is None:
+            raise CommandError(f"{agent.name} is not a worker; tasks go to workers")
+        task = self._board.create_task(team_id=agent.team_id, title=title, created_by=OWNER)
+        self._board.assign(_pk(task), _pk(agent), actor=OWNER)
+        self._board.transition(_pk(task), TaskStatus.READY, actor=OWNER)
+        return f"Created task {task.id} for {agent_label(self._session, agent.id)}."
+
+    def _brief(self, argument: str) -> str:
+        name, text = _name_and_text(argument, "/brief <team name>: <what to deliver>")
+        brief = self._desk.brief_team(_pk(self._team_named(name)), text)
+        return f"Brief {brief.id} sent to the Lead of {name}."
+
+    def _set_paused(self, argument: str, paused: bool) -> str:
+        if not argument:
+            raise CommandError("Name a team, or say all")
+        teams = (
+            list(self._session.exec(select(Team)))
+            if argument.lower() == "all"
+            else [self._team_named(argument)]
+        )
+        for team in teams:
+            team.paused = paused
+            self._session.add(team)
+        names = ", ".join(team.name for team in teams)
+        if paused:
+            return f"Paused: {names}. Jobs already running will finish; nothing new starts."
+        return f"Resumed: {names}."
+
+    def _task_awaiting_signoff(self, task_id: int) -> Task:
+        task = self._board.get_task(task_id)
+        if task.status is not TaskStatus.AWAITING_SIGNOFF:
+            raise CommandError(f"Task {task_id} is {task.status.value}, not awaiting sign-off")
+        return task
+
+    def _agent_named(self, name: str) -> Agent:
+        agent = self._session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()
+        if agent is None:
+            raise CommandError(f"There is no agent called {name.strip()!r}")
+        return agent
+
+    def _team_named(self, name: str) -> Team:
+        team = self._session.exec(select(Team).where(col(Team.name).ilike(name.strip()))).first()
+        if team is None:
+            known = ", ".join(t.name for t in self._session.exec(select(Team)))
+            raise CommandError(f"There is no team called {name.strip()!r}. Teams: {known}")
+        return team
+
+
+def _pk(row: Agent | Task | Team) -> int:
+    assert row.id is not None
+    return row.id
+
+
+def _id_only(argument: str, usage: str) -> int:
+    if not argument.strip().isdigit():
+        raise CommandError(f"Usage: {usage}")
+    return int(argument.strip())
+
+
+def _id_and_text(argument: str, usage: str) -> tuple[int, str]:
+    head, _, text = argument.partition(" ")
+    if not head.isdigit() or not text.strip():
+        raise CommandError(f"Usage: {usage}")
+    return int(head), text.strip()
+
+
+def _name_and_text(argument: str, usage: str) -> tuple[str, str]:
+    name, separator, text = argument.partition(":")
+    if not separator or not name.strip() or not text.strip():
+        raise CommandError(f"Usage: {usage}")
+    return name.strip(), text.strip()

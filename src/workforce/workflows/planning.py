@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt
-from workforce.agents.protocol import CaptainPlan, LeadPlan, parse_json
+from workforce.agents.protocol import CaptainPlan, LeadPlan
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
@@ -26,7 +26,7 @@ from workforce.models import (
     Team,
     pk,
 )
-from workforce.workflows.base import Actor, Job, Staff, load_actor
+from workforce.workflows.base import Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
 _OPEN_TASK_STATUSES = [status for status in TaskStatus if status is not TaskStatus.DONE]
@@ -93,14 +93,16 @@ class Planning:
                 chain.clarifications(directive_id=directive_id),
             )
 
-        plan = parse_json(self._consult(actor, prompt, f"directive:{directive_id}"), CaptainPlan)
+        plan = self._staff.consult(
+            actor, prompt, CaptainPlan, about=f"directive:{directive_id}"
+        ).require()
 
         with session_scope(self._engine) as session:
             directive = session.get_one(Directive, directive_id)
-            if plan.question:
+            if plan.decision == "question":
                 ChainOfCommand(session).ask(actor.agent, plan.question, directive_id=directive_id)
                 directive.status = PlanStatus.CLARIFYING
-            elif plan.assignments:
+            else:
                 for assignment in plan.assignments:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
                     if team is None or team.id is None:
@@ -114,8 +116,6 @@ class Planning:
                         )
                     )
                 directive.status = PlanStatus.PLANNED
-            else:
-                raise PlanningError("The Captain returned neither assignments nor a question")
             session.add(directive)
 
     # --- Lead: brief -> tasks ---------------------------------------------------------
@@ -145,14 +145,14 @@ class Planning:
                 chain.clarifications(brief_id=brief_id),
             )
 
-        plan = parse_json(self._consult(actor, prompt, f"brief:{brief_id}"), LeadPlan)
+        plan = self._staff.consult(actor, prompt, LeadPlan, about=f"brief:{brief_id}").require()
 
         with session_scope(self._engine) as session:
             brief = session.get_one(Brief, brief_id)
-            if plan.question:
+            if plan.decision == "question":
                 ChainOfCommand(session).ask(actor.agent, plan.question, brief_id=brief_id)
                 brief.status = PlanStatus.CLARIFYING
-            elif plan.tasks:
+            else:
                 board = Board(session)
                 for planned in plan.tasks:
                     assignee = _worker_named(session, brief.team_id, planned.assignee)
@@ -167,17 +167,9 @@ class Planning:
                     board.assign(task.id, assignee.id, actor=actor.label)
                     board.transition(task.id, TaskStatus.READY, actor=actor.label)
                 brief.status = PlanStatus.PLANNED
-            else:
-                raise PlanningError("The Lead returned neither tasks nor a question")
             session.add(brief)
 
     # --- shared -----------------------------------------------------------------------
-
-    def _consult(self, actor: Actor, prompt: str, about: str) -> str:
-        outcome = self._staff.consult(actor, prompt, about=about)
-        if not outcome.ok:
-            raise PlanningError(f"{actor.label} stopped with an error: {outcome.summary}")
-        return outcome.summary
 
     def _fail(self, model: type[Directive] | type[Brief], row_id: int, exc: Exception) -> None:
         with session_scope(self._engine) as session:

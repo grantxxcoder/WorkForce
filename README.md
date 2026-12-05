@@ -7,16 +7,16 @@ and hand it back as a pull request.
 The full design spec lives in the "Work force" Claude project as `design-spec.md`.
 First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 
-## Status: phase 2a
+## Status: phase 5
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Board, data model, one worker from task to pull request | done |
-| 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | this release |
+| 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
 | 2b | Per-team containers so agents can run code; package approval | planned |
-| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | planned |
+| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | done, not yet run live |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
-| 5 | 3D office view | planned |
+| 5 | 3D office view | this release |
 | 6 | Meetings by voice | planned |
 
 ## How work flows
@@ -54,12 +54,27 @@ is relayed back down unchanged, and the blocked work resumes by itself.
 Every agent run is recorded: who ran, what it was asked and exactly what it replied.
 Read it with `workforce log`, or watch live with `workforce log --follow`.
 
+### The office
+
+`/office` is a live 3D view: a low-poly room per team, an agent at each desk, `[ONLINE]`
+or `[OFFLINE]` on every name tag. Click an agent for its current task and recent output;
+click a room sign to change its theme. It is view-only apart from themes, works on a
+phone, and bundles three.js so nothing is loaded from the internet.
+
+### Telegram
+
+The owner can do everything from a Telegram chat with the bot: send a plain message to
+give the Captain work, reply to a question to answer it, and use commands such as
+`/status`, `/ask`, `/approve` and `/pause` (see `/help`). The bot uses long polling, so
+nothing is exposed to the internet, and it obeys only the owner's chat id. Notifications
+are held outside 07:00 to 16:00 UK time; replies to the owner's own messages are not.
+
 ### Memory
 
-Every agent and every team has a notes file under `data/memory/`. Agents add to it by
-ending a reply with a `NOTE:` or `TEAM NOTE:` line, and the notes are included the next
-time they run. When a file grows too large, the whole file is copied to a dated archive
-beside it before the oldest notes are dropped, so nothing is ever lost.
+Every agent and every team has a notes file under `data/memory/`. Agents add to it
+through the `notes` and `team_notes` fields of their reply, and the notes are included
+the next time they run. When a file grows too large, the whole file is copied to a dated
+archive beside it before the oldest notes are dropped, so nothing is ever lost.
 
 ## Governance
 
@@ -78,6 +93,10 @@ Rules are enforced in code, not left to the prompt:
   only what it actually saw. Questions and answers travel between levels word for word,
   so nobody can embellish them on the way.
 - **Reviewers only review:** a Lead cannot assign tasks to a reviewer; review is automatic.
+- **Fixed reply schemas:** every run must return one of five structures (work report,
+  verdict, answer, Lead plan, Captain plan), enforced as the model's output format and
+  validated again on arrival. See `agents/protocol.py`.
+- **Limited retries:** a blocked task can be retried at most three times.
 - **No endless loops:** work sent back three times stops and asks for a decision; a plan
   or review that cannot be used fails visibly in your inbox instead of being retried.
 - **Cost:** every run is capped by its role's `task_budget_usd` and `max_turns`, and
@@ -94,6 +113,11 @@ src/workforce/
   chain.py           chain of command: who asks whom, and how answers come back
   memory.py          notes files with archiving
   owner.py           what the owner can do: direct, answer, inbox
+  telegram/          bot loop, Telegram client, the owner's commands
+  notifications.py   what to tell the owner, and when it may be sent
+  status.py          plain-text picture of the workforce
+  office.py          what the office view shows
+  office_static/     the office page (three.js is bundled under vendor/)
   workflows/         planning, execution, review, answering (one module each)
   dispatcher.py      starts pending jobs: capped, and one per agent at a time
   agents/            policy (enforcement), prompts, reply protocol, Agent SDK runner

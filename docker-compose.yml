@@ -18,3 +18,7 @@ services:
   worker:
     <<: *common
     command: ["workforce", "worker"]
+
+  telegram:
+    <<: *common
+    command: ["workforce", "telegram"]

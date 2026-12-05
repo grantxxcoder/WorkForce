@@ -7,7 +7,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from workforce.agents.prompts import answer_prompt
-from workforce.agents.protocol import parse_reply
+from workforce.agents.protocol import Answer
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.labels import agent_label
@@ -59,17 +59,16 @@ class Answering:
                 ),
             )
 
-        outcome = self._staff.consult(actor, prompt, about=f"question:{question_id}")
-        if not outcome.ok:
-            raise RuntimeError(outcome.summary)
-        reply = parse_reply(outcome.summary)
+        reply = self._staff.consult(
+            actor, prompt, Answer, about=f"question:{question_id}"
+        ).require()
 
         with session_scope(self._engine) as session:
             question = session.get_one(Question, question_id)
-            if reply.kind == "answer":
-                ChainOfCommand(session).answer(question_id, reply.text, answered_by=actor.label)
+            if reply.decision == "answer":
+                ChainOfCommand(session).answer(question_id, reply.answer, answered_by=actor.label)
             else:
-                self._pass_up(session, question, reply.text, "escalated")
+                self._pass_up(session, question, reply.note, "escalated")
 
     def _pass_up(self, session: Session, question: Question, note: str, why: str) -> None:
         log.info("Question %s goes up a level (%s)", question.id, why)

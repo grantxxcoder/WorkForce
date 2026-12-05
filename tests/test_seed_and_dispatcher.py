@@ -4,9 +4,9 @@ import pytest
 from sqlmodel import Session, select
 
 from tests.conftest import fresh_seed
-from workforce.db import SchemaMismatchError, init_db, make_engine
+from workforce.db import SCHEMA_VERSION, SchemaMismatchError, init_db, make_engine
 from workforce.dispatcher import Dispatcher
-from workforce.models import Agent, AgentKind, Role
+from workforce.models import Activity, Agent, AgentKind, Notification, Role, Team
 from workforce.seed import SeedError, seed
 from workforce.workflows.base import Job
 
@@ -68,15 +68,39 @@ def test_roles_with_ungoverned_tools_are_rejected(engine):
         seed(session, data)
 
 
-def test_database_from_another_version_is_refused(tmp_path):
+def test_database_from_too_old_a_version_is_refused(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
     init_db(engine)
     init_db(engine)  # same version: fine
     with engine.connect() as connection:
-        connection.exec_driver_sql("PRAGMA user_version = 1")
+        connection.exec_driver_sql("PRAGMA user_version = 2")
         connection.commit()
     with pytest.raises(SchemaMismatchError, match="reset-db"):
         init_db(engine)
+
+
+def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
+    """Rebuild what version 3 looked like, then check the upgrade."""
+    with engine.connect() as connection:
+        for column in ("paused", "theme"):
+            connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
+        for table in ("notification", "chatmessage", "activity"):
+            connection.exec_driver_sql(f"DROP TABLE {table}")
+        connection.exec_driver_sql("PRAGMA user_version = 3")
+        connection.commit()
+
+    init_db(engine)
+
+    with Session(engine) as session:
+        teams = session.exec(select(Team).order_by(Team.id)).all()
+        assert [(team.name, team.paused, team.theme) for team in teams] == [
+            ("Alpha", False, "midnight-neon"),
+            ("Beta", False, "midnight-neon"),
+        ]
+        assert len(session.exec(select(Agent)).all()) == 6
+        assert session.exec(select(Notification)).all() == []
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA user_version").scalar_one() == SCHEMA_VERSION
 
 
 class FakeWorkflow:
@@ -131,5 +155,32 @@ def test_dispatcher_takes_workflows_in_priority_order(engine):
     urgent, routine = FakeWorkflow(("urgent", 1)), FakeWorkflow(("routine", 2))
     dispatcher = Dispatcher(engine, [urgent, routine], max_running=1, poll_interval=0.01)
     dispatcher.tick()
-    assert (urgent.started, routine.started) == (["urgent"], [])
     finish(dispatcher, urgent)
+    assert (urgent.started, routine.started) == (["urgent"], [])
+
+
+def test_running_jobs_are_visible_as_activity_and_cleared_afterwards(engine, ids):
+    seen: list[list[tuple[int, str]]] = []
+
+    class Peeking:
+        done = False
+
+        def pending(self, _session: Session) -> list[Job]:
+            return (
+                []
+                if self.done
+                else [Job("qa:7", ids.quinn, self.run), Job("skip:1", None, self.run)]
+            )
+
+        def run(self) -> None:
+            self.done = True
+            with Session(engine) as session:
+                seen.append([(a.agent_id, a.about) for a in session.exec(select(Activity))])
+
+    dispatcher = Dispatcher(engine, [Peeking()], max_running=1, poll_interval=0.01)
+    dispatcher.tick()
+    dispatcher.wait_idle()
+
+    assert seen[0] == [(ids.quinn, "qa:7")]
+    with Session(engine) as session:
+        assert session.exec(select(Activity)).all() == []

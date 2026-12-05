@@ -27,8 +27,11 @@ from workforce.memory import MemoryStore
 from workforce.models import TaskStatus, Transcript, pk
 from workforce.owner import OwnerDesk
 from workforce.seed import seed_from_file
+from workforce.telegram.bot import TelegramBot
+from workforce.telegram.client import TelegramClient
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
+from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
@@ -179,6 +182,49 @@ def add_task(
 
 
 @app.command()
+def telegram() -> None:
+    """Run the Telegram bot: your messages in, notifications out."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its request log contains the token
+    settings = get_settings()
+    stop = _stop_on_signal()
+    if not settings.telegram_bot_token or not settings.telegram_owner_chat_id:
+        logging.warning(
+            "Telegram is not configured. Set WORKFORCE_TELEGRAM_BOT_TOKEN and "
+            "WORKFORCE_TELEGRAM_OWNER_CHAT_ID, then restart. Idle until then."
+        )
+        stop.wait()
+        return
+    engine = _engine(settings)
+    http = httpx.Client(timeout=30)
+    github = GitHubClient(http, build_token_provider(settings, http), settings.github_api_url)
+    client = TelegramClient(http, settings.telegram_bot_token)
+    TelegramBot(engine, client, github, settings).run_forever(stop)
+
+
+@app.command("telegram-chat-id")
+def telegram_chat_id() -> None:
+    """Print the chat id of whoever messages the bot next. Used once during setup."""
+    settings = get_settings()
+    if not settings.telegram_bot_token:
+        raise typer.BadParameter("Set WORKFORCE_TELEGRAM_BOT_TOKEN first.")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    client = TelegramClient(httpx.Client(timeout=30), settings.telegram_bot_token)
+    typer.echo("Send any message to your bot in Telegram now. Waiting up to 60 seconds...")
+    for incoming in client.get_updates(offset=0, timeout=60):
+        typer.echo(f"WORKFORCE_TELEGRAM_OWNER_CHAT_ID={incoming.chat_id}")
+        return
+    typer.echo("No message arrived. Check the token and try again.")
+
+
+def _stop_on_signal() -> threading.Event:
+    stop = threading.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
+    return stop
+
+
+@app.command()
 def worker() -> None:
     """Run the dispatcher: starts agents when there is work, until interrupted."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -207,13 +253,11 @@ def worker() -> None:
         [
             Answering(engine, staff),
             Review(engine, staff),
+            Briefing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),
         ],
         max_running=settings.max_running_agents,
         poll_interval=settings.poll_interval_seconds,
     )
-    stop = threading.Event()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, lambda *_: stop.set())
-    dispatcher.run_forever(stop)
+    dispatcher.run_forever(_stop_on_signal())

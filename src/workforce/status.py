@@ -1,0 +1,61 @@
+"""A plain-text picture of the workforce right now, built from the database alone."""
+
+from sqlmodel import Session, col, select
+
+from workforce.chain import ChainOfCommand
+from workforce.labels import agent_label, format_label
+from workforce.models import Agent, Project, Role, Task, TaskStatus, Team
+from workforce.owner import OwnerDesk
+
+_ACTIVE = [
+    TaskStatus.IN_PROGRESS,
+    TaskStatus.IN_QA,
+    TaskStatus.IN_LEAD_REVIEW,
+    TaskStatus.AWAITING_SIGNOFF,
+    TaskStatus.BLOCKED,
+    TaskStatus.READY,
+    TaskStatus.BACKLOG,
+]
+
+
+def status_report(session: Session) -> str:
+    """Teams, who is on them, every unfinished task, and what is waiting on the owner."""
+    lines: list[str] = []
+    chain = ChainOfCommand(session)
+    captain = chain.captain()
+    if captain is not None:
+        lines.append(f"Captain: {agent_label(session, captain.id)}")
+    for team in session.exec(select(Team).order_by(col(Team.id))):
+        project = session.get_one(Project, team.project_id)
+        state = " [PAUSED]" if team.paused else ""
+        lines.append(f"\nTeam {team.name}{state} ({team.type.value}, project {project.name})")
+        members = session.exec(
+            select(Agent, Role)
+            .join(Role, col(Role.id) == col(Agent.role_id))
+            .where(Agent.team_id == team.id)
+            .order_by(col(Agent.id))
+        )
+        lines.append("  Members: " + ", ".join(format_label(a, r) for a, r in members))
+        tasks = list(
+            session.exec(
+                select(Task)
+                .where(Task.team_id == team.id, col(Task.status).in_(_ACTIVE))
+                .order_by(col(Task.id))
+            )
+        )
+        if not tasks:
+            lines.append("  No unfinished tasks.")
+        for task in tasks:
+            who = agent_label(session, task.assignee_id) if task.assignee_id else "unassigned"
+            lines.append(f"  #{task.id} [{task.status.value}] {task.title} ({who})")
+
+    inbox = OwnerDesk(session).inbox()
+    waiting = (
+        len(inbox.questions)
+        + len(inbox.awaiting_signoff)
+        + len(inbox.blocked)
+        + len(inbox.failed_directives)
+        + len(inbox.failed_briefs)
+    )
+    lines.append(f"\nWaiting on the owner: {waiting} item(s).")
+    return "\n".join(lines).strip()

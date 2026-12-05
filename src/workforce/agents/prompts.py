@@ -1,17 +1,8 @@
 """Prompt assembly. Kept short on purpose: every token here is paid on every run."""
 
-from workforce.agents.protocol import (
-    ANSWER_PREFIX,
-    APPROVE,
-    CHANGES_PREFIX,
-    ESCALATE_PREFIX,
-    NOTE_PREFIX,
-    QUESTION_PREFIX,
-    TEAM_NOTE_PREFIX,
-)
 from workforce.models import Agent, Role, Task
 
-_STANDING_RULES = f"""\
+_STANDING_RULES = """\
 Standing rules:
 - Act only on what you were asked. You have no authority to widen the scope.
 - Report only what is written in this conversation or what you read with your own tools
@@ -19,9 +10,11 @@ Standing rules:
   actually perform or see. If you cannot verify something, say that you cannot.
 - If something is ambiguous, do not guess. Ask one level up, in the way your task explains.
 - Spend as few tokens as possible: read only what you need and keep replies short.
-- Memory: to keep a durable fact for future work, add a line starting "{NOTE_PREFIX}" (for
-  yourself) or "{TEAM_NOTE_PREFIX}" (for your whole team). At most two, and only when the
-  fact will matter again."""
+- Always reply in the required structured format. Fill every field; use an empty string
+  or empty list where a field does not apply. Put nothing outside it.
+- Memory: to keep a durable fact for future work, put it in "notes" (for yourself) or
+  "team_notes" (for your whole team). At most two, and only when the fact will matter
+  again; otherwise leave both empty."""
 
 _OPERATING_MODEL = """\
 How this workplace runs (true for everyone; plan, ask and answer accordingly):
@@ -91,9 +84,8 @@ def task_prompt(task: Task, clarifications: Clarifications, feedback: list[str])
         + "\n".join(f"- {item}" for item in feedback)
         if feedback
         else "",
-        "When finished, reply with a short summary of what you changed and why. "
-        f'If you cannot proceed without guessing, reply only with "{QUESTION_PREFIX}" '
-        "followed by your question.",
+        'When finished, set status to "done" and summarise what you changed and why. If you '
+        'cannot proceed without guessing, change nothing, set status to "question" and ask.',
     )
 
 
@@ -104,8 +96,8 @@ def qa_prompt(task: Task, diff: str) -> str:
         f"The change:\n{diff}",
         "Check that the change does what the task asks, is correct, and stays in scope. "
         "The checkout you can read is the author's branch.",
-        f'Reply with "{APPROVE}" and a one-paragraph report, or "{CHANGES_PREFIX}" followed '
-        "by a specific list of what must change.",
+        'Decide "approve" with a one-paragraph report, or "changes" with a specific list of '
+        "what must change.",
     )
 
 
@@ -115,8 +107,8 @@ def lead_review_prompt(task: Task, qa_report: str) -> str:
         f"The author's summary:\n{task.summary}",
         f"QA report:\n{qa_report}" if qa_report else "No QA review was done.",
         "Rely on the reports; open files only if something looks wrong.",
-        f'Reply with "{APPROVE}" and one sentence, or "{CHANGES_PREFIX}" followed by a '
-        "specific list of what must change.",
+        'Decide "approve" with one sentence, or "changes" with a specific list of what must '
+        "change.",
     )
 
 
@@ -129,10 +121,9 @@ def answer_prompt(
         _qa(clarifications),
         "Answer only if you are sure from what is written here or what you can read "
         "yourself. Never guess.",
-        f'Reply with "{ANSWER_PREFIX}" and the answer. If you cannot answer, reply with just '
-        f'"{ESCALATE_PREFIX}": the question is then passed to your superior word for word. '
-        f'You may add one short line after "{ESCALATE_PREFIX}:" stating a fact you know for '
-        "certain that would help them; otherwise add nothing.",
+        'Decide "answer" and give the answer. If you cannot, decide "escalate": the question '
+        "is then passed to your superior word for word. You may add one short note stating "
+        "a fact you know for certain that would help them; otherwise leave the note empty.",
     )
 
 
@@ -143,9 +134,7 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
         f"Your teams:\n{teams}",
         "Decide which teams this needs and write each a self-contained brief. Involve only "
         "the teams that are needed. If the request is unclear, ask the owner one question.",
-        "Reply with JSON only, in one of these shapes:\n"
-        '{"assignments": [{"team": "<team name>", "brief": "<what the team must deliver>"}]}\n'
-        '{"question": "<one question for the owner>"}',
+        'Decide "plan" and list the assignments, or decide "question" and ask.',
     )
 
 
@@ -162,7 +151,15 @@ def lead_plan_prompt(
         "Create only tasks that change files: reviewing happens automatically and reviewers "
         "take no tasks. Describe what the files must contain, not which commands to run. "
         "If the brief is unclear, ask one question instead.",
-        "Reply with JSON only, in one of these shapes:\n"
-        '{"tasks": [{"title": "<short>", "description": "<precise>", "assignee": "<name>"}]}\n'
-        '{"question": "<one question for your superior>"}',
+        'Decide "plan" and list the tasks, or decide "question" and ask.',
+    )
+
+
+def chat_prompt(message: str, status_report: str) -> str:
+    return _join(
+        f"The owner says to you:\n{message}",
+        f"Current state of the workforce (this is everything you know):\n{status_report}",
+        "Reply to the owner briefly and plainly, using only the facts above. If the answer "
+        "is not in them, say that you do not know. If the owner is asking for new work to "
+        "be done, tell them to send it as a plain message (not with /ask) so you can plan it.",
     )

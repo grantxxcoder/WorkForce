@@ -1,0 +1,106 @@
+"""Turns things that need the owner into messages, and decides when they may be sent."""
+
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+from sqlmodel import Session, col, select
+
+from workforce.chain import ChainOfCommand
+from workforce.labels import agent_label
+from workforce.models import ChatMessage, ChatStatus, Notification, NotificationStatus, utcnow
+from workforce.owner import OwnerDesk
+
+
+class Notifier:
+    def __init__(
+        self, session: Session, *, notify_from: time, notify_until: time, timezone: str
+    ) -> None:
+        self._session = session
+        self._from = notify_from
+        self._until = notify_until
+        self._zone = ZoneInfo(timezone)
+
+    def collect(self) -> int:
+        """Queue a notification for everything new that needs the owner. Returns how many."""
+        inbox = OwnerDesk(self._session).inbox()
+        chain = ChainOfCommand(self._session)
+        created = 0
+        for question in inbox.questions:
+            asker = agent_label(self._session, question.asker_id)
+            created += self._queue(
+                f"question:{question.id}",
+                f"QUESTION {question.id} from {asker}, about {chain.about(question)}:\n\n"
+                f"{question.text}\n\nReply to this message to answer.",
+                question_id=question.id,
+            )
+        for task in inbox.awaiting_signoff:
+            created += self._queue(
+                f"signoff:{task.id}:{task.review_rounds}:{task.updated_at.isoformat()}",
+                f"READY FOR SIGN-OFF: task {task.id}, {task.title}\n{task.pr_url}\n\n"
+                f"/approve {task.id} to merge it, or /reject {task.id} <what to change>",
+            )
+        for task in inbox.blocked:
+            created += self._queue(
+                f"blocked:{task.id}:{task.updated_at.isoformat()}",
+                f"BLOCKED: task {task.id}, {task.title}\n{task.blocked_reason}\n\n"
+                f"/retry {task.id} or /cancel {task.id}",
+            )
+        for directive in inbox.failed_directives:
+            created += self._queue(
+                f"failed-directive:{directive.id}",
+                f"COULD NOT PLAN your request {directive.id}: {directive.text}\n{directive.detail}",
+            )
+        for brief in inbox.failed_briefs:
+            created += self._queue(
+                f"failed-brief:{brief.id}",
+                f"COULD NOT PLAN brief {brief.id}: {brief.text}\n{brief.detail}",
+            )
+        for chat in self._session.exec(
+            select(ChatMessage).where(col(ChatMessage.status) != ChatStatus.OPEN)
+        ):
+            captain = chain.captain()
+            speaker = agent_label(self._session, captain.id) if captain else "Captain"
+            created += self._queue(f"chat:{chat.id}", f"{speaker}: {chat.reply}", urgent=True)
+        return created
+
+    def due(self, now: datetime | None = None) -> list[Notification]:
+        """Pending notifications that may be sent at ``now``, oldest first."""
+        query = (
+            select(Notification)
+            .where(Notification.status == NotificationStatus.PENDING)
+            .order_by(col(Notification.id))
+        )
+        if not self.within_hours(now or utcnow()):
+            query = query.where(col(Notification.urgent).is_(True))
+        return list(self._session.exec(query))
+
+    def within_hours(self, now: datetime) -> bool:
+        local = now.astimezone(self._zone).time()
+        return self._from <= local < self._until
+
+    def mark_sent(self, notification: Notification, telegram_message_id: int) -> None:
+        notification.status = NotificationStatus.SENT
+        notification.telegram_message_id = telegram_message_id
+        notification.sent_at = utcnow()
+        self._session.add(notification)
+
+    def question_for_message(self, telegram_message_id: int) -> int | None:
+        """Which question a Telegram message announced, so a reply to it can answer it."""
+        query = select(Notification.question_id).where(
+            Notification.telegram_message_id == telegram_message_id
+        )
+        return self._session.exec(query).first()
+
+    def _queue(
+        self, key: str, text: str, *, urgent: bool = False, question_id: int | None = None
+    ) -> int:
+        exists = self._session.exec(
+            select(Notification.id).where(Notification.dedupe_key == key)
+        ).first()
+        if exists is not None:
+            return 0
+        self._session.add(
+            Notification(dedupe_key=key, text=text, urgent=urgent, question_id=question_id)
+        )
+        self._session.flush()
+        return 1

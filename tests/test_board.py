@@ -101,3 +101,19 @@ def test_retry_returns_a_task_to_the_stage_it_was_blocked_in(board, ids):
         board.transition(task_id, status, actor="x")
     board.transition(task_id, S.BLOCKED, actor="Lena", detail="no verdict")
     assert board.retry(task_id, actor="owner").status is S.IN_LEAD_REVIEW
+
+
+def test_a_task_can_be_retried_only_three_times(board, ids):
+    task_id = ready_task(board, ids.alpha, ids.ada)
+    for attempt in range(3):
+        board.transition(task_id, S.IN_PROGRESS, actor="Ada")
+        board.transition(task_id, S.BLOCKED, actor="Ada", detail=f"boom {attempt}")
+        board.retry(task_id, actor="owner")
+    board.transition(task_id, S.IN_PROGRESS, actor="Ada")
+    board.transition(task_id, S.BLOCKED, actor="Ada", detail="boom again")
+
+    with pytest.raises(BoardError, match="retried 3 times, which is the limit"):
+        board.retry(task_id, actor="owner")
+    assert board.get_task(task_id).status is S.BLOCKED
+    retries = [event.detail for event in board.events(task_id) if event.kind == "retry"]
+    assert retries == ["1 of 3", "2 of 3", "3 of 3"]
