@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { OrbitControls } from "/office/static/vendor/OrbitControls.js";
 
 const POLL_MS = 2000;
-const ROOM = { width: 11, depth: 9, wall: 3.2, gap: 2.5 };
+const ROOM = { width: 11, depth: 9, wall: 4.3, gap: 2.5 };
+const BOARD_Y = 2.75; // high on the back wall, clear of the monitors and heads
 // Side by side on a wide screen; one behind the other on a phone held upright.
 const roomsPerRow = () => (innerWidth < innerHeight ? 1 : 3);
 const MONO = 'ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace';
@@ -26,6 +27,12 @@ const THEMES = {
     body: 0xff7a59, rug: 0xb5485d, screen: 0xffe2a8,
   },
 };
+// Each agent gets its own colour: its shirt in the room and the stripe on its cards.
+const AGENT_COLOURS = [
+  0xff6b6b, 0x4dabf7, 0xffd43b, 0x69db7c, 0xda77f2, 0xff922b, 0x38d9a9, 0xf783ac, 0xa9e34b, 0x748ffc,
+];
+const agentColour = (id) => AGENT_COLOURS[(id ?? 0) % AGENT_COLOURS.length];
+const css = (value) => `#${value.toString(16).padStart(6, "0")}`;
 const CAPTAIN_THEME_KEY = "workforce.captainTheme";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -140,6 +147,159 @@ const agentLabelLines = (agent) => [
     : { text: "[OFFLINE]", font: `700 34px ${MONO}`, color: "#ff5468", glow: "#ff5468" },
 ];
 
+// ---------------------------------------------------------------- the wall board
+const BOARD = { width: 6.8, height: 2.3, px: 1360, py: 460, header: 60, pad: 10, cardH: 54, gap: 8 };
+const BOARD_ROWS = Math.floor((BOARD.py - BOARD.header - BOARD.pad) / (BOARD.cardH + BOARD.gap));
+
+/** A kanban board drawn on a wall. Cards slide to their new column when a task moves. */
+class WallBoard {
+  constructor(accent) {
+    this.accent = css(accent);
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = BOARD.px;
+    this.canvas.height = BOARD.py;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(BOARD.width, BOARD.height),
+      new THREE.MeshBasicMaterial({ map: this.texture }),
+    );
+    this.cards = new Map(); // task id -> { x, y, tx, ty, alpha, width, card }
+    this.columns = [];
+    this.dirty = true;
+  }
+
+  update(columns) {
+    this.columns = columns;
+    const columnWidth = BOARD.px / columns.length;
+    const seen = new Set();
+    columns.forEach((column, index) => {
+      const extra = column.cards.length - BOARD_ROWS;
+      const shown = extra > 0 || column.hidden ? BOARD_ROWS - 1 : BOARD_ROWS;
+      column.more = Math.max(0, column.cards.length - shown) + (column.hidden || 0);
+      column.cards.slice(0, shown).forEach((card, row) => {
+        const tx = index * columnWidth + BOARD.pad;
+        const ty = BOARD.header + row * (BOARD.cardH + BOARD.gap);
+        let entry = this.cards.get(card.id);
+        if (!entry) {
+          entry = { x: tx, y: ty, alpha: 0 };
+          this.cards.set(card.id, entry);
+        }
+        Object.assign(entry, { tx, ty, card, width: columnWidth - BOARD.pad * 2 });
+        seen.add(card.id);
+      });
+    });
+    for (const id of [...this.cards.keys()]) if (!seen.has(id)) this.cards.delete(id);
+    this.dirty = true;
+  }
+
+  tick(dt) {
+    let moving = false;
+    for (const entry of this.cards.values()) {
+      const dx = entry.tx - entry.x;
+      const dy = entry.ty - entry.y;
+      entry.moving = Math.abs(dx) + Math.abs(dy) > 0.5;
+      if (!entry.moving && entry.alpha >= 1) continue;
+      moving = true;
+      if (reducedMotion) {
+        Object.assign(entry, { x: entry.tx, y: entry.ty, alpha: 1, moving: false });
+      } else {
+        const ease = 1 - Math.exp(-dt * 5);
+        entry.x += dx * ease;
+        entry.y += dy * ease;
+        entry.alpha = Math.min(1, entry.alpha + dt * 3);
+      }
+    }
+    if (moving || this.dirty) this.draw();
+    this.dirty = false;
+  }
+
+  draw() {
+    const ctx = this.canvas.getContext("2d");
+    const columnWidth = BOARD.px / Math.max(1, this.columns.length);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#11141d";
+    ctx.fillRect(0, 0, BOARD.px, BOARD.py);
+    ctx.textBaseline = "middle";
+    this.columns.forEach((column, index) => {
+      const x = index * columnWidth;
+      if (index) {
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.fillRect(x - 1, 8, 2, BOARD.py - 16);
+      }
+      ctx.font = `700 26px ${MONO}`;
+      ctx.fillStyle = this.accent;
+      ctx.textAlign = "left";
+      ctx.fillText(column.label.toUpperCase(), x + BOARD.pad + 4, BOARD.header / 2);
+      ctx.fillStyle = "#8f98ab";
+      ctx.textAlign = "right";
+      ctx.fillText(String(column.cards.length + (column.hidden || 0)), x + columnWidth - BOARD.pad - 4,
+        BOARD.header / 2);
+      if (column.more) {
+        ctx.font = `600 22px ${MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(`+${column.more} more`, x + BOARD.pad + 4,
+          BOARD.header + (BOARD_ROWS - 1) * (BOARD.cardH + BOARD.gap) + BOARD.cardH / 2);
+      }
+    });
+    const entries = [...this.cards.values()].sort((a, b) => Number(a.moving) - Number(b.moving));
+    for (const entry of entries) this.drawCard(ctx, entry);
+    this.texture.needsUpdate = true;
+  }
+
+  drawCard(ctx, entry) {
+    const { x, y, width, card, alpha, moving } = entry;
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = moving ? "rgba(0,0,0,0.7)" : "transparent";
+    ctx.shadowBlur = moving ? 22 : 0;
+    ctx.shadowOffsetY = moving ? 8 : 0;
+    ctx.fillStyle = moving ? "#323a52" : "#232838";
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, BOARD.cardH, 10);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = card.assignee_id ? css(agentColour(card.assignee_id)) : "#5c6475";
+    ctx.beginPath();
+    ctx.roundRect(x, y, 12, BOARD.cardH, [10, 0, 0, 10]);
+    ctx.fill();
+    if (card.blocked) {
+      ctx.strokeStyle = "#ff5468";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, width - 4, BOARD.cardH - 4, 9);
+      ctx.stroke();
+    }
+    ctx.font = "600 20px system-ui, sans-serif";
+    ctx.fillStyle = "#eef1f7";
+    ctx.textAlign = "left";
+    const lines = wrapTwoLines(ctx, `#${card.id} ${card.title}`, width - 32);
+    const top = y + BOARD.cardH / 2 - (lines.length - 1) * 11.5 + 1;
+    lines.forEach((line, index) => ctx.fillText(line, x + 22, top + index * 23));
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Break text over at most two lines; the second is shortened if there is more. */
+function wrapTwoLines(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  const words = text.split(" ");
+  let first = "";
+  while (words.length && ctx.measureText(`${first} ${words[0]}`.trim()).width <= maxWidth) {
+    first = `${first} ${words.shift()}`.trim();
+  }
+  if (!first) return [fit(ctx, text, maxWidth)]; // one very long word
+  return [first, fit(ctx, words.join(" "), maxWidth)];
+}
+
+/** Shorten text with an ellipsis until it fits `maxWidth` in the current font. */
+function fit(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let cut = text.length;
+  while (cut > 1 && ctx.measureText(`${text.slice(0, cut)}...`).width > maxWidth) cut -= 1;
+  return `${text.slice(0, cut).trimEnd()}...`;
+}
+
 // ---------------------------------------------------------------- building rooms
 const rooms = new Map(); // room id -> { group, agents: Map(agent id -> figure) }
 const figures = new Map(); // agent id -> figure
@@ -189,7 +349,17 @@ function buildRoom(room, index) {
   group.add(sign);
   pickable.push(sign);
 
-  const entry = { group, agents: new Map() };
+  const board = new WallBoard(theme.accent);
+  board.mesh.position.set(0.6, BOARD_Y, -depth / 2 + 0.2);
+  board.mesh.userData.boardRoomId = room.id;
+  board.update(room.board);
+  const frame = box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a));
+  frame.position.set(0.6, BOARD_Y, -depth / 2 + 0.15);
+  group.add(frame);
+  group.add(board.mesh);
+  pickable.push(board.mesh);
+
+  const entry = { group, agents: new Map(), board };
   room.agents.forEach((agent, seat) => {
     const figure = buildDesk(agent, theme, seat, room.agents.length);
     group.add(figure.group);
@@ -225,7 +395,7 @@ function buildDesk(agent, theme, seat, count) {
   const person = new THREE.Group();
   person.position.set(0, 0, 0.95);
   const skin = flat(0xf0c8a0);
-  const clothes = flat(agent.kind === "worker" ? theme.body : theme.accent);
+  const clothes = flat(agentColour(agent.id));
   person.add(box(0.7, 0.12, 0.7, flat(0x2a2d38), 0, 0.55, 0)); // chair seat
   person.add(box(0.7, 0.8, 0.1, flat(0x2a2d38), 0, 1.0, 0.36)); // chair back
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.75, 6), clothes);
@@ -334,6 +504,7 @@ function render(data) {
     framed = true;
   }
   for (const room of data.rooms) {
+    rooms.get(room.id)?.board.update(room.board);
     for (const agent of room.agents) {
       const figure = figures.get(agent.id);
       if (figure) applyAgent(figure, agent);
@@ -411,7 +582,6 @@ function roomPanel(room) {
   const current = room.theme || localStorage.getItem(CAPTAIN_THEME_KEY) || "sunset-studio";
   const swatches = state.themes.map((key) => {
     const theme = THEMES[key];
-    const css = (value) => `#${value.toString(16).padStart(6, "0")}`;
     return `<button type="button" data-theme="${key}" aria-pressed="${key === current}">
       <span class="swatch" style="background:linear-gradient(135deg, ${css(theme.wall)} 50%,
         ${css(theme.accent)} 50%)"></span>${theme.label}</button>`;
@@ -426,10 +596,32 @@ function roomPanel(room) {
     <h3>Who is here</h3><ul class="members">${members}</ul>`;
 }
 
+function boardPanel(room) {
+  const title = room.id === "captain" ? "All teams" : escapeHtml(room.name);
+  const columns = room.board.map((column) => {
+    const cards = column.cards.map((card) => {
+      const who = card.assignee_id ? findAgent(card.assignee_id)?.label : null;
+      return `<li class="${card.blocked ? "stuck" : ""}"
+          style="border-left-color:${card.assignee_id ? css(agentColour(card.assignee_id)) : "#5c6475"}">
+        <span class="text">#${card.id} ${escapeHtml(card.title)}</span>
+        <span class="meta">${escapeHtml(who || "unassigned")}${card.blocked ? " &middot; BLOCKED" : ""}</span>
+      </li>`;
+    }).join("");
+    const more = column.hidden ? `<p class="none">+${column.hidden} older</p>` : "";
+    return `<h3>${column.label} &middot; ${column.cards.length + (column.hidden || 0)}</h3>
+      ${cards ? `<ul class="log cards">${cards}</ul>` : '<p class="none">Nothing here.</p>'}${more}`;
+  }).join("");
+  return `<h2>${title}</h2><p class="role">Task board</p>${columns}`;
+}
+
 function renderPanel() {
   const body = document.getElementById("panel-body");
   const scroll = document.getElementById("panel").scrollTop;
-  if (selected.kind === "agent") {
+  if (selected.kind === "board") {
+    const room = state.rooms.find((candidate) => candidate.id === selected.id);
+    if (!room) return closePanel();
+    body.innerHTML = boardPanel(room);
+  } else if (selected.kind === "agent") {
     const agent = findAgent(selected.id);
     if (!agent) return closePanel();
     body.innerHTML = agentPanel(agent);
@@ -493,16 +685,21 @@ canvas.addEventListener("pointerup", (event) => {
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(pickable, false)[0];
   if (!hit) return;
-  const { agentId, roomId } = hit.object.userData;
+  const { agentId, roomId, boardRoomId } = hit.object.userData;
   if (agentId !== undefined) select("agent", agentId);
   else if (roomId !== undefined) select("room", roomId);
+  else if (boardRoomId !== undefined) select("board", boardRoomId);
 });
 
 // ---------------------------------------------------------------- animation
 const timer = new THREE.Clock();
+const scratch = new THREE.Vector3();
+let time = 0;
 
 function animate() {
-  const time = timer.getElapsedTime();
+  const dt = Math.min(timer.getDelta(), 0.1);
+  time += dt;
+  for (const room of rooms.values()) room.board.tick(dt);
   for (const figure of figures.values()) {
     const t = time * 9 + figure.phase;
     if (figure.state === "working" && !reducedMotion) {
@@ -519,10 +716,18 @@ function animate() {
     if (figure.alert.visible && !reducedMotion) {
       figure.alert.position.y = 2.55 + Math.sin(time * 4 + figure.phase) * 0.08;
     }
+    // Name tags fade as the camera comes close, so they never hide the wall board.
+    const distance = camera.position.distanceTo(figure.label.getWorldPosition(scratch));
+    figure.label.material.opacity = THREE.MathUtils.clamp((distance - 6) / 6, 0, 1);
   }
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
+}
+
+function toScreen(object) {
+  const point = object.getWorldPosition(new THREE.Vector3()).project(camera);
+  return { x: ((point.x + 1) / 2) * innerWidth, y: ((1 - point.y) / 2) * innerHeight };
 }
 
 // A small handle for scripting the view (used by its tests).
@@ -530,8 +735,20 @@ window.workforceOffice = {
   select,
   closePanel,
   screenPositionOf(agentId) {
-    const point = figures.get(agentId).head.getWorldPosition(new THREE.Vector3()).project(camera);
-    return { x: ((point.x + 1) / 2) * innerWidth, y: ((1 - point.y) / 2) * innerHeight };
+    return toScreen(figures.get(agentId).head);
+  },
+  screenPositionOfBoard(roomId) {
+    return toScreen(rooms.get(roomId).board.mesh);
+  },
+  isBoardMoving(roomId) {
+    return [...rooms.get(roomId).board.cards.values()].some((entry) => entry.moving);
+  },
+  /** Move the camera to face one room's wall board. */
+  faceBoard(roomId) {
+    const centre = rooms.get(roomId).board.mesh.getWorldPosition(new THREE.Vector3());
+    controls.target.copy(centre);
+    camera.position.set(centre.x, centre.y + 0.6, centre.z + 7.2);
+    controls.update();
   },
 };
 

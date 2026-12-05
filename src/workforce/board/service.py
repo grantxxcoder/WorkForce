@@ -127,16 +127,16 @@ class Board:
                 "Fix the cause and create a new task, or cancel this one."
             )
         self.log(task, actor, "retry", f"{retries + 1} of {MAX_RETRIES}")
-        came_from = next(
-            (
-                event.detail.split(" -> ")[0]
-                for event in reversed(self.events(task_id))
-                if event.kind == "status" and " -> blocked" in event.detail
-            ),
-            S.IN_PROGRESS.value,
-        )
-        stage = S(came_from) if came_from in (S.IN_QA, S.IN_LEAD_REVIEW) else S.READY
+        came_from = self.blocked_from(task_id)
+        stage = came_from if came_from in (S.IN_QA, S.IN_LEAD_REVIEW) else S.READY
         return self.transition(task_id, stage, actor=actor, detail="Retry")
+
+    def blocked_from(self, task_id: int) -> TaskStatus:
+        """The stage a blocked task was in when it got stuck, read from its history."""
+        for event in reversed(self.events(task_id)):
+            if event.kind == "status" and " -> blocked" in event.detail:
+                return S(event.detail.split(" -> ")[0])
+        return S.IN_PROGRESS
 
     def with_status(self, status: TaskStatus) -> list[Task]:
         query = select(Task).where(Task.status == status).order_by(col(Task.id))

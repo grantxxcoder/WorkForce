@@ -122,6 +122,7 @@ def test_the_office_page_and_its_files_are_served(api):
         assert api.get(f"/office/static/{path}").status_code == 200, path
     script = api.get("/office/static/office.js").text
     assert "[ONLINE]" in script and "[OFFLINE]" in script
+    assert "class WallBoard" in script and "boardRoomId" in script
     assert all(theme in script for theme in THEMES)
     assert "http://" not in script and "https://" not in script  # nothing is loaded from outside
 
@@ -135,3 +136,53 @@ def test_a_room_theme_can_be_changed_and_is_remembered(api, engine, ids):
 
     assert api.post(f"/office/teams/{ids.alpha}/theme", json={"text": "beige"}).status_code == 409
     assert api.post("/office/teams/99/theme", json={"text": "nordic-wood"}).status_code == 404
+
+
+def cards(state: dict, room: int) -> dict[str, list[int]]:
+    return {c["key"]: [card["id"] for card in c["cards"]] for c in state["rooms"][room]["board"]}
+
+
+def test_wall_boards_fold_states_into_five_columns(engine, ids):
+    with Session(engine) as session:
+        give_task(session, ids, ids.ada, "Backlog")
+        give_task(session, ids, ids.ada, "Ready", S.READY)
+        give_task(session, ids, ids.bo, "Doing", S.READY, S.IN_PROGRESS)
+        give_task(session, ids, ids.ada, "QA", S.READY, S.IN_PROGRESS, S.IN_QA)
+        give_task(session, ids, ids.ada, "Lead", S.READY, S.IN_PROGRESS, S.IN_QA, S.IN_LEAD_REVIEW)
+        give_task(session, ids, ids.ada, "Stuck in QA", S.READY, S.IN_PROGRESS, S.IN_QA, S.BLOCKED)
+        cancelled = give_task(session, ids, ids.ada, "Dropped", S.READY)
+        Board(session).transition(cancelled, S.CANCELLED, actor="owner")
+        other = Board(session).create_task(team_id=ids.beta, title="Beta work", created_by="o")
+        session.commit()
+        state = office_state(session)
+
+    alpha = state["rooms"][1]["board"]
+    assert [(c["key"], c["label"]) for c in alpha] == [
+        ("todo", "To do"),
+        ("doing", "Doing"),
+        ("review", "Review"),
+        ("signoff", "Sign-off"),
+        ("done", "Done"),
+    ]
+    assert cards(state, 1) == {
+        "todo": [1, 2],
+        "doing": [3],
+        "review": [4, 5, 6],
+        "signoff": [],
+        "done": [],
+    }
+    stuck = alpha[2]["cards"][2]
+    assert (stuck["blocked"], stuck["status"], stuck["assignee_id"]) == (True, "blocked", ids.ada)
+    assert cards(state, 2)["todo"] == [other.id]
+    # The Captain's wall shows every team's work together.
+    assert cards(state, 0)["todo"] == [1, 2, other.id] and cards(state, 0)["review"] == [4, 5, 6]
+
+
+def test_done_keeps_only_the_most_recent_five(engine, ids):
+    path = (S.READY, S.IN_PROGRESS, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.DONE)
+    with Session(engine) as session:
+        finished = [give_task(session, ids, ids.ada, f"T{n}", *path) for n in range(7)]
+        session.commit()
+        done = office_state(session)["rooms"][1]["board"][4]
+    assert [card["id"] for card in done["cards"]] == finished[:1:-1]  # newest first
+    assert done["hidden"] == 2
