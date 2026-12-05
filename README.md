@@ -57,7 +57,8 @@ Read it with `workforce log`, or watch live with `workforce log --follow`.
 ### The office
 
 `/office` is a live 3D view: a low-poly room per team, an agent at each desk, `[ONLINE]`
-or `[OFFLINE]` on every name tag. Click an agent for its current task and recent output;
+or `[OFFLINE]` on every name tag, and a task board on each room's wall whose cards slide
+between columns as work progresses. Click an agent for its current task and recent output;
 click a room sign to change its theme. It is view-only apart from themes, works on a
 phone, and bundles three.js so nothing is loaded from the internet.
 

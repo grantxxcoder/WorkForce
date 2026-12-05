@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
-from workforce.board.service import BoardError, NotFoundError
+from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.labels import format_label
 from workforce.models import (
     Activity,
@@ -17,6 +17,7 @@ from workforce.models import (
     TaskStatus,
     Team,
     Transcript,
+    pk,
 )
 from workforce.owner import OwnerDesk
 
@@ -38,6 +39,16 @@ _JOB_PHRASES = {
     "question": "Answering question #{id}",
     "chat": "Talking to the owner",
 }
+# The wall board folds the nine task states into five columns.
+BOARD_COLUMNS: tuple[tuple[str, str, tuple[TaskStatus, ...]], ...] = (
+    ("todo", "To do", (TaskStatus.BACKLOG, TaskStatus.READY)),
+    ("doing", "Doing", (TaskStatus.IN_PROGRESS,)),
+    ("review", "Review", (TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW)),
+    ("signoff", "Sign-off", (TaskStatus.AWAITING_SIGNOFF,)),
+    ("done", "Done", (TaskStatus.DONE,)),
+)
+_COLUMN_OF = {status: key for key, _, statuses in BOARD_COLUMNS for status in statuses}
+_DONE_SHOWN = 5
 _LOG_ENTRIES = 8
 _EXCERPT_CHARS = 700
 _REPLY_FIELDS = ("summary", "question", "report", "answer", "note", "message")
@@ -52,6 +63,44 @@ def set_theme(session: Session, team_id: int, theme: str) -> Team:
     team.theme = theme
     session.add(team)
     return team
+
+
+def wall_board(session: Session, team_id: int | None = None) -> list[dict[str, Any]]:
+    """The cards for a wall board: one team's tasks, or every team's when ``team_id`` is None.
+
+    A blocked task stays in the column where it got stuck. Cancelled tasks are left off,
+    and only the most recently finished few are kept under Done.
+    """
+    board = Board(session)
+    query = select(Task).where(col(Task.status) != TaskStatus.CANCELLED).order_by(col(Task.id))
+    if team_id is not None:
+        query = query.where(Task.team_id == team_id)
+    columns: dict[str, list[dict[str, Any]]] = {key: [] for key, _, _ in BOARD_COLUMNS}
+    finished: list[Task] = []
+    for task in session.exec(query):
+        if task.status is TaskStatus.DONE:
+            finished.append(task)
+            continue
+        blocked = task.status is TaskStatus.BLOCKED
+        stage = board.blocked_from(pk(task)) if blocked else task.status
+        columns[_COLUMN_OF.get(stage, "todo")].append(_card(task, blocked))
+    finished.sort(key=lambda task: task.updated_at, reverse=True)
+    columns["done"] = [_card(task, False) for task in finished[:_DONE_SHOWN]]
+    return [
+        {"key": key, "label": label, "cards": columns[key], "hidden": 0}
+        | ({"hidden": max(0, len(finished) - _DONE_SHOWN)} if key == "done" else {})
+        for key, label, _ in BOARD_COLUMNS
+    ]
+
+
+def _card(task: Task, blocked: bool) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "title": task.title,
+        "assignee_id": task.assignee_id,
+        "status": task.status.value,
+        "blocked": blocked,
+    }
 
 
 def describe_job(about: str) -> str:
@@ -87,6 +136,7 @@ def office_state(session: Session) -> dict[str, Any]:
                 "theme": None,
                 "paused": False,
                 "agents": captains,
+                "board": wall_board(session),  # the Captain sees every team's work
             }
         )
     for team in session.exec(select(Team).order_by(col(Team.id))):
@@ -98,6 +148,7 @@ def office_state(session: Session) -> dict[str, Any]:
                 "theme": team.theme,
                 "paused": team.paused,
                 "agents": members(team.id),
+                "board": wall_board(session, team.id),
             }
         )
 

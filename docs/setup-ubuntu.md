@@ -164,6 +164,10 @@ Open http://127.0.0.1:8000/office in a browser on this machine.
 - Working agents type at a lit screen. A blocked agent has an orange `!` above it.
 - Drag to look around; scroll or pinch to zoom.
 - Click an agent to see what it is doing, its current task and its recent output.
+- Every room has a task board on its back wall with five columns: To do, Doing, Review,
+  Sign-off and Done (the latest five). Cards slide across as tasks progress, carry the
+  colour of the agent they belong to, and get a red edge when blocked. The board in the
+  Captain's office shows every team's tasks together. Click a board to read it in full.
 - Click a room's name sign to change that room's theme (Midnight Neon, Nordic Wood, Retro
   Terminal, Sunset Studio) and see who is in it.
 
