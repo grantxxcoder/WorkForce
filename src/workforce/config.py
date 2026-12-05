@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     notify_from: time = time(7, 0)
     notify_until: time = time(16, 0)
     timezone: str = "Europe/London"
+    # Where the office "is", for the weather outside its windows. Default: London.
+    office_latitude: float = 51.5074
+    office_longitude: float = -0.1278
 
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced

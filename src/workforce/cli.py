@@ -30,6 +30,7 @@ from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
 from workforce.memory import MemoryStore
 from workforce.models import TaskStatus, Transcript, pk
+from workforce.office_life import Weather
 from workforce.owner import OwnerDesk
 from workforce.reports import signoff_reports, task_report
 from workforce.sandbox.client import SandboxClient
@@ -84,7 +85,13 @@ def reset_db(yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion."
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Run the board API."""
     settings = get_settings()
-    app_ = create_app(_engine(settings), monthly_cap_usd=settings.monthly_cap_usd)
+    weather = Weather(httpx.Client(timeout=6), settings.office_latitude, settings.office_longitude)
+    app_ = create_app(
+        _engine(settings),
+        monthly_cap_usd=settings.monthly_cap_usd,
+        timezone=settings.timezone,
+        weather=weather,
+    )
     uvicorn.run(app_, host=host, port=port)
 
 

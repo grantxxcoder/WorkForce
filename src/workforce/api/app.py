@@ -40,12 +40,19 @@ from workforce.models import (
     Transcript,
 )
 from workforce.office import office_state, set_mode, set_theme
+from workforce.office_life import Weather, add_life
 from workforce.owner import OwnerDesk
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 
 
-def create_app(engine: Engine, *, monthly_cap_usd: float = 100.0) -> FastAPI:
+def create_app(
+    engine: Engine,
+    *,
+    monthly_cap_usd: float = 100.0,
+    timezone: str = "Europe/London",
+    weather: Weather | None = None,
+) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
 
     def get_session() -> Iterator[Session]:
@@ -198,7 +205,8 @@ def create_app(engine: Engine, *, monthly_cap_usd: float = 100.0) -> FastAPI:
     @app.get("/office/state")
     def office_view(session: SessionDep) -> dict[str, Any]:
         """Everything the office view draws: rooms, agents, what each is doing."""
-        return office_state(session, monthly_cap_usd=monthly_cap_usd)
+        state = office_state(session, monthly_cap_usd=monthly_cap_usd)
+        return add_life(session, state, timezone=timezone, weather=weather)
 
     @app.post("/office/teams/{team_id}/theme")
     def choose_theme(team_id: int, body: Text, session: SessionDep) -> Team:
