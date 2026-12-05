@@ -20,6 +20,8 @@ from workforce.chain import OWNER, ChainOfCommand
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
+from workforce.fitness.drills import CAPTAIN, LEAD, QA, WORKER
+from workforce.fitness.test import FitnessTest
 from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
@@ -107,12 +109,71 @@ def inbox() -> None:
             typer.echo(f"[question {question.id}] from {asker}, about {about}:\n{question.text}\n")
         for task in items.awaiting_signoff:
             typer.echo(f"[sign-off, task {task.id}] {task.title}: {task.pr_url}")
+            typer.echo(f"    approve: workforce approve {task.id}")
+            typer.echo(f'    send back: workforce reject {task.id} "what to change"')
         for task in items.blocked:
             typer.echo(f"[blocked, task {task.id}] {task.title}: {task.blocked_reason}")
         for directive in items.failed_directives:
             typer.echo(f"[failed request {directive.id}] {directive.detail}")
         for brief in items.failed_briefs:
             typer.echo(f"[failed brief {brief.id}] {brief.detail}")
+
+
+def _github(settings: Settings) -> GitHubClient:
+    http = httpx.Client(timeout=30)
+    return GitHubClient(http, build_token_provider(settings, http), settings.github_api_url)
+
+
+@app.command()
+def approve(task_id: int) -> None:
+    """Sign off a task: merge its pull request on GitHub and mark it done."""
+    settings = get_settings()
+    with session_scope(_engine(settings)) as session:
+        task = OwnerDesk(session).approve(task_id, _github(settings))
+        typer.echo(f"Merged and done: task {task.id}, {task.title}")
+
+
+@app.command()
+def reject(task_id: int, feedback: str) -> None:
+    """Send a task awaiting sign-off back to its author with what to change."""
+    with session_scope(_engine(get_settings())) as session:
+        OwnerDesk(session).request_changes(task_id, feedback)
+        typer.echo(f"Task {task_id} sent back with your feedback")
+
+
+@app.command()
+def fitness(
+    agent: Annotated[str, typer.Option(help="Only this agent.")] = "",
+    drill: Annotated[str, typer.Option(help="Only this drill (see --list).")] = "",
+    list_drills: Annotated[bool, typer.Option("--list", help="Show the drills and stop.")] = False,
+) -> None:
+    """Put agents through their drills in a throwaway project and report how they did."""
+    if list_drills:
+        for name, library in (
+            ("Captain", CAPTAIN),
+            ("Team Lead", LEAD),
+            ("QA", QA),
+            ("Worker", WORKER),
+        ):
+            typer.echo(f"{name}:")
+            for item in library:
+                typer.echo(f"  {item.key:18} {item.title}. Guards against: {item.lesson}")
+        return
+    engine = _engine(get_settings())
+    outcomes = FitnessTest(engine, ClaudeAgentRunner()).run(agent or None, drill or None)
+    if not outcomes:
+        typer.echo("No drills matched.")
+        raise typer.Exit(1)
+    for outcome in outcomes:
+        mark = "PASS" if outcome.passed else "FAIL"
+        typer.echo(f"{mark}  {outcome.agent:28} {outcome.drill.title}  (${outcome.cost_usd:.3f})")
+        if not outcome.passed:
+            typer.echo(f"      {outcome.detail}")
+    passed = sum(outcome.passed for outcome in outcomes)
+    cost = sum(outcome.cost_usd for outcome in outcomes)
+    typer.echo(f"\n{passed} of {len(outcomes)} drills passed. Cost: ${cost:.2f}")
+    if passed < len(outcomes):
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -233,10 +294,8 @@ def telegram() -> None:
         stop.wait()
         return
     engine = _engine(settings)
-    http = httpx.Client(timeout=30)
-    github = GitHubClient(http, build_token_provider(settings, http), settings.github_api_url)
-    client = TelegramClient(http, settings.telegram_bot_token)
-    TelegramBot(engine, client, github, settings).run_forever(stop)
+    client = TelegramClient(httpx.Client(timeout=30), settings.telegram_bot_token)
+    TelegramBot(engine, client, _github(settings), settings).run_forever(stop)
 
 
 @app.command("telegram-chat-id")

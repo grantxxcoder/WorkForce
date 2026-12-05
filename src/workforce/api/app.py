@@ -31,6 +31,7 @@ from workforce.models import (
     Agent,
     Brief,
     Directive,
+    DrillResult,
     Project,
     Question,
     Task,
@@ -180,6 +181,14 @@ def create_app(engine: Engine, *, monthly_cap_usd: float = 100.0) -> FastAPI:
             .limit(min(limit, 200))
         )
         return list(session.exec(query))
+
+    @app.get("/fitness")
+    def fitness_results(session: SessionDep) -> list[DrillResult]:
+        """Each agent's most recent result on each drill."""
+        latest: dict[tuple[int, str], DrillResult] = {}
+        for result in session.exec(select(DrillResult).order_by(col(DrillResult.id))):
+            latest[(result.agent_id, result.drill)] = result
+        return list(latest.values())
 
     @app.get("/office", include_in_schema=False)
     def office_page() -> FileResponse:

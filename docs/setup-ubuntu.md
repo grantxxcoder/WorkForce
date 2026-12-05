@@ -240,5 +240,24 @@ docker compose up -d
 | Who said what? | `docker compose run --rm api workforce log` (add `--follow` to watch live) |
 | Apply seed changes | `docker compose run --rm api workforce seed /config/seed.toml` |
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |
+| Sign off a task | `docker compose run --rm api workforce approve 5` (merges the pull request, marks it done) |
+| Send a task back | `docker compose run --rm api workforce reject 5 "what to change"` |
+| Fitness test | `docker compose run --rm api workforce fitness` (see below) |
+
+## Fitness test
+
+Puts each agent through short drills in a throwaway practice repository and marks the
+result pass or fail. It never touches your real repositories, the board or agent notes.
+Each drill is capped at 0.50 USD and 15 turns, so a full run costs real tokens: start
+with one agent.
+
+```bash
+docker compose run --rm api workforce fitness --list          # the drills, no cost
+docker compose run --rm api workforce fitness --agent Quinn   # one agent
+docker compose run --rm api workforce fitness --agent Ada --drill worker-scope
+docker compose run --rm api workforce fitness                 # everyone
+```
+
+Past results: `curl http://127.0.0.1:8000/fitness`.
 
 The API listens on this machine only. Remote access over Tailscale arrives in a later phase.
