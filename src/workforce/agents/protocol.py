@@ -59,6 +59,9 @@ class WorkReport(Reply):
         return self._require(bool(self.summary.strip()), "summary is empty")
 
 
+MAX_CHECKS = 5
+
+
 class Verdict(Reply):
     """A reviewer's decision on finished work."""
 
@@ -70,9 +73,16 @@ class Verdict(Reply):
         description="When approving: a short report of what you checked. When requesting "
         "changes: a specific list of what must change."
     )
+    checks: list[str] = Field(
+        default_factory=list,
+        description="Only when asked for: short steps the owner can do himself to see that "
+        "the change works, one action each. Otherwise leave empty.",
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
+        # Trimmed here rather than in the schema, which must stay within what models accept.
+        self.checks = [check.strip() for check in self.checks if check.strip()][:MAX_CHECKS]
         return self._require(
             self.decision == "approve" or bool(self.report.strip()),
             "decision is changes but report does not say what must change",

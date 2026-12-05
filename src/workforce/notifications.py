@@ -9,6 +9,7 @@ from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label
 from workforce.models import ChatMessage, ChatStatus, Notification, NotificationStatus, utcnow
 from workforce.owner import OwnerDesk
+from workforce.reports import task_report
 
 
 class Notifier:
@@ -36,7 +37,7 @@ class Notifier:
         for task in inbox.awaiting_signoff:
             created += self._queue(
                 f"signoff:{task.id}:{task.review_rounds}:{task.updated_at.isoformat()}",
-                f"READY FOR SIGN-OFF: task {task.id}, {task.title}\n{task.pr_url}\n\n"
+                f"READY FOR SIGN-OFF\n{task_report(self._session, task)}\n\n"
                 f"/approve {task.id} to merge it, or /reject {task.id} <what to change>",
             )
         for task in inbox.blocked:

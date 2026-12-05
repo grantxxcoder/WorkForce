@@ -55,6 +55,7 @@ class Planning:
                     f"brief:{brief.id}",
                     lead.id if lead else None,
                     partial(self.plan_brief, pk(brief)),
+                    brief.urgent,
                 )
             )
         for directive in _open(session, Directive):
@@ -63,6 +64,7 @@ class Planning:
                     f"directive:{directive.id}",
                     captain.id if captain else None,
                     partial(self.plan_directive, pk(directive)),
+                    directive.urgent,
                 )
             )
         return jobs
@@ -113,6 +115,7 @@ class Planning:
                             team_id=team.id,
                             text=assignment.brief,
                             created_by=actor.label,
+                            urgent=directive.urgent,
                         )
                     )
                 directive.status = PlanStatus.PLANNED
@@ -162,6 +165,7 @@ class Planning:
                         description=planned.description,
                         created_by=actor.label,
                         brief_id=brief_id,
+                        urgent=brief.urgent,
                     )
                     assert task.id is not None and assignee.id is not None
                     board.assign(task.id, assignee.id, actor=actor.label)

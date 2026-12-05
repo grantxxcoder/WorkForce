@@ -11,6 +11,8 @@ from workforce.agents.protocol import Verdict
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
+from workforce.github.client import GitHubError
+from workforce.labels import agent_label
 from workforce.models import Agent, Project, Role, Task, TaskStatus, pk
 from workforce.workflows.base import Actor, Job, Staff, load_actor
 
@@ -28,16 +30,12 @@ class Review:
         jobs: list[Job] = []
         for task in board.with_status(S.IN_LEAD_REVIEW):
             lead = chain.lead_of(task.team_id)
-            jobs.append(
-                Job(
-                    f"lead-review:{task.id}", lead.id if lead else None, partial(self.run, pk(task))
-                )
-            )
+            run = partial(self.run, pk(task))
+            jobs.append(Job(f"lead-review:{task.id}", lead.id if lead else None, run, task.urgent))
         for task in board.with_status(S.IN_QA):
             reviewer = _reviewer_for(session, task)
-            jobs.append(
-                Job(f"qa:{task.id}", reviewer.id if reviewer else None, partial(self.run, pk(task)))
-            )
+            run = partial(self.run, pk(task))
+            jobs.append(Job(f"qa:{task.id}", reviewer.id if reviewer else None, run, task.urgent))
         return jobs
 
     def run(self, task_id: int) -> None:
@@ -102,7 +100,11 @@ class Review:
         assert task.id is not None and task.assignee_id is not None
         if verdict.approved:
             board.log(task, name, kind, verdict.report)
+            if kind == "qa" and verdict.checks:
+                board.log(task, name, "checks", "\n".join(verdict.checks))
             board.transition(task.id, next_status, actor=name, detail="Approved")
+            if next_status is S.AWAITING_SIGNOFF:
+                self._put_checks_on_pull_request(session, task)
             return
         task.review_rounds += 1
         board.log(task, name, "feedback", verdict.report)
@@ -117,6 +119,22 @@ class Review:
             f"{reason}. Latest feedback: {verdict.report}\nHow should this task proceed?",
             task_id=task.id,
         )
+
+    def _put_checks_on_pull_request(self, session: Session, task: Task) -> None:
+        """Best effort: the checklist is also in the inbox, so a GitHub failure is not fatal."""
+        checks = Board(session).checks(pk(task))
+        if not checks or not task.pr_url or task.assignee_id is None:
+            return
+        author = agent_label(session, task.assignee_id)
+        body = f"Task #{task.id}, by {author}.\n\n{task.summary}\n\n{checklist(checks)}"
+        try:
+            self._staff.deps.github.update_pull_request_body(task.pr_url, body)
+        except GitHubError:
+            log.warning("Could not add the checklist to %s", task.pr_url, exc_info=True)
+
+
+def checklist(checks: list[str]) -> str:
+    return "## To check yourself\n" + "\n".join(f"- [ ] {check}" for check in checks)
 
 
 def _reviewer_for(session: Session, task: Task) -> Agent | None:

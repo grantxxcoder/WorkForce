@@ -300,7 +300,9 @@ def test_each_event_is_announced_once_with_what_to_do_next(engine, ids):
         session.commit()
     assert texts[0].startswith("QUESTION 1 from Cap (Captain), about no specific item:")
     assert texts[0].endswith("Reply to this message to answer.")
-    assert f"{PR}\n\n/approve 1 to merge it, or /reject 1 <what to change>" in texts[1]
+    assert texts[1].startswith("READY FOR SIGN-OFF\nTask 1: Add greeting [awaiting_signoff]")
+    assert f"Pull request: {PR}" in texts[1]
+    assert texts[1].endswith("/approve 1 to merge it, or /reject 1 <what to change>")
     assert texts[2].endswith("boom\n\n/retry 2 or /cancel 2")
     assert get(engine, Notification, 1).question_id == question
 

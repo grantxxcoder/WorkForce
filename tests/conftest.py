@@ -129,13 +129,15 @@ def shorthand(model: type, text: str) -> dict | None:
     """Translate the terse replies tests are written in into the real reply schema.
 
     ``"APPROVE: fine"``, ``"CHANGES: x"``, ``"QUESTION: x"``, ``"ANSWER: x"``, ``"ESCALATE"``,
-    a JSON plan, and ``NOTE:`` / ``TEAM NOTE:`` lines. Anything else is returned as ``None``
-    and reaches the system as an unstructured reply, as a misbehaving model's would.
+    a JSON plan, and ``NOTE:`` / ``TEAM NOTE:`` / ``CHECK:`` lines. Anything else is returned as
+    ``None`` and reaches the system as an unstructured reply, as a misbehaving model's would.
     """
-    notes, team_notes, lines = [], [], []
+    notes, team_notes, checks, lines = [], [], [], []
     for line in text.splitlines():
         if line.startswith("TEAM NOTE:"):
             team_notes.append(line.removeprefix("TEAM NOTE:").strip())
+        elif line.startswith("CHECK:"):
+            checks.append(line.removeprefix("CHECK:").strip())
         elif line.startswith("NOTE:"):
             notes.append(line.removeprefix("NOTE:").strip())
         else:
@@ -154,7 +156,7 @@ def shorthand(model: type, text: str) -> dict | None:
         return {**base, "status": "done", "summary": body, "question": ""}
     if model is Verdict:
         if body.startswith("APPROVE"):
-            return {**base, "decision": "approve", "report": after("APPROVE")}
+            return {**base, "decision": "approve", "report": after("APPROVE"), "checks": checks}
         if body.startswith("CHANGES:"):
             return {**base, "decision": "changes", "report": after("CHANGES:")}
     if model is Answer:
