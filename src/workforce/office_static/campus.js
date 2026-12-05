@@ -124,9 +124,10 @@ function winterDressing(length) {
     treeAt.add(bauble);
   }
   treeAt.add(blob(0.24, glow(GOLD, 1.6), 0, 5.15, 0));
-  made.add(at(treeAt, -6.2, 0, -1.6));
-  for (const [x, colour] of [[-5.0, 0xc0392b], [-7.3, 0x2e86c1], [-6.0, 0xf2c14e]]) {
-    made.add(box(0.6, 0.5, 0.6, flat(colour), x, 0.25, -0.2 + (x % 1)), box(0.62, 0.52, 0.12, flat(0xffffff), x, 0.25, -0.2 + (x % 1)));
+  // At the far end of the atrium, clear of the lanes people and the badger walk.
+  made.add(at(treeAt, 0, 0, 19.8));
+  for (const [x, colour] of [[-1.3, 0xc0392b], [1.2, 0x2e86c1], [0.2, 0xf2c14e]]) {
+    made.add(box(0.6, 0.5, 0.6, flat(colour), x, 0.25, 21.6), box(0.62, 0.52, 0.12, flat(0xffffff), x, 0.25, 21.6));
   }
   const count = Math.max(8, Math.round(length / 1.6));
   for (const x of [-9.2, 9.2]) {
@@ -148,7 +149,7 @@ export function buildCommons(theme, length, month) {
   const made = new THREE.Group();
   const width = 20;
   const start = -8;
-  const reach = Math.max(length, 22) + 4; // long enough for the terrace at the far end
+  const reach = Math.max(length, 26) + 6; // long enough for the terrace and the tree
   made.add(box(width, 0.2, reach, flat(STONE), 0, -0.14, start + reach / 2));
   for (let line = 0; line < Math.floor(reach / 4); line += 1) {
     made.add(box(width, 0.02, 0.08, flat(STONE_2), 0, -0.03, start + 2 + line * 4));
