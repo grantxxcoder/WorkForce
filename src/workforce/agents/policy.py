@@ -1,5 +1,6 @@
 """Deterministic limits on what an agent may touch. Prompts ask; this enforces."""
 
+from collections.abc import Sequence
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
@@ -26,13 +27,37 @@ def unsupported_tools(tools: list[str]) -> list[str]:
     return sorted(set(tools) - SUPPORTED_TOOLS)
 
 
-def in_scope(relative_path: str, write_scope: list[str]) -> bool:
+NEVER_WRITABLE = (
+    ".env",
+    ".env.local",
+    ".env.production",
+    "*.pem",
+    "*.key",
+)
+"""Files that hold secrets. No role may write them, whatever its scope says."""
+
+
+def _matches(relative_path: str, patterns: Sequence[str]) -> bool:
     """Match against shell-style globs. ``*`` also crosses directory separators."""
+    name = relative_path.rsplit("/", 1)[-1]
+    return any(fnmatch(relative_path, p) or fnmatch(name, p) for p in patterns)
+
+
+def in_scope(relative_path: str, write_scope: list[str], protected: Sequence[str] = ()) -> bool:
+    """Inside the role's write scope, not a secrets file, and not protected from this role.
+
+    ``protected`` holds the project's protected patterns for a role that may not edit
+    them, and is empty for one that may.
+    """
+    if _matches(relative_path, NEVER_WRITABLE) or _matches(relative_path, protected):
+        return False
     return any(fnmatch(relative_path, pattern) for pattern in write_scope)
 
 
-def out_of_scope(paths: list[str], write_scope: list[str]) -> list[str]:
-    return [path for path in paths if not in_scope(path, write_scope)]
+def out_of_scope(
+    paths: list[str], write_scope: list[str], protected: Sequence[str] = ()
+) -> list[str]:
+    return [path for path in paths if not in_scope(path, write_scope, protected)]
 
 
 def check_tool_call(
@@ -42,6 +67,7 @@ def check_tool_call(
     worktree: Path,
     write_scope: list[str],
     can_run: bool = False,
+    protected: Sequence[str] = (),
 ) -> str | None:
     """Return why a tool call is refused, or ``None`` if it is allowed."""
     if tool_name == REPLY_TOOL or (tool_name == RUN_TOOL_CALL and can_run):
@@ -60,6 +86,10 @@ def check_tool_call(
         relative = resolved.relative_to(root).as_posix()
         if relative == ".git" or relative.startswith(".git/"):
             return "The .git directory is off limits."
+        if tool_name in WRITE_TOOLS and _matches(relative, NEVER_WRITABLE):
+            return f"{relative} may hold secrets. No agent may write it."
+        if tool_name in WRITE_TOOLS and _matches(relative, protected):
+            return f"{relative} is a protected file. Only a Configurator may change it."
         if tool_name in WRITE_TOOLS and not in_scope(relative, write_scope):
             return f"{relative} is outside your write scope ({', '.join(write_scope)})."
     return None

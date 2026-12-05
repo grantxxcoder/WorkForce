@@ -149,6 +149,13 @@ class Staff:
             timeout_seconds=self.deps.check_timeout_seconds,
         )
 
+    @staticmethod
+    def protected_from(actor: Actor) -> tuple[str, ...]:
+        """The project's protected files, unless this agent's role may edit them."""
+        if actor.project is None or actor.role.config_editor:
+            return ()
+        return tuple(actor.project.protected)
+
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
         with session_scope(self._engine) as session:
@@ -162,6 +169,8 @@ class Staff:
             lessons=lessons,
             checks=sorted(self.checks_for(actor).commands),
             owner_style=style,
+            protected=self.protected_from(actor),
+            all_protected=tuple(actor.project.protected) if actor.project else (),
         )
 
     def consult(

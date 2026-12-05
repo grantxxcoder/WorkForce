@@ -40,6 +40,7 @@ class AgentRequest:
     budget_usd: float
     reply_model: type[BaseModel]
     checks: Checks = field(default_factory=Checks)
+    protected: tuple[str, ...] = ()  # project files this agent may not change
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,7 @@ def _path_guard(request: AgentRequest, can_run: bool = False) -> Any:
             worktree=request.worktree,
             write_scope=request.write_scope,
             can_run=can_run,
+            protected=request.protected,
         )
         if reason is None:
             return {}

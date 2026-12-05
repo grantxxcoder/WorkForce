@@ -8,6 +8,9 @@ repo_name = "GymGrowth"
 default_branch = "main"   # must match the repo's default branch
 # Optional: let agents whose role has the "Run" tool run these checks, by name, in a
 # sealed sandbox. You install the dependencies yourself with `sandbox-setup`.
+# Optional: files only a role with `config_editor = true` may change. Files that hold
+# secrets (.env, *.pem, *.key) can never be written by any agent.
+# protected = ["package.json", "package-lock.json", "tsconfig.json", "vite.config.*", ".github/*"]
 # setup_command = "npm ci"
 # deps = ["node_modules"]
 # [projects.checks]

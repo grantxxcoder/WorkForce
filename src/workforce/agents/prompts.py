@@ -54,6 +54,8 @@ def build_system_prompt(
     lessons: Sequence[str] = (),
     checks: Sequence[str] = (),
     owner_style: str = "",
+    protected: Sequence[str] = (),
+    all_protected: Sequence[str] = (),
 ) -> str:
     sections = [
         f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
@@ -66,6 +68,7 @@ def build_system_prompt(
         f"You may only modify files matching: {', '.join(role.write_scope)}"
         if role.write_scope
         else "",
+        _describe_protected(role, protected, all_protected),
         "Lessons from training. Follow them:\n" + "\n".join(f"- {text}" for text in lessons)
         if lessons
         else "",
@@ -80,6 +83,22 @@ def build_system_prompt(
         f"{_NOTES_WARNING}\n\nYour team's notes:\n{team_notes}" if team_notes else "",
     ]
     return "\n\n".join(section for section in sections if section)
+
+
+def _describe_protected(role: Role, protected: Sequence[str], everything: Sequence[str]) -> str:
+    if role.config_editor and everything:
+        return (
+            f"You are the only one who may change this project's protected files: "
+            f"{', '.join(everything)}. Every change is reviewed and signed off by the owner."
+        )
+    if not protected:
+        return ""
+    return (
+        f"Protected files: {', '.join(protected)}. You cannot change them, even inside your "
+        "write scope; only a Configurator can. If your task needs one changed, do the rest "
+        "and say exactly what change is needed and why. Planners: give such changes to the "
+        "team's Configurator as a separate task, or ask for one."
+    )
 
 
 def _describe_tools(role: Role, checks: Sequence[str] = ()) -> str:

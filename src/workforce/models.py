@@ -68,6 +68,8 @@ class Project(SQLModel, table=True):
     # How the owner installs dependencies for the sandbox, and what that creates.
     setup_command: str = ""
     deps: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # Files only a role marked ``config_editor`` may change, as shell-style patterns.
+    protected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
 
 
 class Team(SQLModel, table=True):
@@ -93,6 +95,7 @@ class Role(SQLModel, table=True):
     write_scope: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     internet: bool = False
     can_review: bool = False
+    config_editor: bool = False  # may change the project's protected files
     model: str
     task_budget_usd: float = 5.0
     max_turns: int = 40
