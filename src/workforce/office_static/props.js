@@ -285,6 +285,10 @@ export function kettlebells(theme) {
     handle.position.set(x, size * 1.75, 0);
     made.add(blob(size, flat(index === 1 ? theme.accent : DARK), x, size, 0), handle);
   });
+  made.userData.spots = [
+    { x: -0.5, z: 0.95, face: 0, pose: "stand" },
+    { x: 0.6, z: -0.95, face: Math.PI, pose: "stand" },
+  ];
   return made;
 }
 
