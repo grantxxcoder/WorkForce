@@ -296,6 +296,50 @@ docker compose logs --tail 40 worker | docker compose run --rm -T api workforce 
 An error report goes ahead of any work still waiting to start, at every level. Work an
 agent is already doing is never interrupted.
 
+## Letting agents run checks (the sandbox)
+
+Agents can run a project's own checks, such as its type checker or tests, but only the
+commands you list, by name. They run in a separate `sandbox` container that has no
+internet, no secrets, 2 CPU cores, 2 GB of memory and a 10 minute limit per check.
+
+1. In `config/seed.toml`, add the checks to the project, and `"Run"` to the roles that
+   should use them (usually the engineer and QA):
+
+```toml
+[[projects]]
+name = "GymGrowth"
+# ...existing lines...
+setup_command = "npm ci"
+deps = ["node_modules"]
+[projects.checks]
+lint = "npm run lint"
+build = "npm run build"
+
+# in each role that should run checks:
+allowed_tools = ["Read", "Glob", "Grep", "Edit", "Write", "Run"]
+```
+
+2. Apply it and start the sandbox:
+
+```bash
+mkdir -p data/deps data/worktrees
+docker compose build
+docker compose run --rm api workforce seed /config/seed.toml
+docker compose up -d
+```
+
+3. Install the project's dependencies for the sandbox. This is the only step that uses
+   the internet, and only you can run it. It installs exactly what the lock file on the
+   default branch pins:
+
+```bash
+docker compose run --rm sandbox-setup GymGrowth
+```
+
+Run step 3 again whenever the project's dependencies change on the default branch.
+Agents cannot install packages. A task that needs a new package will fail its checks
+until you have merged the change and run step 3 again.
+
 ## Training: learning from failures
 
 Needs a Coach in `seed.toml` (see `config/seed.example.toml`: the `Coach` role and the

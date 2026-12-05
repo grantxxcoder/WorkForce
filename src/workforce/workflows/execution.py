@@ -111,6 +111,7 @@ class Execution:
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=WorkReport,
+                    checks=self._staff.checks_for(actor),
                 ),
                 WorkReport,
                 about=f"task:{task.id}",

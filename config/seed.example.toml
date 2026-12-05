@@ -6,6 +6,13 @@ name = "GymGrowth"
 repo_owner = "grantxxcoder"
 repo_name = "GymGrowth"
 default_branch = "main"   # must match the repo's default branch
+# Optional: let agents whose role has the "Run" tool run these checks, by name, in a
+# sealed sandbox. You install the dependencies yourself with `sandbox-setup`.
+# setup_command = "npm ci"
+# deps = ["node_modules"]
+# [projects.checks]
+# lint = "npm run lint"
+# build = "npm run build"
 
 [[teams]]
 name = "GymGrowth Dev"
@@ -14,7 +21,7 @@ project = "GymGrowth"
 max_agents = 5
 
 # --- Roles: reusable templates -------------------------------------------------------
-# allowed_tools may only contain Read, Glob, Grep, Edit, Write. An empty list means the
+# allowed_tools may only contain Read, Glob, Grep, Edit, Write, Run. An empty list means the
 # role only thinks and replies. write_scope uses shell-style globs; "*" also crosses
 # directories (for example "docs/*"). Leave it empty for roles that never change files.
 

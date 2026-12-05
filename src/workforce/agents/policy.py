@@ -6,7 +6,12 @@ from typing import Any
 
 READ_TOOLS = frozenset({"Read", "Glob", "Grep"})
 WRITE_TOOLS = frozenset({"Write", "Edit"})
-SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS
+RUN_TOOL = "Run"
+"""Runs one of the project's checks, chosen by name from a list the owner wrote, inside
+the sandbox. The agent supplies no command and no path, so there is nothing to bypass."""
+RUN_TOOL_CALL = "mcp__workforce__run_check"  # the name the runtime gives our Run tool
+
+SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS | {RUN_TOOL}
 """Tools whose every path argument is checked below. Anything else is refused,
 because a tool we cannot inspect (a shell, for example) could bypass the scope."""
 
@@ -31,10 +36,15 @@ def out_of_scope(paths: list[str], write_scope: list[str]) -> list[str]:
 
 
 def check_tool_call(
-    tool_name: str, tool_input: dict[str, Any], *, worktree: Path, write_scope: list[str]
+    tool_name: str,
+    tool_input: dict[str, Any],
+    *,
+    worktree: Path,
+    write_scope: list[str],
+    can_run: bool = False,
 ) -> str | None:
     """Return why a tool call is refused, or ``None`` if it is allowed."""
-    if tool_name == REPLY_TOOL:
+    if tool_name == REPLY_TOOL or (tool_name == RUN_TOOL_CALL and can_run):
         return None
     if tool_name not in SUPPORTED_TOOLS:
         return f"The tool {tool_name} is not permitted for this role."

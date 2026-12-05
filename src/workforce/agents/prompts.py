@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 
+from workforce.agents.policy import RUN_TOOL
 from workforce.agents.protocol import MAX_CHECKS, RULE_HELP
 from workforce.models import Agent, Role, Task
 
@@ -24,13 +25,14 @@ Standing rules:
 _OPERATING_MODEL = """\
 How this workplace runs (true for everyone; plan, ask and answer accordingly):
 - Workers change files only with their file tools, inside a private checkout of the
-  repository. Nobody has a shell or git, and nobody can run code or tests yet.
+  repository. Nobody has a shell or git. Some roles can run the project's named checks
+  (such as its tests) with run_check; nobody can run anything else or install packages.
 - The system does the rest automatically for every task: it creates the branch, commits
   the worker's changes, pushes, and opens one pull request, using the worker's final
   summary as the description.
 - Every finished task is then reviewed automatically: first by the team's QA reviewer,
   then by the Team Lead. Nobody creates or assigns review tasks.
-- So never ask anyone to run commands, create branches, commit, push or open pull
+- So never ask anyone to run other commands, create branches, commit, push or open pull
   requests, and never wait for access to do so. A worker's job is done when the files
   are edited and the summary is written."""
 
@@ -50,6 +52,7 @@ def build_system_prompt(
     agent_notes: str,
     team_notes: str,
     lessons: Sequence[str] = (),
+    checks: Sequence[str] = (),
 ) -> str:
     sections = [
         f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
@@ -65,7 +68,7 @@ def build_system_prompt(
         "Lessons from training. Follow them:\n" + "\n".join(f"- {text}" for text in lessons)
         if lessons
         else "",
-        _describe_tools(role),
+        _describe_tools(role, checks),
         _OPERATING_MODEL,
         _STANDING_RULES,
         f"{_NOTES_WARNING}\n\nYour notes:\n{agent_notes}" if agent_notes else "",
@@ -74,15 +77,24 @@ def build_system_prompt(
     return "\n\n".join(section for section in sections if section)
 
 
-def _describe_tools(role: Role) -> str:
+def _describe_tools(role: Role, checks: Sequence[str] = ()) -> str:
     if not role.allowed_tools:
         return (
             "You have no tools. You cannot open files, inspect repositories or run anything; "
             "you know only what is written in this conversation."
         )
+    files = [name for name in role.allowed_tools if name != RUN_TOOL]
+    described = (
+        f"Your only tools are: {', '.join(files)}. They work on files inside your checkout "
+        "and nothing else."
+    )
+    if RUN_TOOL not in role.allowed_tools or not checks:
+        return described
     return (
-        f"Your only tools are: {', '.join(role.allowed_tools)}. They work on files inside "
-        "your checkout and nothing else."
+        f"{described}\nYou also have run_check, which runs one of the project's checks on "
+        f"your checkout by name: {', '.join(checks)}. It has no internet and you cannot run "
+        "anything else. Run the checks that apply before you report, and report what they "
+        "actually returned. If a check fails for a reason outside your task, say so."
     )
 
 

@@ -2,16 +2,30 @@
 
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    HookMatcher,
+    ResultMessage,
+    create_sdk_mcp_server,
+    query,
+    tool,
+)
 from claude_agent_sdk.types import HookContext, HookInput, SyncHookJSONOutput
 from pydantic import BaseModel
 
-from workforce.agents.policy import REPLY_TOOL, check_tool_call, unsupported_tools
+from workforce.agents.policy import (
+    REPLY_TOOL,
+    RUN_TOOL,
+    RUN_TOOL_CALL,
+    check_tool_call,
+    unsupported_tools,
+)
 from workforce.agents.protocol import schema_for
+from workforce.sandbox.client import Checks, Sandbox, SandboxError
 
 
 @dataclass(frozen=True)
@@ -25,6 +39,7 @@ class AgentRequest:
     max_turns: int
     budget_usd: float
     reply_model: type[BaseModel]
+    checks: Checks = field(default_factory=Checks)
 
 
 @dataclass(frozen=True)
@@ -43,6 +58,9 @@ class AgentRunner(Protocol):
 class ClaudeAgentRunner:
     """Runs the agent through the Claude Agent SDK with tools and paths locked down."""
 
+    def __init__(self, sandbox: Sandbox | None = None) -> None:
+        self._sandbox = sandbox
+
     def run(self, request: AgentRequest) -> AgentOutcome:
         refused = unsupported_tools(request.allowed_tools)
         if refused:
@@ -50,17 +68,27 @@ class ClaudeAgentRunner:
         return asyncio.run(self._run(request))
 
     async def _run(self, request: AgentRequest) -> AgentOutcome:
+        builtin = [name for name in request.allowed_tools if name != RUN_TOOL]
+        allowed = [*builtin, REPLY_TOOL]
+        servers: dict[str, Any] = {}
+        can_run = can_run_checks(request, self._sandbox)
+        if can_run and self._sandbox is not None:
+            handler = run_check_handler(request.worktree, request.checks, self._sandbox)
+            run_tool = tool("run_check", describe_checks(request.checks), {"name": str})(handler)
+            servers["workforce"] = create_sdk_mcp_server("workforce", tools=[run_tool])
+            allowed.append(RUN_TOOL_CALL)
         options = ClaudeAgentOptions(
             system_prompt=request.system_prompt,
             cwd=request.worktree,
             model=request.model,
-            tools=request.allowed_tools,
-            allowed_tools=[*request.allowed_tools, REPLY_TOOL],
+            tools=builtin,
+            allowed_tools=allowed,
+            mcp_servers=servers,
             permission_mode="dontAsk",  # anything not explicitly allowed is denied
             setting_sources=[],  # ignore settings files in the repo or on the host
             max_turns=request.max_turns,
             max_budget_usd=request.budget_usd,
-            hooks={"PreToolUse": [HookMatcher(hooks=[_path_guard(request)])]},
+            hooks={"PreToolUse": [HookMatcher(hooks=[_path_guard(request, can_run)])]},
             # The reply must match the schema for this kind of job.
             output_format={"type": "json_schema", "schema": schema_for(request.reply_model)},
         )
@@ -79,7 +107,42 @@ class ClaudeAgentRunner:
         return outcome
 
 
-def _path_guard(request: AgentRequest) -> Any:
+def can_run_checks(request: AgentRequest, sandbox: Sandbox | None) -> bool:
+    return sandbox is not None and RUN_TOOL in request.allowed_tools and bool(request.checks)
+
+
+def describe_checks(checks: Checks) -> str:
+    names = ", ".join(sorted(checks.commands))
+    return (
+        f"Run one of this project's checks in your checkout, by name. Available: {names}. "
+        "Returns the exit code (0 means it passed) and the end of the output."
+    )
+
+
+def run_check_handler(worktree: Path, checks: Checks, sandbox: Sandbox) -> Any:
+    """The Run tool: the agent names a check; the owner's command for it runs sealed off."""
+
+    async def run_check(args: dict[str, Any]) -> dict[str, Any]:
+        name = str(args.get("name", "")).strip()
+        command = checks.commands.get(name)
+        if command is None:
+            known = ", ".join(sorted(checks.commands))
+            return _tool_text(f"There is no check called {name!r}. Available: {known}.", True)
+        try:
+            result = await asyncio.to_thread(sandbox.run, worktree, command, checks)
+        except SandboxError as exc:
+            return _tool_text(f"The check could not be run: {exc}", True)
+        verdict = "PASSED" if result.exit_code == 0 else f"FAILED (exit code {result.exit_code})"
+        return _tool_text(f"{name}: {verdict}\n{result.output}".strip(), False)
+
+    return run_check
+
+
+def _tool_text(text: str, is_error: bool) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": text}], "is_error": is_error}
+
+
+def _path_guard(request: AgentRequest, can_run: bool = False) -> Any:
     async def guard(
         hook_input: HookInput, _tool_use_id: str | None, _context: HookContext
     ) -> SyncHookJSONOutput:
@@ -89,6 +152,7 @@ def _path_guard(request: AgentRequest) -> Any:
             dict(data.get("tool_input") or {}),
             worktree=request.worktree,
             write_scope=request.write_scope,
+            can_run=can_run,
         )
         if reason is None:
             return {}
