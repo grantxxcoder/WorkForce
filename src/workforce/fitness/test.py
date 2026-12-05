@@ -1,7 +1,8 @@
 """Runs agents through their drills and records how they did."""
 
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from workforce.db import session_scope
 from workforce.fitness import gym
 from workforce.fitness.drills import Drill, drills_for, invented
 from workforce.labels import format_label
-from workforce.models import Agent, CoachDrill, DrillResult, Role, pk
+from workforce.models import Activity, Agent, CoachDrill, DrillResult, Role, pk
 from workforce.training.incidents import lessons_for
 from workforce.training.rules import target_of, to_drill
 
@@ -54,9 +55,25 @@ class FitnessTest:
             drills, lessons = library[pk(agent)]
             for drill in drills:
                 if drill_key is None or drill.key == drill_key:
-                    outcomes.append(self.sit(agent, role, drill, lessons))
+                    with self._in_training_room(pk(agent), drill.key):
+                        outcomes.append(self.sit(agent, role, drill, lessons))
         self.record(outcomes)
         return outcomes
+
+    @contextmanager
+    def _in_training_room(self, agent_id: int, drill_key: str) -> Iterator[None]:
+        """Show the agent as busy with a drill, so the office view puts it in the gym."""
+        with session_scope(self._engine) as session:
+            was_busy = session.get(Activity, agent_id) is not None
+            if not was_busy:
+                session.add(Activity(agent_id=agent_id, about=f"fitness:{drill_key}"))
+        try:
+            yield
+        finally:
+            with session_scope(self._engine) as session:
+                shown = session.get(Activity, agent_id)
+                if shown is not None and not was_busy:
+                    session.delete(shown)
 
     def record(self, outcomes: list[Outcome]) -> None:
         with session_scope(self._engine) as session:

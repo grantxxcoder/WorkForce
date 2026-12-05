@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     telegram_bot_token: str = ""
     telegram_owner_chat_id: int = 0
+    discord_bot_token: str = ""
+    discord_owner_user_id: int = 0
     notify_from: time = time(7, 0)
     notify_until: time = time(16, 0)
     timezone: str = "Europe/London"

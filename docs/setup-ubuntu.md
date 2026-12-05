@@ -155,6 +155,40 @@ UK time; outside those hours they wait and arrive at 07:00. Replies to your own 
 come back immediately at any hour. Change the window with `WORKFORCE_NOTIFY_FROM`,
 `WORKFORCE_NOTIFY_UNTIL` and `WORKFORCE_TIMEZONE`.
 
+## 6b. Or talk to the Captain from Discord
+
+Use Discord or Telegram, not both: each notification is sent once.
+
+1. In Discord, make a private server for yourself: the **+** in the server list, "Create
+   My Own", "For me and my friends".
+2. Go to <https://discord.com/developers/applications>, **New Application**, name it
+   (for example "Work Force").
+3. Open **Bot** in the left menu. Press **Reset Token**, copy the token, and switch on
+   **Message Content Intent** lower on the same page.
+4. Open **OAuth2**, then **URL Generator**. Tick `bot`, then under Bot Permissions tick
+   `Send Messages` and `Read Message History`. Open the generated link and add the bot to
+   your private server. Sharing a server is what lets the bot message you.
+5. Get your own user id: Discord **Settings**, **Advanced**, switch on **Developer Mode**,
+   then right-click your name anywhere and choose **Copy User ID**.
+6. Put both in your secrets file and start the service:
+
+```bash
+nano ~/.config/workforce/workforce.env
+#   WORKFORCE_DISCORD_BOT_TOKEN=...
+#   WORKFORCE_DISCORD_OWNER_USER_ID=...
+docker compose up -d discord
+docker compose logs --tail 20 discord
+```
+
+7. In Discord, open your server's member list, click the bot and send it a direct message:
+   `!help`.
+
+A plain message is a request for the Captain. Commands are the same as on Telegram but
+start with `!` instead of `/` (Discord keeps `/` for itself): `!status`, `!inbox`,
+`!approve 5`, `!error <message>`. To answer a question, use Discord's **Reply** on the
+question message. The bot obeys only your user id, and it checks for messages every
+three seconds. Treat the token like a password.
+
 ## 7. The office view
 
 Open http://127.0.0.1:8000/office in a browser on this machine.

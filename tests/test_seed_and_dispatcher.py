@@ -186,3 +186,17 @@ def test_running_jobs_are_visible_as_activity_and_cleared_afterwards(engine, ids
     assert seen[0] == [(ids.quinn, "qa:7")]
     with Session(engine) as session:
         assert session.exec(select(Activity)).all() == []
+
+
+def test_seeding_again_keeps_choices_made_while_running(engine):
+    with Session(engine) as session:
+        team = session.exec(select(Team).where(Team.name == "Alpha")).one()
+        team.theme, team.paused = "nordic-wood", True
+        session.add(team)
+        session.commit()
+    with Session(engine) as session:
+        seed(session, fresh_seed())
+        session.commit()
+    with Session(engine) as session:
+        team = session.exec(select(Team).where(Team.name == "Alpha")).one()
+        assert (team.theme, team.paused, team.max_agents) == ("nordic-wood", True, 5)

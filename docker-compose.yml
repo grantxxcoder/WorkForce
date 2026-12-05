@@ -22,3 +22,7 @@ services:
   telegram:
     <<: *common
     command: ["workforce", "telegram"]
+
+  discord:
+    <<: *common
+    command: ["workforce", "discord"]
