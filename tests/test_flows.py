@@ -2,11 +2,12 @@
 
 import json
 
+import pytest
 from sqlmodel import Session, select
 
 from tests.conftest import Harness, git, writes
 from workforce.agents.runner import AgentOutcome, AgentRequest
-from workforce.board.service import Board
+from workforce.board.service import Board, BoardError
 from workforce.chain import ChainOfCommand
 from workforce.models import (
     Agent,
@@ -375,3 +376,33 @@ def test_cancelling_a_task_closes_its_questions_at_every_level(harness, ids):
     assert harness.runner.order == ["Ada", "Lena", "Cap"]
     with Session(harness.engine) as session:
         assert OwnerDesk(session).inbox().is_empty
+
+
+def test_a_failed_request_can_be_replanned_keeping_the_answers_already_given(harness, ids):
+    """Seen live: planning failed after the owner had answered the Captain's question."""
+    runner = harness.runner
+    runner.script("Cap", '{"question": "What should the theme feel like?"}')
+    owner(harness, lambda desk: desk.direct("Add a new theme"))
+    harness.drain()
+    owner(harness, lambda desk: desk.answer(1, "Like a bootcamp. Call it Warrior."))
+    runner.script("Cap", "The system blocked my tool.")
+    harness.drain()
+    with Session(harness.engine) as session:
+        assert len(OwnerDesk(session).inbox().failed_directives) == 1
+
+    runner.script("Cap", '{"assignments": [{"team": "Alpha", "brief": "Add the Warrior theme"}]}')
+    runner.script("Lena", plan(("Add Warrior theme", "Ada")))
+    runner.script("Ada", "QUESTION: stop here")
+    owner(harness, lambda desk: desk.replan(1))
+    harness.drain()
+
+    assert (
+        "A: Like a bootcamp. Call it Warrior. [from owner]" in runner.requests_for("Cap")[2].prompt
+    )
+    assert only_task(harness).title == "Add Warrior theme"
+    with Session(harness.engine) as session:
+        assert OwnerDesk(session).inbox().failed_directives == []
+        with pytest.raises(BoardError, match="only failed ones"):
+            OwnerDesk(session).replan(1)
+        with pytest.raises(BoardError, match="does not exist"):
+            OwnerDesk(session).replan(9, brief=True)

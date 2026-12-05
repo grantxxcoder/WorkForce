@@ -24,6 +24,7 @@ Reply to a question to answer it.
 /reject <task id> <what to change>
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
+/replan <request id> - try again to plan a request that failed
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
 /brief <team name>: <what to deliver> - brief a Team Lead directly
@@ -70,6 +71,7 @@ class OwnerCommands:
             "/reject": self._reject,
             "/retry": self._retry,
             "/cancel": self._cancel,
+            "/replan": self._replan,
             "/reassign": self._reassign,
             "/task": self._task,
             "/brief": self._brief,
@@ -130,6 +132,11 @@ class OwnerCommands:
         task_id = _id_only(head, "/cancel <task id> [reason]")
         self._desk.cancel(task_id, reason.strip())
         return f"Task {task_id} cancelled."
+
+    def _replan(self, argument: str) -> str:
+        request_id = _id_only(argument, "/replan <request id>")
+        self._desk.replan(request_id)
+        return f"Request {request_id} will be planned again."
 
     def _reassign(self, argument: str) -> str:
         task_id, name = _id_and_text(argument, "/reassign <task id> <agent name>")

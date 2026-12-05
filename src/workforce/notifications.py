@@ -48,7 +48,8 @@ class Notifier:
         for directive in inbox.failed_directives:
             created += self._queue(
                 f"failed-directive:{directive.id}",
-                f"COULD NOT PLAN your request {directive.id}: {directive.text}\n{directive.detail}",
+                f"COULD NOT PLAN your request {directive.id}: {directive.text}\n"
+                f"{directive.detail}\n\n/replan {directive.id} to try again",
             )
         for brief in inbox.failed_briefs:
             created += self._queue(

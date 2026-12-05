@@ -462,3 +462,9 @@ def test_github_client_squash_merges_and_explains_refusals():
         client.merge_pull_request("https://github.com/acme/demo/pull/8")
     with pytest.raises(GitHubError, match="Not a pull request link"):
         client.merge_pull_request("https://example.com/nothing")
+
+
+def test_replan_command(engine, say):
+    say("Add a theme")
+    assert say("/replan 1") == "Not done: Request 1 is open; only failed ones are replanned"
+    assert say("/replan") == "Not done: Usage: /replan <request id>"

@@ -10,6 +10,10 @@ SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS
 """Tools whose every path argument is checked below. Anything else is refused,
 because a tool we cannot inspect (a shell, for example) could bypass the scope."""
 
+REPLY_TOOL = "StructuredOutput"
+"""The runtime's own tool for returning the reply in its required schema. It touches no
+files, every agent needs it, and it is not something a role grants or withholds."""
+
 _PATH_KEYS = ("file_path", "path")
 
 
@@ -30,6 +34,8 @@ def check_tool_call(
     tool_name: str, tool_input: dict[str, Any], *, worktree: Path, write_scope: list[str]
 ) -> str | None:
     """Return why a tool call is refused, or ``None`` if it is allowed."""
+    if tool_name == REPLY_TOOL:
+        return None
     if tool_name not in SUPPORTED_TOOLS:
         return f"The tool {tool_name} is not permitted for this role."
     root = worktree.resolve()
