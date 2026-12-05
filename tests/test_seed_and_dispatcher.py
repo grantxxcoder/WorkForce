@@ -4,9 +4,9 @@ import pytest
 from sqlmodel import Session, select
 
 from tests.conftest import fresh_seed
-from workforce.db import SchemaMismatchError, init_db, make_engine
+from workforce.db import SCHEMA_VERSION, SchemaMismatchError, init_db, make_engine
 from workforce.dispatcher import Dispatcher
-from workforce.models import Agent, AgentKind, Role
+from workforce.models import Agent, AgentKind, Notification, Role, Team
 from workforce.seed import SeedError, seed
 from workforce.workflows.base import Job
 
@@ -68,15 +68,35 @@ def test_roles_with_ungoverned_tools_are_rejected(engine):
         seed(session, data)
 
 
-def test_database_from_another_version_is_refused(tmp_path):
+def test_database_from_too_old_a_version_is_refused(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
     init_db(engine)
     init_db(engine)  # same version: fine
     with engine.connect() as connection:
-        connection.exec_driver_sql("PRAGMA user_version = 1")
+        connection.exec_driver_sql("PRAGMA user_version = 2")
         connection.commit()
     with pytest.raises(SchemaMismatchError, match="reset-db"):
         init_db(engine)
+
+
+def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
+    """Rebuild what version 3 looked like, then check the upgrade."""
+    with engine.connect() as connection:
+        connection.exec_driver_sql("ALTER TABLE team DROP COLUMN paused")
+        connection.exec_driver_sql("DROP TABLE notification")
+        connection.exec_driver_sql("DROP TABLE chatmessage")
+        connection.exec_driver_sql("PRAGMA user_version = 3")
+        connection.commit()
+
+    init_db(engine)
+
+    with Session(engine) as session:
+        teams = session.exec(select(Team).order_by(Team.id)).all()
+        assert [(team.name, team.paused) for team in teams] == [("Alpha", False), ("Beta", False)]
+        assert len(session.exec(select(Agent)).all()) == 6
+        assert session.exec(select(Notification)).all() == []
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA user_version").scalar_one() == SCHEMA_VERSION
 
 
 class FakeWorkflow:

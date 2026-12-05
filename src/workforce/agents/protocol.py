@@ -163,6 +163,19 @@ class CaptainPlan(Reply):
         )
 
 
+class ChatReply(Reply):
+    """The Captain's reply to the owner in conversation."""
+
+    message: str = Field(
+        description="Your reply to the owner: short, plain text, based only on the status "
+        "report you were given."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(bool(self.message.strip()), "message is empty")
+
+
 R = TypeVar("R", bound=Reply)
 
 

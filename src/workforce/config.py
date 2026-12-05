@@ -1,5 +1,6 @@
 """Runtime configuration, read from environment variables (prefix ``WORKFORCE_``)."""
 
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +18,12 @@ class Settings(BaseSettings):
     github_app_id: str = ""
     github_app_installation_id: str = ""
     github_app_private_key_path: Path | None = None
+
+    telegram_bot_token: str = ""
+    telegram_owner_chat_id: int = 0
+    notify_from: time = time(7, 0)
+    notify_until: time = time(16, 0)
+    timezone: str = "Europe/London"
 
     max_running_agents: int = 5
     max_review_rounds: int = 3

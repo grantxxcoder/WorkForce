@@ -153,3 +153,13 @@ def lead_plan_prompt(
         "If the brief is unclear, ask one question instead.",
         'Decide "plan" and list the tasks, or decide "question" and ask.',
     )
+
+
+def chat_prompt(message: str, status_report: str) -> str:
+    return _join(
+        f"The owner says to you:\n{message}",
+        f"Current state of the workforce (this is everything you know):\n{status_report}",
+        "Reply to the owner briefly and plainly, using only the facts above. If the answer "
+        "is not in them, say that you do not know. If the owner is asking for new work to "
+        "be done, tell them to send it as a plain message (not with /ask) so you can plan it.",
+    )

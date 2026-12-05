@@ -22,7 +22,14 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+MIGRATIONS: dict[int, list[str]] = {
+    # From version -> statements that bring the database to the next version. New tables
+    # need no entry: they are created automatically. Only changes to existing tables do.
+    3: ["ALTER TABLE team ADD COLUMN paused BOOLEAN NOT NULL DEFAULT 0"],
+}
+_OLDEST_MIGRATABLE = min(MIGRATIONS)
 
 
 class SchemaMismatchError(RuntimeError):
@@ -30,18 +37,23 @@ class SchemaMismatchError(RuntimeError):
 
 
 def init_db(engine: Engine) -> None:
-    """Create the tables in a new database; refuse one made by a different version."""
+    """Create a new database, or upgrade an existing one in place, keeping its data."""
     with engine.connect() as connection:
         found: int = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
-        if not inspect(connection).get_table_names():
-            SQLModel.metadata.create_all(connection)
-            connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            connection.commit()
-        elif found != SCHEMA_VERSION:
+        is_new = not inspect(connection).get_table_names()
+        if not is_new and not _OLDEST_MIGRATABLE <= found <= SCHEMA_VERSION:
             raise SchemaMismatchError(
-                f"The database has schema version {found}; this release needs {SCHEMA_VERSION}. "
-                "There are no migrations yet: run `workforce reset-db --yes`, then seed again."
+                f"The database has schema version {found}; this release needs {SCHEMA_VERSION} "
+                f"and can only upgrade from version {_OLDEST_MIGRATABLE} or later. "
+                "Run `workforce reset-db --yes`, then seed again."
             )
+        if not is_new:
+            for version in range(found, SCHEMA_VERSION):
+                for statement in MIGRATIONS[version]:
+                    connection.exec_driver_sql(statement)
+        SQLModel.metadata.create_all(connection)
+        connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        connection.commit()
 
 
 @contextmanager

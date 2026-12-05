@@ -7,14 +7,14 @@ and hand it back as a pull request.
 The full design spec lives in the "Work force" Claude project as `design-spec.md`.
 First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 
-## Status: phase 2a
+## Status: phase 3
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Board, data model, one worker from task to pull request | done |
-| 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | this release |
+| 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
 | 2b | Per-team containers so agents can run code; package approval | planned |
-| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | planned |
+| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | this release |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
 | 5 | 3D office view | planned |
 | 6 | Meetings by voice | planned |
@@ -53,6 +53,14 @@ is relayed back down unchanged, and the blocked work resumes by itself.
 
 Every agent run is recorded: who ran, what it was asked and exactly what it replied.
 Read it with `workforce log`, or watch live with `workforce log --follow`.
+
+### Telegram
+
+The owner can do everything from a Telegram chat with the bot: send a plain message to
+give the Captain work, reply to a question to answer it, and use commands such as
+`/status`, `/ask`, `/approve` and `/pause` (see `/help`). The bot uses long polling, so
+nothing is exposed to the internet, and it obeys only the owner's chat id. Notifications
+are held outside 07:00 to 16:00 UK time; replies to the owner's own messages are not.
 
 ### Memory
 
@@ -98,6 +106,9 @@ src/workforce/
   chain.py           chain of command: who asks whom, and how answers come back
   memory.py          notes files with archiving
   owner.py           what the owner can do: direct, answer, inbox
+  telegram/          bot loop, Telegram client, the owner's commands
+  notifications.py   what to tell the owner, and when it may be sent
+  status.py          plain-text picture of the workforce
   workflows/         planning, execution, review, answering (one module each)
   dispatcher.py      starts pending jobs: capped, and one per agent at a time
   agents/            policy (enforcement), prompts, reply protocol, Agent SDK runner

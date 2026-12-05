@@ -10,7 +10,14 @@ import pytest
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from workforce.agents.protocol import Answer, CaptainPlan, LeadPlan, Verdict, WorkReport
+from workforce.agents.protocol import (
+    Answer,
+    CaptainPlan,
+    ChatReply,
+    LeadPlan,
+    Verdict,
+    WorkReport,
+)
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.db import init_db, make_engine, session_scope
 from workforce.dispatcher import Dispatcher
@@ -21,6 +28,7 @@ from workforce.models import Task
 from workforce.seed import seed
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
+from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
@@ -138,6 +146,8 @@ def shorthand(model: type, text: str) -> dict | None:
     def after(prefix: str) -> str:
         return body.removeprefix(prefix).lstrip(":").strip()
 
+    if model is ChatReply:
+        return {**base, "message": body}
     if model is WorkReport:
         if body.startswith("QUESTION:"):
             return {**base, "status": "question", "summary": "", "question": after("QUESTION:")}
@@ -266,6 +276,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         workflows = [
             Answering(engine, staff),
             Review(engine, staff),
+            Briefing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),
         ]

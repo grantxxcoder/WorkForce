@@ -1,10 +1,18 @@
 """The small slice of the GitHub REST API the workforce needs."""
 
+import re
+
 import httpx
 
 from workforce.github.auth import TokenProvider
 
+_OK = 200
 _UNPROCESSABLE = 422
+_PR_URL = re.compile(r"/([^/]+)/([^/]+)/pull/(\d+)")
+
+
+class GitHubError(RuntimeError):
+    pass
 
 
 class GitHubClient:
@@ -28,6 +36,21 @@ class GitHubClient:
                 return existing
         response.raise_for_status()
         return str(response.json()["html_url"])
+
+    def merge_pull_request(self, pr_url: str) -> None:
+        """Squash-merge the pull request at ``pr_url``. Raises ``GitHubError`` if refused."""
+        match = _PR_URL.search(pr_url)
+        if match is None:
+            raise GitHubError(f"Not a pull request link: {pr_url}")
+        owner, repo, number = match.groups()
+        response = self._http.put(
+            f"{self._api_url}/repos/{owner}/{repo}/pulls/{number}/merge",
+            headers=self._headers(),
+            json={"merge_method": "squash"},
+        )
+        if response.status_code != _OK:
+            reason = response.json().get("message", response.text)
+            raise GitHubError(f"GitHub refused to merge pull request {number}: {reason}")
 
     def _find_open_pull_request(self, *, owner: str, repo: str, head: str) -> str | None:
         response = self._http.get(

@@ -7,11 +7,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Protocol
 
 from sqlalchemy import Engine
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from workforce.board.service import Board
 from workforce.db import session_scope
 from workforce.labels import agent_label
+from workforce.models import Agent, Team
 from workforce.workflows.base import Job
 
 log = logging.getLogger(__name__)
@@ -61,10 +62,19 @@ class Dispatcher:
         self._running = {f: job for f, job in self._running.items() if not f.done()}
         with session_scope(self._engine) as session:
             pending = [job for workflow in self._workflows for job in workflow.pending(session)]
+            paused = set(
+                session.exec(
+                    select(Agent.id)
+                    .join(Team, col(Team.id) == col(Agent.team_id))
+                    .where(col(Team.paused).is_(True))
+                )
+            )
         started = 0
         for job in pending:
             if len(self._running) >= self._max_running:
                 break
+            if job.agent_id in paused:
+                continue  # the owner paused this agent's team
             active = self._running.values()
             if any(job.key == other.key for other in active):
                 continue
