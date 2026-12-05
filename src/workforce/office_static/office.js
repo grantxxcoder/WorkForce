@@ -17,14 +17,28 @@ const roomsPerRow = () => (innerWidth < innerHeight ? 1 : 3);
 const portrait = () => innerWidth < innerHeight;
 // On a wide screen the rooms form two wings either side of an open atrium, with the
 // Captain's office at its head. On a phone held upright they stack in one column.
-const WING_X = 10 + ROOM.width / 2;
+const ATRIUM_HALF = 10; // half the width of the open space between the wings
+const WING_X = ATRIUM_HALF + ROOM.corridor + ROOM.depth / 2;
+const HEAD_Z = -(8 + ROOM.corridor + ROOM.depth / 2);
+/** Where a room stands and which way its door faces. Every door opens onto the atrium:
+ * the Captain's from the head, the left wing's to the right, the right wing's to the left. */
 function roomPlace(index) {
-  if (portrait()) return { x: 0, z: index * PITCH.z };
-  if (index === 0) return { x: 0, z: -PITCH.z };
+  if (portrait()) return { x: 0, z: index * PITCH.z, turn: 0 };
+  if (index === 0) return { x: 0, z: HEAD_Z, turn: 0 };
   const wing = index - 1;
-  return { x: wing % 2 ? WING_X : -WING_X, z: Math.floor(wing / 2) * PITCH.z };
+  const left = wing % 2 === 0;
+  return { x: left ? -WING_X : WING_X, z: Math.floor(wing / 2) * PITCH.x, turn: left ? Math.PI / 2 : -Math.PI / 2 };
 }
-const wingLength = (count) => Math.max(1, Math.ceil((count - 1) / 2)) * PITCH.z;
+const wingLength = (count) => Math.max(1, Math.ceil((count - 1) / 2)) * PITCH.x;
+/** A place given in one group's own coordinates, as seen from the whole office, and back. */
+const toWorld = (group, spot) => {
+  const point = group.localToWorld(new THREE.Vector3(spot.x, 0, spot.z));
+  return { ...spot, x: point.x, z: point.z, face: (spot.face || 0) + group.rotation.y };
+};
+const toLocal = (group, spot) => {
+  const point = group.worldToLocal(new THREE.Vector3(spot.x, 0, spot.z));
+  return { ...spot, x: point.x, z: point.z, face: (spot.face || 0) - group.rotation.y };
+};
 
 const THEMES = {
   "midnight-neon": {
@@ -429,12 +443,18 @@ function buildRoom(room, index) {
   const group = new THREE.Group();
   const placed = roomPlace(index);
   group.position.set(placed.x, 0, placed.z);
+  group.rotation.y = placed.turn;
 
   // Shell: floor, two walls with a glowing trim, a rug under the desks.
   const wallMaterial = flat(theme.wall);
   group.add(box(width, 0.24, depth, flat(theme.floor), 0, -0.12, 0));
   group.add(box(width, wall, 0.25, wallMaterial, 0, wall / 2, -depth / 2));
-  group.add(box(0.25, wall, depth, wallMaterial, -width / 2, wall / 2, 0));
+  // In the left wing this side wall stands between the usual camera and the room, so it
+  // is drawn as a ghost: you see through it, and what hangs on it stays put.
+  const sideWall = placed.turn > 0
+    ? flat(theme.wall, { transparent: true, opacity: 0.16, depthWrite: false })
+    : wallMaterial;
+  group.add(box(0.25, wall, depth, sideWall, -width / 2, wall / 2, 0));
   group.add(box(width, 0.1, 0.3, glow(theme.accent), 0, wall + 0.05, -depth / 2));
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
   addRug(group, theme);
@@ -670,25 +690,81 @@ function setPose(figure, pose) {
   figure.label.position.y = 3.05 + POSE_HEIGHT[pose];
 }
 
+/** Which room a point in the office lies in, or null for the atrium and corridors. */
+function roomAround(point) {
+  for (const [id, { group }] of rooms) {
+    const inside = group.worldToLocal(new THREE.Vector3(point.x, 0, point.z));
+    if (Math.abs(inside.x) <= ROOM.width / 2 && Math.abs(inside.z) <= ROOM.depth / 2) return id;
+  }
+  return null;
+}
+
+/** The stops on the way from where a figure stands to a place in another part of the
+ * office: out through the door, along a lane, across if needed, and in through the door
+ * at the other end. Nobody walks through a wall. Stops are in the office's coordinates. */
+function wayAcrossOffice(from, to) {
+  const stops = [];
+  const leaving = roomAround(from);
+  const entering = roomAround(to);
+  if (leaving === entering) return stops;
+  let here = from;
+  if (leaving !== null) {
+    const door = doorOf(leaving, ROOM.depth / 2 - 0.7);
+    stops.push(door.inside, door.outside);
+    here = door.outside;
+  }
+  const arrive = entering !== null ? doorOf(entering, ROOM.depth / 2 - 0.7) : null;
+  const meet = arrive ? arrive.outside : to;
+  const laneOut = laneFor(here.x);
+  const laneIn = laneFor(meet.x);
+  stops.push({ x: laneOut, z: here.z });
+  if (laneOut !== laneIn) stops.push({ x: laneOut, z: CROSSING_Z }, { x: laneIn, z: CROSSING_Z });
+  stops.push({ x: laneIn, z: meet.z });
+  if (arrive) stops.push(arrive.outside, arrive.inside);
+  return stops;
+}
+
 /** Walk a figure towards its destination, or settle it there. */
 function moveFigure(figure, dt, time) {
   const target = destination(figure);
   const { person } = figure;
-  const dx = target.x - person.position.x;
-  const dz = target.z - person.position.z;
-  const distance = Math.hypot(dx, dz);
-  if (!figure.placed || reducedMotion || distance < 0.04 || distance > TELEPORT_BEYOND) {
+  const settle = () => {
     person.position.set(target.x, target.y || 0, target.z);
     person.rotation.y = target.face;
     setPose(figure, target.pose);
     figure.placed = true;
     figure.walking = false;
-    return;
+    figure.route = [];
+  };
+  if (!figure.placed || reducedMotion) return settle();
+  if (figure.goal !== target) {
+    // A new place to be: work out the way there once. On a phone the rooms stack in a
+    // column with no lanes between them, so there a far-off place is simply appeared at.
+    figure.goal = target;
+    const home = person.parent;
+    const from = toWorld(home, { x: person.position.x, z: person.position.z });
+    const to = toWorld(home, target);
+    if (portrait() && Math.hypot(to.x - from.x, to.z - from.z) > TELEPORT_BEYOND) return settle();
+    figure.route = portrait() ? [] : wayAcrossOffice(from, to).map((stop) => toLocal(home, stop));
+  }
+  const next = figure.route[0] || target;
+  const dx = next.x - person.position.x;
+  const dz = next.z - person.position.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance < 0.04) {
+    if (figure.route.length) {
+      figure.route.shift();
+      return;
+    }
+    return settle();
   }
   const step = Math.min(distance, WALK_SPEED * dt);
   person.position.x += (dx / distance) * step;
   person.position.z += (dz / distance) * step;
-  person.position.y = Math.abs(Math.sin(time * 9 + figure.phase)) * 0.06;
+  // Climb onto a raised place (the terrace) over the last couple of steps, and come down
+  // from one as soon as the walk starts.
+  const climbing = !figure.route.length && target.y ? target.y * Math.max(0, 1 - distance / 2.2) : 0;
+  person.position.y = climbing + Math.abs(Math.sin(time * 9 + figure.phase)) * 0.06;
   person.rotation.y = Math.atan2(-dx, -dz);
   setPose(figure, "stand");
   figure.walking = true;
@@ -747,13 +823,9 @@ function buildCommons(data) {
   const { meetSpots, socialSpots } = commons.userData;
   let guest = 1;
   let mingler = 0;
+  office.updateMatrixWorld(true);
   for (const figure of figures.values()) {
-    const home = figure.person.parent.position;
-    const local = (spot) => ({
-      ...spot,
-      x: commons.position.x - home.x + spot.x,
-      z: commons.position.z - home.z + spot.z,
-    });
+    const local = (spot) => toLocal(figure.person.parent, toWorld(commons, spot));
     const isCaptain = figure.person.parent === rooms.get("captain")?.group;
     figure.meetSpot = local(isCaptain ? meetSpots[0] : meetSpots[1 + (guest++ % (meetSpots.length - 1))]);
     figure.socialSpot = local(socialSpots[mingler++ % socialSpots.length]);
@@ -765,52 +837,58 @@ function buildCommons(data) {
 let badger = null;
 const BADGER_SPEED = 1.3;
 const DOOR_X = 2.3; // where every room's doorway is, in the room's own coordinates
-const spineX = () => (portrait() ? -ROOM.width / 2 - 1.6 : 5.4); // a lane clear of furniture
+const LANE = 5.4; // either side of the atrium there is a lane clear of furniture
+const CROSSING_Z = 8.6; // where the two lanes join, between the kitchen and the terrace
+const laneFor = (x) => (portrait() ? -ROOM.width / 2 - 1.6 : x < 0 ? -LANE : LANE);
 
-function doorOf(roomId) {
-  const at = rooms.get(roomId).group.position;
-  return { x: at.x + DOOR_X, hall: at.z + ROOM.depth / 2 + ROOM.corridor / 2, inside: at.z };
+/** A room's doorway, as seen from the whole office: just outside it and just inside. */
+function doorOf(roomId, deep = 0) {
+  const { group } = rooms.get(roomId);
+  const hall = ROOM.depth / 2 + ROOM.corridor / 2;
+  return {
+    outside: toWorld(group, { x: DOOR_X, z: hall }),
+    inside: toWorld(group, { x: DOOR_X + 0.35, z: deep }),
+    beside: toWorld(group, { x: DOOR_X - 1.4, z: hall }),
+  };
 }
 
 function releaseBadger() {
   const made = props.honeyBadger();
   office.add(made);
-  const start = doorOf(rooms.keys().next().value);
-  made.position.set(spineX(), 0, start.hall);
+  office.updateMatrixWorld(true);
+  const start = doorOf(rooms.keys().next().value).outside;
+  made.position.set(start.x, 0, start.z);
   badger = { mesh: made, route: [], pause: 0, speed: 1, asleep: false, ...made.userData };
 }
 
-/** The way to a room's door from wherever the badger is: along to the lane, down it, in. */
-function routeToRoom(roomId, sniff) {
-  const door = doorOf(roomId);
+/** The way to a point from wherever the badger is: to its lane, across if needed, along. */
+function wayTo(point) {
   const here = badger.mesh.position;
-  return [
-    { x: spineX(), z: here.z },
-    { x: spineX(), z: door.hall },
-    { x: door.x, z: door.hall },
-    { x: door.x + 0.35, z: door.inside + 2.6 - Math.random() * 4.2, sniff },
-    { x: door.x, z: door.hall },
-  ];
+  const from = laneFor(here.x);
+  const to = laneFor(point.x);
+  const cross = from === to ? [] : [{ x: from, z: CROSSING_Z }, { x: to, z: CROSSING_Z }];
+  return [{ x: from, z: here.z }, ...cross, { x: to, z: point.z }, { x: point.x, z: point.z }];
+}
+
+/** Into a room through its door, a sniff, and back out. */
+function routeToRoom(roomId, sniff) {
+  const door = doorOf(roomId, 2.6 - Math.random() * 4.2);
+  return [...wayTo(door.outside), { ...door.inside, sniff }, { x: door.outside.x, z: door.outside.z }];
 }
 
 function planBadger() {
   const ids = [...rooms.keys()];
   if (world.isNight() && rooms.has("captain")) {
-    const door = doorOf("captain");
-    const here = badger.mesh.position;
-    return [
-      { x: spineX(), z: here.z },
-      { x: spineX(), z: door.hall },
-      { x: door.x - 1.2, z: door.hall, sleep: true },
-    ];
+    const bed = doorOf("captain").beside;
+    return [...wayTo(bed).slice(0, -1), { x: bed.x, z: bed.z, sleep: true }];
   }
   if (Math.random() < 0.7) {
     return routeToRoom(ids[Math.floor(Math.random() * ids.length)], 2 + Math.random() * 3);
   }
-  const last = doorOf(ids[ids.length - 1]).hall;
-  const first = doorOf(ids[0]).hall;
-  const z = first + Math.random() * (last - first);
-  return [{ x: spineX(), z: badger.mesh.position.z }, { x: spineX(), z, sniff: 1 + Math.random() * 2 }];
+  // A stroll down one of the lanes.
+  const z = -6 + Math.random() * (wingLength(ids.length) + 4);
+  const lane = { x: Math.random() < 0.5 ? -1 : 1, z };
+  return [...wayTo({ x: laneFor(lane.x), z }).slice(0, -1), { x: laneFor(lane.x), z, sniff: 1 + Math.random() * 2 }];
 }
 
 /** Something was just signed off in this room: the badger hurries over to celebrate. */
@@ -882,6 +960,7 @@ function assignGymSpots() {
   const gym = rooms.get(TRAINING_ROOM);
   if (!gym || !gym.trainSpots.length) return;
   let next = 0;
+  office.updateMatrixWorld(true);
   for (const figure of figures.values()) {
     const home = figure.person.parent;
     if (home === gym.group) continue;
@@ -889,12 +968,7 @@ function assignGymSpots() {
     // More visitors than places: later ones line up beside the equipment, never on top.
     const lap = Math.floor(next / gym.trainSpots.length) * 0.8;
     next += 1;
-    figure.gymSpot = {
-      x: gym.group.position.x - home.position.x + spot.x - lap,
-      z: gym.group.position.z - home.position.z + spot.z + lap,
-      face: spot.face,
-      pose: spot.pose,
-    };
+    figure.gymSpot = toLocal(home, toWorld(gym.group, { ...spot, x: spot.x - lap, z: spot.z + lap }));
   }
 }
 
@@ -902,8 +976,9 @@ function frameOffice() {
   const box3 = new THREE.Box3();
   for (const room of rooms.values()) {
     const at = room.group.position;
-    box3.expandByPoint(new THREE.Vector3(at.x - ROOM.width / 2, 0, at.z - ROOM.depth / 2));
-    box3.expandByPoint(new THREE.Vector3(at.x + ROOM.width / 2, 0, at.z + ROOM.depth / 2 + ROOM.corridor));
+    const half = Math.max(ROOM.width, ROOM.depth + ROOM.corridor) / 2 + 1;
+    box3.expandByPoint(new THREE.Vector3(at.x - half, 0, at.z - half));
+    box3.expandByPoint(new THREE.Vector3(at.x + half, 0, at.z + half));
   }
   const size = box3.getSize(new THREE.Vector3());
   const centre = box3.getCenter(new THREE.Vector3()).setY(1);
@@ -1276,10 +1351,12 @@ function animate() {
 /** Bring one room into view, from the front and above. */
 /** Where the camera sits to look at one room. */
 function roomView(roomId) {
-  const centre = rooms.get(roomId).group.getWorldPosition(new THREE.Vector3());
+  const { group } = rooms.get(roomId);
+  const centre = group.getWorldPosition(new THREE.Vector3());
+  const turned = (x, y, z) => new THREE.Vector3(x, y, z).applyAxisAngle(THREE.Object3D.DEFAULT_UP, group.rotation.y);
   return {
-    target: new THREE.Vector3(centre.x + 0.6, 1.2, centre.z - 0.6),
-    position: new THREE.Vector3(centre.x + 3.5, 12.5, centre.z + 15),
+    target: centre.clone().add(turned(0.6, 1.2, -0.6)),
+    position: centre.clone().add(turned(3.5, 12.5, 15)),
   };
 }
 
@@ -1376,6 +1453,10 @@ window.workforceOffice = {
   isFlying: () => flight !== null,
   badgerAt: () => badger && [badger.mesh.position.x, badger.mesh.position.z],
   badgerAsleep: () => Boolean(badger?.asleep),
+  figureAt: (id) => {
+    const person = figures.get(id)?.person;
+    return person && person.getWorldPosition(new THREE.Vector3()).toArray();
+  },
   sendBadgerTo,
   world: () => world.current(),
   roomAt: (id) => rooms.get(id)?.group.position.toArray(),
