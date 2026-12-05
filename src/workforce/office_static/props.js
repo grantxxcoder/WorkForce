@@ -542,7 +542,7 @@ export function drawNamePoster(colours, lines) {
     ctx.fillRect(w * 0.1, h * 0.14, w * 0.22, h * 0.03);
     ctx.fillStyle = colours.text;
     ctx.textBaseline = "top";
-    ctx.font = `800 ${Math.round(h * 0.13)}px system-ui, sans-serif`;
+    ctx.font = `600 ${Math.round(h * 0.13)}px Fraunces, Georgia, serif`;
     lines.forEach((line, index) => ctx.fillText(line, w * 0.1, h * (0.24 + index * 0.16)));
     ctx.fillStyle = colours.accent;
     ctx.fillRect(w * 0.1, h * 0.86, w * 0.8, h * 0.012);
@@ -554,7 +554,7 @@ export function drawBadgerPoster(colours) {
   return (ctx, w, h) => {
     ctx.fillStyle = colours.background;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = colours.accent;
+    ctx.fillStyle = colours.soft || colours.accent;
     ctx.beginPath();
     ctx.arc(w * 0.5, h * 0.4, w * 0.36, 0, Math.PI * 2);
     ctx.fill();
@@ -575,8 +575,8 @@ export function drawBadgerPoster(colours) {
     oval(0.81, 0.405, 0.012, 0.009, "#ffffff"); // eye
     ctx.fillStyle = colours.text;
     ctx.textAlign = "center";
-    ctx.font = `800 ${Math.round(h * 0.085)}px system-ui, sans-serif`;
-    ctx.fillText("HONEY BADGER", w / 2, h * 0.8);
+    ctx.font = `600 ${Math.round(h * 0.085)}px Fraunces, Georgia, serif`;
+    ctx.fillText("Honey Badger", w / 2, h * 0.8);
     ctx.font = `600 ${Math.round(h * 0.045)}px system-ui, sans-serif`;
     ctx.fillText("doesn't give up", w / 2, h * 0.88);
   };

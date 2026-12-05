@@ -30,11 +30,12 @@ const THEMES = {
     label: "Sunset Studio", floor: 0x4a2a3d, wall: 0xe58a5b, accent: 0xffd166, desk: 0x8a4652,
     body: 0xff7a59, rug: 0xb5485d, screen: 0xffe2a8,
   },
-  // The whole-office look chosen with the theme switch. Placeholder colours (charcoal
-  // and honey) until the company's own palette is supplied.
+  // The whole-office look chosen with the theme switch: the Smart Operator design
+  // system's cream base (Bone 2 floor, Bone 3 rug) with its earthy greens (Olive walls,
+  // Sage trim, Ink furniture) and Clay as the one warm accent.
   "smart-operator": {
-    label: "Smart Operator AI", floor: 0x1f2126, wall: 0x34373f, accent: 0xf5a524, desk: 0x2a2d33,
-    body: 0xf5a524, rug: 0x15161a, screen: 0xffe1a3,
+    label: "Smart Operator AI", floor: 0xefead9, wall: 0x5a6048, accent: 0xa7b08a, desk: 0x2a2e23,
+    body: 0xb86b3f, rug: 0xe4dec7, screen: 0xf7f5ed,
   },
   // The Training Room always looks like this; it is not offered as a team theme.
   "iron-gym": {
@@ -53,7 +54,7 @@ const FURNISHING = {
   "iron-gym": { wall: props.dumbbellRack, corner: props.punchBag, fun: props.weightBench },
 };
 const SO_MODE = "smart-operator";
-const SO_POSTER = { background: "#15161a", accent: "#f5a524", text: "#f4f1e8" };
+const SO_POSTER = { background: "#F7F5ED", accent: "#5A6048", text: "#2A2E23", soft: "#A7B08A" };
 // In the Smart Operator look every room shares one palette, so the furniture is what
 // tells rooms apart: each room draws its own combination, the same one every time.
 const SO_CHOICES = {
