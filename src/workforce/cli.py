@@ -108,7 +108,7 @@ def inbox() -> None:
         for task in items.blocked:
             typer.echo(f"[blocked, task {task.id}] {task.title}: {task.blocked_reason}")
         for directive in items.failed_directives:
-            typer.echo(f"[failed directive {directive.id}] {directive.detail}")
+            typer.echo(f"[failed request {directive.id}] {directive.detail}")
         for brief in items.failed_briefs:
             typer.echo(f"[failed brief {brief.id}] {brief.detail}")
 
@@ -119,6 +119,17 @@ def retry(task_id: int) -> None:
     with session_scope(_engine(get_settings())) as session:
         task = Board(session).retry(task_id, actor=OWNER)
         typer.echo(f"Task {task_id} is back in {task.status.value}")
+
+
+@app.command()
+def replan(
+    plan_id: int,
+    brief: Annotated[bool, typer.Option("--brief", help="It is a brief, not a request.")] = False,
+) -> None:
+    """Try again to plan a request (or brief) that failed. Answers already given are kept."""
+    with session_scope(_engine(get_settings())) as session:
+        OwnerDesk(session).replan(plan_id, brief=brief)
+        typer.echo(f"{'Brief' if brief else 'Request'} {plan_id} will be planned again")
 
 
 @app.command()

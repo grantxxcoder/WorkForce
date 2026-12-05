@@ -57,3 +57,29 @@ def test_git_directory_is_off_limits(worktree):
 def test_ungoverned_tools_are_refused(worktree):
     assert "not permitted" in check("Bash", worktree, command="ls")
     assert unsupported_tools(["Read", "Bash", "WebFetch"]) == ["Bash", "WebFetch"]
+
+
+def test_the_reply_tool_is_always_allowed(worktree):
+    """Seen live: the guard refused the tool agents must use to return their reply."""
+    reply = {"decision": "plan", "assignments": []}
+    assert check_tool_call("StructuredOutput", reply, worktree=worktree, write_scope=[]) is None
+    assert "not permitted" in check("WebFetch", worktree, url="https://example.com")
+
+
+def test_the_real_runner_lets_an_agent_with_no_tools_reply(tmp_path):
+    import asyncio
+
+    from workforce.agents.protocol import CaptainPlan
+    from workforce.agents.runner import AgentRequest, _path_guard
+
+    request = AgentRequest(
+        system_prompt="s", prompt="p", worktree=tmp_path, allowed_tools=[], write_scope=[],
+        model="m", max_turns=1, budget_usd=1.0, reply_model=CaptainPlan,
+    )  # fmt: skip
+    guard = _path_guard(request)
+
+    def decide(tool: str) -> dict:
+        return asyncio.run(guard({"tool_name": tool, "tool_input": {}}, None, None))
+
+    assert decide("StructuredOutput") == {}
+    assert decide("Bash")["hookSpecificOutput"]["permissionDecision"] == "deny"

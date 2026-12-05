@@ -105,6 +105,10 @@ docker compose run --rm api workforce inbox
 - `[blocked, task 1] ...` means a run failed. Fix the cause, then send the task back to
   the stage that failed: `docker compose run --rm api workforce retry 1`
 
+- `[failed request 3] ...` means the Captain could not turn your request into briefs.
+  Try again, keeping any answers you already gave:
+  `docker compose run --rm api workforce replan 3`
+
 To stop a task for good (this also closes any questions still open about it):
 
 ```bash

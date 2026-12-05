@@ -88,6 +88,25 @@ class OwnerDesk:
         ChainOfCommand(self._session).withdraw_for_task(task_id, reason="Task cancelled")
         return task
 
+    def replan(self, plan_id: int, *, brief: bool = False) -> Directive | Brief:
+        """Give a request (or a brief) whose planning failed back to its planner.
+
+        Any questions already answered about it are kept, so nothing has to be asked twice.
+        """
+        kind = "Brief" if brief else "Request"
+        row: Directive | Brief | None = (
+            self._session.get(Brief, plan_id) if brief else self._session.get(Directive, plan_id)
+        )
+        if row is None:
+            raise NotFoundError(f"{kind} {plan_id} does not exist")
+        if row.status is not PlanStatus.FAILED:
+            raise BoardError(
+                f"{kind} {plan_id} is {row.status.value}; only failed ones are replanned"
+            )
+        row.status, row.detail = PlanStatus.OPEN, ""
+        self._session.add(row)
+        return row
+
     def inbox(self) -> Inbox:
         board = Board(self._session)
         waiting_on_answer = select(Question.task_id).where(

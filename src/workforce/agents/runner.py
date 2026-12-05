@@ -10,7 +10,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, que
 from claude_agent_sdk.types import HookContext, HookInput, SyncHookJSONOutput
 from pydantic import BaseModel
 
-from workforce.agents.policy import check_tool_call, unsupported_tools
+from workforce.agents.policy import REPLY_TOOL, check_tool_call, unsupported_tools
 from workforce.agents.protocol import schema_for
 
 
@@ -55,7 +55,7 @@ class ClaudeAgentRunner:
             cwd=request.worktree,
             model=request.model,
             tools=request.allowed_tools,
-            allowed_tools=request.allowed_tools,
+            allowed_tools=[*request.allowed_tools, REPLY_TOOL],
             permission_mode="dontAsk",  # anything not explicitly allowed is denied
             setting_sources=[],  # ignore settings files in the repo or on the host
             max_turns=request.max_turns,
