@@ -20,6 +20,7 @@ services:
     command: ["workforce", "worker"]
     environment:
       WORKFORCE_SANDBOX_URL: http://sandbox:8100
+      WORKFORCE_INSTALLER_URL: http://installer:8200
     networks: [default, sandbox]
 
   # Where agents' checks run. No secrets, no internet, limited CPU and memory. It sees
@@ -48,6 +49,22 @@ services:
       - ./data/repos:/data/repos:ro
       - ./data/deps:/data/deps
       - ./config:/config:ro
+
+  # Looks a package up once it is approved, and reinstalls dependencies after you sign the
+  # change off. It has internet, so it has no secrets and cannot see agents' checkouts.
+  installer:
+    build: .
+    command: ["workforce", "installer"]
+    restart: unless-stopped
+    volumes:
+      - ./data/repos:/data/repos:ro
+      - ./data/deps:/data/deps
+      - ./config:/config:ro
+    cpus: 2
+    mem_limit: 2g
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   discord:
     <<: *common

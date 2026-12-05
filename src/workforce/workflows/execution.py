@@ -16,6 +16,8 @@ from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.models import Project, Task, TaskStatus, pk
+from workforce.packages import service as packages
+from workforce.packages.installer import PackageSpec
 from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
 
@@ -28,6 +30,14 @@ class _Assignment:
     actor: Actor
     project: Project
     prompt: str
+    package: PackageSpec | None = None  # set when the task is to add an approved package
+
+
+@dataclass(frozen=True)
+class _PackageAsk:
+    package: PackageSpec
+    reason: str
+    facts: str
 
 
 @dataclass(frozen=True)
@@ -37,6 +47,7 @@ class _Result:
     cost_usd: float = 0.0
     summary: str = ""
     question: str | None = None
+    package: _PackageAsk | None = None
     branch: str | None = None
     pr_url: str | None = None
 
@@ -80,7 +91,11 @@ class Execution:
                 board.feedback(task_id),
             )
             project = session.get_one(Project, task.project_id)
-            return _Assignment(task, actor, project, prompt)
+            approved = packages.for_install_task(session, task_id)
+            package = (
+                PackageSpec(approved.name, approved.version, approved.dev) if approved else None
+            )
+            return _Assignment(task, actor, project, prompt, package)
 
     def _execute(self, assignment: _Assignment) -> _Result:
         task, actor, project = assignment.task, assignment.actor, assignment.project
@@ -113,6 +128,7 @@ class Execution:
                     reply_model=WorkReport,
                     checks=self._staff.checks_for(actor),
                     protected=self._staff.protected_from(actor),
+                    add_package=assignment.package,
                 ),
                 WorkReport,
                 about=f"task:{task.id}",
@@ -135,6 +151,18 @@ class Execution:
             return blocked(f"Agent stopped with an error: {run.outcome.summary}")
         if report.status == "question":
             return blocked(f"Waiting for an answer: {report.question}", report.question)
+        if report.status == "package":
+            wanted = PackageSpec(report.package_name, report.package_version, report.package_dev)
+            if deps.installer is None:
+                return blocked(
+                    f"It asked for the package {wanted}, but packages cannot be added here: "
+                    "no installer service is running."
+                )
+            facts = deps.package_facts(wanted.name, wanted.version) if deps.package_facts else ""
+            ask = _PackageAsk(wanted, report.package_reason, facts or "- Nothing was checked.")
+            deps.git.discard_changes(worktree)
+            waiting = f"Waiting for a decision on package {wanted}"
+            return _Result(TaskStatus.BLOCKED, waiting, cost, package=ask)
         signature = f"Task #{task.id}, by {actor.label}."
         description = f"{signature}\n\n{report.summary}"
         changed = deps.git.changed_files(worktree)
@@ -202,3 +230,15 @@ class Execution:
             board.transition(task_id, result.status, actor=label, detail=result.detail)
             if result.question is not None:
                 ChainOfCommand(session).ask(agent, result.question, task_id=task_id)
+            if result.package is not None:
+                wanted = result.package.package
+                packages.open_request(
+                    session,
+                    agent,
+                    task,
+                    name=wanted.name,
+                    version=wanted.version,
+                    dev=wanted.dev,
+                    reason=result.package.reason,
+                    facts=result.package.facts,
+                )

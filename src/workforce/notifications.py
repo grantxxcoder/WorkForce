@@ -14,9 +14,11 @@ from workforce.models import (
     Incident,
     Notification,
     NotificationStatus,
+    PackageStatus,
     utcnow,
 )
 from workforce.owner import OwnerDesk
+from workforce.packages import service as packages
 from workforce.reports import task_report
 from workforce.training import admin
 
@@ -37,12 +39,27 @@ class Notifier:
         created = 0
         for question in inbox.questions:
             asker = agent_label(self._session, question.asker_id)
+            wanted = packages.pending_for(self._session, question)
+            how = "Reply to this message to answer."
+            if wanted is not None:
+                how = (
+                    f"Reply to this message to talk through another way, or decide it: "
+                    f"/package approve {wanted.id} or /package reject {wanted.id} <reason>"
+                )
             created += self._queue(
                 f"question:{question.id}",
                 f"QUESTION {question.id} from {asker}, about {chain.about(question)}:\n\n"
-                f"{question.text}\n\nReply to this message to answer.",
+                f"{question.text}\n\n{how}",
                 question_id=question.id,
             )
+        for request in packages.unfinished(self._session):
+            if request.status is PackageStatus.FAILED:
+                created += self._queue(
+                    f"package-failed:{request.id}:{crc32(request.note.encode())}",
+                    f"PACKAGE NOT INSTALLED: {packages.spec(request)} is merged, but installing "
+                    f"it for the checks failed.\n{request.note}\n\n"
+                    f"/package retry {request.id} to try again",
+                )
         for task in inbox.awaiting_signoff:
             created += self._queue(
                 f"signoff:{task.id}:{task.review_rounds}:{task.updated_at.isoformat()}",

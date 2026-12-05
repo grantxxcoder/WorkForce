@@ -364,9 +364,39 @@ docker compose up -d
 docker compose run --rm sandbox-setup GymGrowth
 ```
 
-Run step 3 again whenever the project's dependencies change on the default branch.
-Agents cannot install packages. A task that needs a new package will fail its checks
-until you have merged the change and run step 3 again.
+Agents cannot install packages. One that needs a new package asks for it; see the next
+section. After a package is approved and you sign its change off, step 3 is repeated for
+you. Run it yourself only if dependencies changed some other way.
+
+## When an agent needs a new package
+
+A worker that cannot do its task without a package the project lacks stops and asks for
+it: the name, one exact version and why. Nothing is downloaded at that point.
+
+1. The system looks the package up on npm and in the public vulnerability database:
+   age, weekly downloads, licence, maintainers, install scripts, known vulnerabilities,
+   and whether the name imitates a popular one. Anything worrying is marked `WARNING`.
+2. The Team Lead decides from those facts, and may search the web if still in doubt. A
+   Lead approves only a package that is clearly safe, and can never approve one whose
+   facts carry a warning. Anything else goes to the Captain.
+3. The Captain may accept a risk and approve, or refuse and name another way. If the
+   package is unsafe and the Captain knows of no alternative, you are asked. Reply in
+   your own words to talk it through, or decide it with `/package approve <number>` or
+   `/package reject <number> <reason>`.
+4. Once approved, the team's Configurator gets a task to add it. His `add_package` tool
+   takes no arguments, so it can add only the approved package at the approved version,
+   and it changes only `package.json` and the lock file. That change goes through QA, the
+   Lead and your sign-off like any other.
+5. When you sign it off, the dependencies are reinstalled for the sandbox and the
+   original task resumes. If installing fails you are told; `/package retry <number>`
+   tries again.
+
+`/packages` lists every request and where it stands.
+
+This needs the `installer` service, which `docker compose up -d` starts. It is the only
+container with internet access that touches packages, so it holds no secrets and cannot
+see agents' checkouts. It needs a Configurator on the project whose write scope includes
+`package.json` and `package-lock.json`. Only npm packages are supported so far.
 
 ## Training: learning from failures
 

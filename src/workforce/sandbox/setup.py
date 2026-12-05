@@ -59,16 +59,23 @@ def install(project: ProjectSetup, *, repos_dir: Path, deps_dir: Path) -> Path:
             "an agent works on the project; give the team a task first."
         )
     home = deps_home(deps_dir, project.name)
-    if home.exists():
-        shutil.rmtree(home)
-    home.mkdir(parents=True)
-    _export(clone, f"origin/{project.default_branch}", home)
-    done = subprocess.run(project.setup_command, shell=True, cwd=home, check=False)
+    # Built beside the current copy and swapped in at the end, so a failed install
+    # leaves the working one in place and running checks lose it only for an instant.
+    fresh, old = home.with_name(f"{home.name}.new"), home.with_name(f"{home.name}.old")
+    for leftover in (fresh, old):
+        shutil.rmtree(leftover, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    _export(clone, f"origin/{project.default_branch}", fresh)
+    done = subprocess.run(project.setup_command, shell=True, cwd=fresh, check=False)
     if done.returncode != 0:
         raise SetupError(f"{project.setup_command!r} failed with exit code {done.returncode}")
-    missing = [name for name in project.deps if not (home / name).exists()]
+    missing = [name for name in project.deps if not (fresh / name).exists()]
     if missing:
         raise SetupError(f"Setup finished but did not create: {', '.join(missing)}")
+    if home.exists():
+        home.rename(old)
+    fresh.rename(home)
+    shutil.rmtree(old, ignore_errors=True)
     return home
 
 

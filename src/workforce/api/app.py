@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
@@ -200,7 +200,8 @@ def create_app(
     @app.get("/office", include_in_schema=False)
     def office_page() -> FileResponse:
         """The 3D office view."""
-        return FileResponse(_OFFICE_STATIC / "index.html")
+        page = _OFFICE_STATIC / "index.html"
+        return FileResponse(page, headers={"Cache-Control": "no-cache"})
 
     @app.get("/office/state")
     def office_view(session: SessionDep) -> dict[str, Any]:
@@ -217,5 +218,17 @@ def create_app(
         """Switch the whole office between its looks."""
         return {"mode": set_mode(session, body.text)}
 
-    app.mount("/office/static", StaticFiles(directory=_OFFICE_STATIC), name="office-static")
+    app.mount("/office/static", _FreshStatic(directory=_OFFICE_STATIC), name="office-static")
     return app
+
+
+class _FreshStatic(StaticFiles):
+    """The office's own files, always checked for a newer version before being reused.
+
+    Without this a browser keeps old scripts after an update, and the office looks unchanged.
+    """
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response

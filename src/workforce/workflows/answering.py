@@ -6,13 +6,14 @@ from functools import partial
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from workforce.agents.prompts import answer_prompt
-from workforce.agents.protocol import Answer
+from workforce.agents.prompts import answer_prompt, package_prompt
+from workforce.agents.protocol import Answer, PackageDecision
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.labels import agent_label
-from workforce.models import Brief, Directive, Question, QuestionStatus, Task
-from workforce.workflows.base import Job, Staff, load_actor
+from workforce.models import AgentKind, Brief, Directive, Question, QuestionStatus, Task
+from workforce.packages import service as packages
+from workforce.workflows.base import Actor, Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,16 @@ class Answering:
             chain = ChainOfCommand(session)
             actor = load_actor(session, question.recipient_id)
             subject = chain.subject_of(question)
+            wanted = packages.pending_for(session, question)
+            if wanted is not None:
+                package_ask = package_prompt(
+                    asker=agent_label(session, question.asker_id),
+                    request=question.text,
+                    facts=wanted.facts,
+                    context=_describe_subject(session, subject),
+                    is_captain=actor.agent.kind is AgentKind.CAPTAIN,
+                    searchable=True,
+                )
             prompt = answer_prompt(
                 asker=agent_label(session, question.asker_id),
                 question=question.text,
@@ -59,6 +70,9 @@ class Answering:
                 ),
             )
 
+        if wanted is not None:
+            self._decide_on_package(question_id, actor, package_ask)
+            return
         reply = self._staff.consult(
             actor, prompt, Answer, about=f"question:{question_id}"
         ).require()
@@ -67,6 +81,31 @@ class Answering:
             question = session.get_one(Question, question_id)
             if reply.decision == "answer":
                 ChainOfCommand(session).answer(question_id, reply.answer, answered_by=actor.label)
+            else:
+                self._pass_up(session, question, reply.note, "escalated")
+
+    def _decide_on_package(self, question_id: int, actor: Actor, prompt: str) -> None:
+        """Approve, refuse or pass up a package request. Facts first; the web if in doubt."""
+        reply = self._staff.consult(
+            actor, prompt, PackageDecision, about=f"question:{question_id}", web_search=True
+        ).require()
+        with session_scope(self._engine) as session:
+            question = session.get_one(Question, question_id)
+            wanted = packages.pending_for(session, question)
+            if wanted is None or question.status is not QuestionStatus.OPEN:
+                return  # settled another way while this agent was thinking
+            is_lead = actor.agent.kind is not AgentKind.CAPTAIN
+            if reply.decision == "approve" and is_lead and "WARNING" in wanted.facts:
+                # A rule, not a judgement: a Lead never approves past a warning.
+                note = f"I would approve it, but the facts carry a warning. {reply.note}"
+                self._pass_up(session, question, note, "warning")
+            elif reply.decision == "approve":
+                try:
+                    packages.approve(session, wanted, decided_by=actor.label, note=reply.note)
+                except packages.PackageError as exc:
+                    self._pass_up(session, question, f"I approve it, but {exc}.", "no way to add")
+            elif reply.decision == "reject":
+                packages.reject(session, wanted, decided_by=actor.label, note=reply.note)
             else:
                 self._pass_up(session, question, reply.note, "escalated")
 

@@ -56,7 +56,7 @@ def create_sandbox_app(*, worktrees_dir: Path, deps_dir: Path) -> FastAPI:
             raise HTTPException(400, f"{request.cwd} is not a checkout")
         made = _link_dependencies(cwd, request.links, deps)
         try:
-            return _run(request.command, cwd, request.timeout_seconds)
+            return run_command(request.command, cwd, request.timeout_seconds)
         finally:
             for overlay in made:
                 shutil.rmtree(overlay, ignore_errors=True)  # removes links, never targets
@@ -86,7 +86,7 @@ def _link_dependencies(cwd: Path, links: dict[str, str], deps: Path) -> list[Pat
     return made
 
 
-def _run(command: str, cwd: Path, timeout_seconds: int) -> RunResult:
+def run_command(command: str, cwd: Path, timeout_seconds: int) -> RunResult:
     process = subprocess.Popen(
         command,
         shell=True,
