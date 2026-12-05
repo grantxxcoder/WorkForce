@@ -3,6 +3,7 @@
 from sqlmodel import Session, col, select
 
 from workforce.board.service import BoardError, NotFoundError
+from workforce.chain import ChainOfCommand
 from workforce.labels import OWNER, agent_label
 from workforce.models import (
     Agent,
@@ -15,7 +16,7 @@ from workforce.models import (
     pk,
 )
 from workforce.training import incidents
-from workforce.training.workflow import MAX_ROUNDS, enrol
+from workforce.training.workflow import MAX_ROUNDS, coach_of, enrol
 
 _SHOWN = 160
 
@@ -49,30 +50,54 @@ def remove_drill(session: Session, drill_key: str) -> CoachDrill:
     return drill
 
 
+def set_standard(session: Session, text: str) -> Incident:
+    """A standing instruction from the owner for how agents work or write.
+
+    The Captain passes it to the Coach, who adds it to the roles it covers and drills
+    every agent in them.
+    """
+    if not text.strip():
+        raise BoardError("Say what the standard is")
+    captain = ChainOfCommand(session).captain()
+    if captain is None or coach_of(session) is None:
+        raise BoardError("A standard needs a Captain to pass it on and a Coach to apply it")
+    standard = Incident(
+        agent_id=pk(captain), agent_label=OWNER, kind=incidents.STANDARD, detail=text.strip()
+    )
+    session.add(standard)
+    session.flush()
+    return standard
+
+
 def settled(session: Session, incident: Incident) -> bool:
     """True once nothing more will happen for this incident without the owner."""
     if incident.status is IncidentStatus.OPEN:
         return False
-    drill = _drill_of(session, incident)
-    if drill is None:
-        return True
     waiting = (RetrainingStatus.DUE, RetrainingStatus.COACHING)
-    owed = [r for r in _retrainings(session, drill) if r.status in waiting]
-    reviews = [r for r in _reviews(session, drill) if not r.done]
-    return not owed and not reviews
+    for drill in _drills_of(session, incident):
+        owed = [r for r in _retrainings(session, drill) if r.status in waiting]
+        reviews = [r for r in _reviews(session, drill) if not r.done]
+        if owed or reviews:
+            return False
+    return True
 
 
 def incident_report(session: Session, incident: Incident) -> str:
-    lines = [
-        f"Incident {incident.id}: {incident.agent_label}, {incident.kind}",
-        f"What broke: {_short(incident.detail)}",
-    ]
-    drill = _drill_of(session, incident)
+    if incident.kind == incidents.STANDARD:
+        lines = [f"Standard {incident.id}: {_short(incident.detail)}"]
+    else:
+        lines = [
+            f"Incident {incident.id}: {incident.agent_label}, {incident.kind}",
+            f"What broke: {_short(incident.detail)}",
+        ]
+    drills = _drills_of(session, incident)
     if incident.status is IncidentStatus.OPEN:
         lines.append("Waiting for the Coach.")
-    elif drill is None:
+    elif not drills:
         lines.append(f"No drill: {incident.outcome}")
-    else:
+    elif incident.outcome:
+        lines.append(incident.outcome)
+    for drill in drills:
         removed = "" if drill.active else " (removed)"
         lines.append(f"New drill{removed}: {drill.key}. {drill.title}")
         for retraining in _retrainings(session, drill):
@@ -111,8 +136,9 @@ def _short(text: str) -> str:
     return flat if len(flat) <= _SHOWN else flat[: _SHOWN - 1] + "…"
 
 
-def _drill_of(session: Session, incident: Incident) -> CoachDrill | None:
-    return session.exec(select(CoachDrill).where(CoachDrill.incident_id == incident.id)).first()
+def _drills_of(session: Session, incident: Incident) -> list[CoachDrill]:
+    query = select(CoachDrill).where(CoachDrill.incident_id == incident.id)
+    return list(session.exec(query.order_by(col(CoachDrill.id))))
 
 
 def _retrainings(session: Session, drill: CoachDrill) -> list[Retraining]:

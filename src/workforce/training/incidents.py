@@ -12,6 +12,7 @@ SCOPE, MALFORMED, REVIEW, REJECTED, REPORTED = (
     "rejected",
     "reported",
 )
+STANDARD = "standard"  # not a failure: a standing instruction from the owner
 MAX_LESSONS = 8
 MAX_LESSON_CHARS = 200
 _MAX_DETAIL_CHARS = 1500

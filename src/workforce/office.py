@@ -54,6 +54,7 @@ _JOB_PHRASES = {
     "question": "Answering question #{id}",
     "chat": "Talking to the owner",
     "incident": "Writing a drill for incident #{id}",
+    "standard": "Applying a new standard",
     "coaching": "Correcting a role after a failed drill",
     "retrain": "Taking a training drill",
     "fitness": "Taking the fitness test",

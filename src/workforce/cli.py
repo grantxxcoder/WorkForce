@@ -225,6 +225,14 @@ def training() -> None:
 
 
 @app.command()
+def standard(text: str) -> None:
+    """Set a lasting rule for how agents work or write. Everyone it covers is retrained."""
+    with session_scope(_engine(get_settings())) as session:
+        filed = admin.set_standard(session, text)
+        typer.echo(f"Standard {filed.id} passed to the Coach; see: workforce training")
+
+
+@app.command()
 def incident(
     agent: str,
     what: str,

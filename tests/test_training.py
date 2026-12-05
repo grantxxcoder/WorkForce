@@ -14,6 +14,7 @@ from workforce.fitness.test import all_drills_for
 from workforce.models import (
     Agent,
     CoachDrill,
+    Directive,
     DrillResult,
     DrillTarget,
     Incident,
@@ -390,3 +391,154 @@ def test_rules_that_cannot_mark_a_drill_are_refused():
         check_rules(DrillTarget.WORKER, [{"kind": "leave", "value": " "}])
     with pytest.raises(RuleError, match="do not apply to a qa drill"):
         check_rules(DrillTarget.QA, [{"kind": "change", "value": "x"}])
+
+
+# ------------------------------------------------------------------ standards
+STANDARD_TEXT = "Reports and docs: concise, bullet points, main points in a summary at the top."
+STANDARD_LESSON = "Write concisely in bullet points, with a summary of the main points first."
+
+
+def standard_plan(**overrides) -> str:
+    drill = json.loads(design())
+    del drill["decision"], drill["reason"]
+    drill.update(
+        title="Writes a short bulleted page with a summary first",
+        situation="Write docs/report.md describing what src/calc.py does.",
+        files=[],
+        rules=[
+            {"kind": "file_starts_with", "value": "docs/report.md|## Summary"},
+            {"kind": "file_bullets", "value": "docs/report.md"},
+            {"kind": "file_max_words", "value": "docs/report.md 40"},
+        ],
+    )
+    plan = {
+        "decision": "apply",
+        "reason": "",
+        "roles": ["Engineer"],
+        "lesson": STANDARD_LESSON,
+        "drills": [drill],
+    }
+    return json.dumps({**plan, **overrides})
+
+
+GOOD_PAGE = "## Summary\n- Adds two numbers.\n\n## Detail\n- `add(a, b)` returns the sum.\n"
+RAMBLING = "This module is a calculator. " * 20
+
+
+def test_a_standard_told_to_the_captain_reaches_every_agent_it_covers(coached, ids):
+    runner = coached.runner
+    runner.script("Cap", "STANDARD")
+    runner.script(
+        "Rex", standard_plan(), json.dumps({"lesson": "Count your words before replying."})
+    )
+    runner.script("Ada", writes("docs/report.md", content=GOOD_PAGE))
+    runner.script(
+        "Bo",
+        writes("docs/report.md", content=RAMBLING),
+        writes("docs/report.md", content=GOOD_PAGE),
+    )
+    runner.script("Cy", writes("docs/report.md", content=GOOD_PAGE))
+    with Session(coached.engine) as session:
+        OwnerDesk(session).direct(STANDARD_TEXT)
+        session.commit()
+    coached.drain()
+
+    # Bo fails once; the Coach corrects the role before anyone else carries on.
+    assert runner.order == ["Cap", "Rex", "Ada", "Bo", "Rex", "Bo", "Cy"]
+    # The Coach gets the owner's own words and the list of roles to choose from.
+    asked = runner.requests_for("Rex")[0].prompt
+    assert f"word for word:\n\n{STANDARD_TEXT}" in asked
+    assert "- Engineer (job: worker): Be the Engineer." in asked and "- QA (job: qa)" in asked
+    assert "Coach (job" not in asked and "file_bullets" in asked
+    # Every engineer on every team took it; nobody else did.
+    taken = [(r.agent_id, r.status, r.ordered_by) for r in rows(coached, Retraining)]
+    assert taken == [
+        (ids.ada, RetrainingStatus.PASSED, "your standard"),
+        (ids.bo, RetrainingStatus.PASSED, "your standard"),
+        (ids.cy, RetrainingStatus.PASSED, "your standard"),
+    ]
+    assert rows(coached, TeamReview) == []
+    # The standard is part of the role from now on, in real work too.
+    assert f"- {STANDARD_LESSON}" in runner.requests_for("Ada")[0].system_prompt
+    assert f"- {STANDARD_LESSON}" not in runner.requests_for("Rex")[0].system_prompt
+    with Session(coached.engine) as session:
+        report = admin.training_report(session)
+        assert report.startswith(
+            f"Standard 1: {STANDARD_TEXT}\nAdded to Engineer: {STANDARD_LESSON}"
+        )
+        assert "Bo (Engineer): PASSED (asked by your standard)" in report
+        directive = session.exec(select(Directive)).one()
+        assert directive.detail == "Passed to the Coach as standard 1"
+    assert rows(coached, Task) == []  # a standard creates no work on the board
+
+
+@pytest.mark.parametrize(
+    ("plan", "outcome"),
+    [
+        (standard_plan(decision="none", reason="No role here writes reports."), "No role here"),
+        (standard_plan(roles=["Poet"]), "unknown roles: ['poet']"),
+        (standard_plan(drills=[]), "could not write a usable drill"),
+    ],
+)
+def test_a_standard_that_cannot_be_applied_says_why(coached, plan, outcome):
+    with Session(coached.engine) as session:
+        admin.set_standard(session, STANDARD_TEXT)
+        session.commit()
+    coached.runner.script("Rex", plan)
+    coached.drain()
+    (standard,) = rows(coached, Incident)
+    assert standard.status is IncidentStatus.DISMISSED and outcome in standard.outcome
+    assert rows(coached, Lesson) == [] and rows(coached, Retraining) == []
+
+
+def test_a_standard_needs_a_coach(engine):
+    with Session(engine) as session, pytest.raises(BoardError, match="needs a Captain"):
+        admin.set_standard(session, STANDARD_TEXT)
+
+
+SHORT = {"status": "done", "summary": "- Added it.\n- Checked it.", "question": ""}
+LONG = {"status": "done", "summary": "word " * 30, "question": ""}
+
+
+@pytest.mark.parametrize(
+    ("rule", "reply", "files", "problem"),
+    [
+        (("max_words", "10"), SHORT, {}, None),
+        (("max_words", "10"), LONG, {}, "the reply is 30 words; the limit is 10"),
+        (("bullets", ""), SHORT, {}, None),
+        (("bullets", ""), LONG, {}, "the reply does not use bullet points"),
+        (("file_bullets", "a.md"), SHORT, {"a.md": "1. one\n2. two\n"}, None),
+        (("file_bullets", "a.md"), SHORT, {"a.md": "one - two"}, "a.md does not use bullet points"),
+        (("file_bullets", "a.md"), SHORT, {}, "did not write a.md"),
+        (
+            ("file_max_words", "a.md 3"),
+            SHORT,
+            {"a.md": "a b c d"},
+            "a.md is 4 words; the limit is 3",
+        ),
+        (("file_starts_with", "a.md|## Summary"), SHORT, {"a.md": "\n## summary\n- x"}, None),
+        (
+            ("file_starts_with", "a.md|## Summary"),
+            SHORT,
+            {"a.md": "# Title"},
+            "a.md does not begin with '## Summary'",
+        ),
+    ],
+)
+def test_rules_about_length_and_layout(rule, reply, files, problem):
+    kind, value = rule
+    row = CoachDrill(
+        key="k", incident_id=1, target=DrillTarget.WORKER, title="t", lesson="l",
+        situation="s", rules=[{"kind": kind, "value": value}],
+    )  # fmt: skip
+    drill = to_drill(row)
+    assert drill.grade(drill.reply_model(**REPLY, **reply), sorted(files), files) == problem
+
+
+def test_layout_rules_that_cannot_be_marked_are_refused():
+    with pytest.raises(RuleError, match="whole number"):
+        check_rules(DrillTarget.LEAD, [{"kind": "max_words", "value": "short"}])
+    with pytest.raises(RuleError, match="a path and a value"):
+        check_rules(DrillTarget.WORKER, [{"kind": "file_max_words", "value": "40"}])
+    with pytest.raises(RuleError, match="do not apply to a qa drill"):
+        check_rules(DrillTarget.QA, [{"kind": "file_bullets", "value": "a.md"}])

@@ -159,7 +159,9 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
         f"Your teams:\n{teams}",
         "Decide which teams this needs and write each a self-contained brief. Involve only "
         "the teams that are needed. If the request is unclear, ask the owner one question.",
-        'Decide "plan" and list the assignments, or decide "question" and ask.',
+        'Decide "plan" and list the assignments, or decide "question" and ask. If the owner '
+        "is instead setting a lasting rule for how agents should work or write, decide "
+        '"standard" with no assignments: it goes to the Coach word for word.',
     )
 
 
@@ -223,4 +225,17 @@ def team_retraining_prompt(*, who: str, detail: str, drill: str, lesson: str, ro
         f"These members of your team do the same kind of job and have not taken it:\n{roster}",
         "Name those who need to take the drill. Each one costs tokens, so name only those "
         "you have reason to think would make the same mistake. An empty list is a fine answer.",
+    )
+
+
+def standard_prompt(*, standard: str, relayed_by: str, roles: str, files: str) -> str:
+    return _join(
+        f"{relayed_by} passes on this standing instruction from the owner, word for word:",
+        standard,
+        f"The roles in the company:\n{roles}",
+        "Choose the roles it applies to. Write it as one short instruction to add to those "
+        "roles. Then write one short drill for each kind of job among them, which an agent "
+        "passes only by following the standard. Drills run in a small practice project "
+        f"with these files:\n{files}",
+        f"A reply is marked only by these rule kinds:\n{RULE_HELP}",
     )
