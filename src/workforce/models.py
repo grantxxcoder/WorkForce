@@ -71,6 +71,7 @@ class Team(SQLModel, table=True):
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5
     paused: bool = False  # a paused team starts no new work; running jobs finish
+    theme: str = "midnight-neon"  # how the team's room looks in the office view
 
 
 class Role(SQLModel, table=True):
@@ -224,3 +225,11 @@ class ChatMessage(SQLModel, table=True):
     reply: str = ""
     status: ChatStatus = Field(default=ChatStatus.OPEN, index=True)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class Activity(SQLModel, table=True):
+    """Which agents are running right now. A row exists only while its job runs."""
+
+    agent_id: int = Field(primary_key=True, foreign_key="agent.id")
+    about: str
+    started_at: datetime = Field(default_factory=utcnow)

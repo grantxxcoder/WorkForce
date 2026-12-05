@@ -7,16 +7,16 @@ and hand it back as a pull request.
 The full design spec lives in the "Work force" Claude project as `design-spec.md`.
 First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 
-## Status: phase 3
+## Status: phase 5
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Board, data model, one worker from task to pull request | done |
 | 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
 | 2b | Per-team containers so agents can run code; package approval | planned |
-| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | this release |
+| 3 | Telegram: Captain chat, escalation, approvals, quiet hours | done, not yet run live |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
-| 5 | 3D office view | planned |
+| 5 | 3D office view | this release |
 | 6 | Meetings by voice | planned |
 
 ## How work flows
@@ -53,6 +53,13 @@ is relayed back down unchanged, and the blocked work resumes by itself.
 
 Every agent run is recorded: who ran, what it was asked and exactly what it replied.
 Read it with `workforce log`, or watch live with `workforce log --follow`.
+
+### The office
+
+`/office` is a live 3D view: a low-poly room per team, an agent at each desk, `[ONLINE]`
+or `[OFFLINE]` on every name tag. Click an agent for its current task and recent output;
+click a room sign to change its theme. It is view-only apart from themes, works on a
+phone, and bundles three.js so nothing is loaded from the internet.
 
 ### Telegram
 
@@ -109,6 +116,8 @@ src/workforce/
   telegram/          bot loop, Telegram client, the owner's commands
   notifications.py   what to tell the owner, and when it may be sent
   status.py          plain-text picture of the workforce
+  office.py          what the office view shows
+  office_static/     the office page (three.js is bundled under vendor/)
   workflows/         planning, execution, review, answering (one module each)
   dispatcher.py      starts pending jobs: capped, and one per agent at a time
   agents/            policy (enforcement), prompts, reply protocol, Agent SDK runner

@@ -1,10 +1,12 @@
 """HTTP API for the board. Bind it to localhost or a Tailscale address only."""
 
 from collections.abc import Iterator
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
@@ -36,7 +38,10 @@ from workforce.models import (
     Team,
     Transcript,
 )
+from workforce.office import office_state, set_theme
 from workforce.owner import OwnerDesk
+
+_OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 
 
 def create_app(engine: Engine) -> FastAPI:
@@ -176,4 +181,19 @@ def create_app(engine: Engine) -> FastAPI:
         )
         return list(session.exec(query))
 
+    @app.get("/office", include_in_schema=False)
+    def office_page() -> FileResponse:
+        """The 3D office view."""
+        return FileResponse(_OFFICE_STATIC / "index.html")
+
+    @app.get("/office/state")
+    def office_view(session: SessionDep) -> dict[str, Any]:
+        """Everything the office view draws: rooms, agents, what each is doing."""
+        return office_state(session)
+
+    @app.post("/office/teams/{team_id}/theme")
+    def choose_theme(team_id: int, body: Text, session: SessionDep) -> Team:
+        return set_theme(session, team_id, body.text)
+
+    app.mount("/office/static", StaticFiles(directory=_OFFICE_STATIC), name="office-static")
     return app

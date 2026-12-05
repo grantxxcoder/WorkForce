@@ -12,7 +12,7 @@ from sqlmodel import Session, col, select
 from workforce.board.service import Board
 from workforce.db import session_scope
 from workforce.labels import agent_label
-from workforce.models import Agent, Team
+from workforce.models import Activity, Agent, Team
 from workforce.workflows.base import Job
 
 log = logging.getLogger(__name__)
@@ -50,6 +50,8 @@ class Dispatcher:
     def run_forever(self, stop: threading.Event) -> None:
         with session_scope(self._engine) as session:
             released = Board(session).release_interrupted(actor=DISPATCHER_ACTOR)
+            for stale in session.exec(select(Activity)):
+                session.delete(stale)  # nothing is running when the dispatcher starts
         if released:
             log.warning("Blocked %d task(s) left in progress by a previous run", released)
         while not stop.is_set():
@@ -83,9 +85,24 @@ class Dispatcher:
             with session_scope(self._engine) as session:
                 who = agent_label(session, job.agent_id) if job.agent_id else "system"
             log.info("Starting %s by %s", job.key, who)
-            self._running[self._pool.submit(job.run)] = job
+            self._running[self._pool.submit(self._run_visibly, job)] = job
             started += 1
         return started
+
+    def _run_visibly(self, job: Job) -> None:
+        """Run a job while showing its agent as active, so the office view can see it."""
+        if job.agent_id is None:
+            job.run()
+            return
+        with session_scope(self._engine) as session:
+            session.merge(Activity(agent_id=job.agent_id, about=job.key))
+        try:
+            job.run()
+        finally:
+            with session_scope(self._engine) as session:
+                active = session.get(Activity, job.agent_id)
+                if active is not None:
+                    session.delete(active)
 
     def wait_idle(self) -> None:
         for future in list(self._running):

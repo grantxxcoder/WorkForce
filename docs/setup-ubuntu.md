@@ -151,6 +151,37 @@ UK time; outside those hours they wait and arrive at 07:00. Replies to your own 
 come back immediately at any hour. Change the window with `WORKFORCE_NOTIFY_FROM`,
 `WORKFORCE_NOTIFY_UNTIL` and `WORKFORCE_TIMEZONE`.
 
+## 7. The office view
+
+Open http://127.0.0.1:8000/office in a browser on this machine.
+
+- Each team has a room; the Captain has an office. Every agent sits at a desk with a
+  name tag showing `[ONLINE]` in green while it is running and `[OFFLINE]` in red otherwise.
+- Working agents type at a lit screen. A blocked agent has an orange `!` above it.
+- Drag to look around; scroll or pinch to zoom.
+- Click an agent to see what it is doing, its current task and its recent output.
+- Click a room's name sign to change that room's theme (Midnight Neon, Nordic Wood, Retro
+  Terminal, Sunset Studio) and see who is in it.
+
+The page refreshes itself every two seconds and loads nothing from the internet.
+
+### From your phone, with Tailscale
+
+Tailscale gives your devices a private network, so your phone can reach the laptop from
+anywhere without opening anything to the internet.
+
+1. Install Tailscale on the laptop (`curl -fsSL https://tailscale.com/install.sh | sh`,
+   then `sudo tailscale up`) and on your phone, signed in to the same account.
+2. On the laptop, share the app with your own devices only:
+   ```bash
+   sudo tailscale serve --bg 8000
+   ```
+   It prints an address like `https://your-laptop.your-tailnet.ts.net`.
+3. On your phone, with Tailscale switched on, open that address followed by `/office`.
+
+The whole API is reachable at that address by any device on your Tailscale account, and
+it has no login of its own. Do not use `tailscale funnel`, which would make it public.
+
 ## Upgrading from an earlier phase
 
 From schema version 3 onward (phase 2a with transcripts), upgrades keep your data:
