@@ -111,6 +111,9 @@ class Planning:
                 standard = admin.set_standard(session, directive.text)
                 directive.status = PlanStatus.PLANNED
                 directive.detail = f"Passed to the Coach as standard {standard.id}"
+            elif plan.decision == "none":
+                directive.status = PlanStatus.PLANNED
+                directive.detail = f"Nothing to do: {plan.reason}"
             else:
                 for assignment in plan.assignments:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
@@ -162,6 +165,9 @@ class Planning:
             if plan.decision == "question":
                 ChainOfCommand(session).ask(actor.agent, plan.question, brief_id=brief_id)
                 brief.status = PlanStatus.CLARIFYING
+            elif plan.decision == "none":
+                brief.status = PlanStatus.PLANNED
+                brief.detail = f"Nothing to do: {plan.reason}"
             else:
                 board = Board(session)
                 for planned in plan.tasks:

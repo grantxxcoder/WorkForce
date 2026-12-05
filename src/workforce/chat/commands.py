@@ -40,6 +40,7 @@ Reply to a question to answer it.
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
+/withdraw <request id> - take back a request that has not become work yet
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
 /brief <team name>: <what to deliver> - brief a Team Lead directly
@@ -64,8 +65,18 @@ class OwnerCommands:
             if answering_question is not None and not text.startswith("/"):
                 return self._answer(f"{answering_question} {text}")
             if not text.startswith("/"):
+                waiting = [question.id for question in self._desk.inbox().questions]
                 directive = self._desk.direct(text)
-                return f"Sent to the Captain as request {directive.id}."
+                sent = f"Sent to the Captain as request {directive.id}."
+                if not waiting:
+                    return sent
+                # Easy to do by accident: typing an answer without replying to the question.
+                listed = ", ".join(str(number) for number in waiting)
+                return (
+                    f"{sent}\nThis was taken as a new request, not as an answer. Still waiting "
+                    f"on you: question {listed}.\nIf you meant it as an answer, send "
+                    f"/withdraw {directive.id} and then /answer {waiting[0]} <your answer>."
+                )
             name, _, argument = text.partition(" ")
             handler = self._handlers().get(name.split("@")[0].lower())
             if handler is None:
@@ -97,6 +108,7 @@ class OwnerCommands:
             "/error": self._error,
             "/cancel": self._cancel,
             "/replan": self._replan,
+            "/withdraw": self._withdraw,
             "/reassign": self._reassign,
             "/task": self._task,
             "/brief": self._brief,
@@ -203,6 +215,11 @@ class OwnerCommands:
         request_id = _id_only(argument, "/replan <request id>")
         self._desk.replan(request_id)
         return f"Request {request_id} will be planned again."
+
+    def _withdraw(self, argument: str) -> str:
+        request_id = _id_only(argument, "/withdraw <request id>")
+        self._desk.withdraw(request_id)
+        return f"Request {request_id} withdrawn."
 
     def _reassign(self, argument: str) -> str:
         task_id, name = _id_and_text(argument, "/reassign <task id> <agent name>")

@@ -125,9 +125,11 @@ class PlannedTask(BaseModel):
 class LeadPlan(Reply):
     """A Team Lead's breakdown of a brief into tasks."""
 
-    decision: Literal["plan", "question"] = Field(
-        description='"plan" to create tasks; "question" if the brief is too unclear to plan.'
+    decision: Literal["plan", "question", "none"] = Field(
+        description='"plan" to create tasks; "question" if the brief is too unclear to plan; '
+        '"none" if nothing needs doing (it is already done, or was withdrawn).'
     )
+    reason: str = Field(default="", description="When decision is none: why, in one sentence.")
     tasks: list[PlannedTask] = Field(description="When planning: the tasks. Otherwise empty.")
     question: str = Field(
         description="When decision is question: one question for your superior. "
@@ -140,6 +142,8 @@ class LeadPlan(Reply):
             return self._require(
                 bool(self.question.strip()), "decision is question but question is empty"
             )
+        if self.decision == "none":
+            return self._require(bool(self.reason.strip()), "decision is none but no reason")
         return self._require(bool(self.tasks), "plan has no tasks")
 
 
@@ -153,11 +157,13 @@ class Assignment(BaseModel):
 class CaptainPlan(Reply):
     """The Captain's breakdown of an owner's request into team briefs."""
 
-    decision: Literal["plan", "question", "standard"] = Field(
+    decision: Literal["plan", "question", "standard", "none"] = Field(
         description='"plan" to brief teams; "question" if you must ask the owner first; '
         '"standard" if the owner is setting a lasting rule for how agents work or write, '
-        "rather than asking for something to be delivered."
+        'rather than asking for something to be delivered; "none" if there is nothing to '
+        "do (the owner withdrew it, or it needs no work)."
     )
+    reason: str = Field(default="", description="When decision is none: why, in one sentence.")
     assignments: list[Assignment] = Field(
         description="When planning: one brief per team that is needed. Otherwise empty."
     )
@@ -172,6 +178,8 @@ class CaptainPlan(Reply):
             return self._require(
                 bool(self.question.strip()), "decision is question but question is empty"
             )
+        if self.decision == "none":
+            return self._require(bool(self.reason.strip()), "decision is none but no reason")
         return self._require(
             self.decision == "standard" or bool(self.assignments),
             "decision is plan but there are no assignments",

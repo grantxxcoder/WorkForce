@@ -197,7 +197,9 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
         "the teams that are needed. If the request is unclear, ask the owner one question.",
         'Decide "plan" and list the assignments, or decide "question" and ask. If the owner '
         "is instead setting a lasting rule for how agents should work or write, decide "
-        '"standard" with no assignments: it goes to the Coach word for word.',
+        '"standard" with no assignments: it goes to the Coach word for word. If nothing needs '
+        'doing, for example because the owner has withdrawn the request, decide "none" and '
+        "say why in one sentence.",
     )
 
 
@@ -214,7 +216,8 @@ def lead_plan_prompt(
         "Create only tasks that change files: reviewing happens automatically and reviewers "
         "take no tasks. Describe what the files must contain, not which commands to run. "
         "If the brief is unclear, ask one question instead.",
-        'Decide "plan" and list the tasks, or decide "question" and ask.',
+        'Decide "plan" and list the tasks, or decide "question" and ask. If nothing needs '
+        'doing, decide "none" and say why in one sentence.',
     )
 
 

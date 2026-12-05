@@ -140,6 +140,22 @@ class OwnerDesk:
         self._session.add(row)
         return row
 
+    def withdraw(self, request_id: int) -> Directive:
+        """Take back a request that has not been turned into work: still waiting, waiting
+        on a question, or failed in planning. Its open questions are closed."""
+        directive = self._session.get(Directive, request_id)
+        if directive is None:
+            raise NotFoundError(f"Request {request_id} does not exist")
+        if directive.status is PlanStatus.PLANNED:
+            raise BoardError(
+                f"Request {request_id} has already been planned; cancel its tasks instead"
+            )
+        directive.status = PlanStatus.PLANNED
+        directive.detail = "Withdrawn by the owner"
+        self._session.add(directive)
+        ChainOfCommand(self._session).withdraw_for_directive(request_id, reason="Request withdrawn")
+        return directive
+
     def inbox(self) -> Inbox:
         board = Board(self._session)
         waiting_on_answer = select(Question.task_id).where(

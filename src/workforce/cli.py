@@ -327,6 +327,14 @@ def drill_remove(drill: str) -> None:
 
 
 @app.command()
+def withdraw(request_id: int) -> None:
+    """Take back a request to the Captain that has not become work yet."""
+    with session_scope(_engine(get_settings())) as session:
+        OwnerDesk(session).withdraw(request_id)
+        typer.echo(f"Request {request_id} withdrawn")
+
+
+@app.command()
 def retry(task_id: int) -> None:
     """Send a blocked task back to the stage that failed (work, QA or Lead approval)."""
     with session_scope(_engine(get_settings())) as session:

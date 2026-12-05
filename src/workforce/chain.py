@@ -1,5 +1,7 @@
 """The chain of command: questions go up exactly one level; answers come back down."""
 
+from collections.abc import Callable
+
 from sqlmodel import Session, col, select
 
 from workforce.board.service import Board
@@ -75,12 +77,19 @@ class ChainOfCommand:
 
     def withdraw_for_task(self, task_id: int, *, reason: str) -> int:
         """Close every unanswered question about a task, at every level it reached."""
+        return self._withdraw(lambda subject: subject.task_id == task_id, reason)
+
+    def withdraw_for_directive(self, directive_id: int, *, reason: str) -> int:
+        """Close every unanswered question about one of the owner's requests."""
+        return self._withdraw(lambda subject: subject.directive_id == directive_id, reason)
+
+    def _withdraw(self, concerns: Callable[[Question], bool], reason: str) -> int:
         pending = [
             question
             for question in self._session.exec(
                 select(Question).where(col(Question.status) != QuestionStatus.ANSWERED)
             )
-            if self.subject_of(question).task_id == task_id
+            if concerns(self.subject_of(question))
         ]
         for question in pending:
             question.status = QuestionStatus.ANSWERED

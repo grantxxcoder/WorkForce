@@ -149,9 +149,10 @@ docker compose logs --tail 20 discord
    `!help`.
 
 A plain message is a request for the Captain. Commands start with `!` (Discord keeps `/` for itself): `!status`, `!inbox`,
-`!approve 5`, `!error <message>`. To answer a question, use Discord's **Reply** on the
-question message. The bot obeys only your user id, and it checks for messages every
-three seconds. Treat the token like a password.
+`!approve 5`, `!error <message>`. To answer a question, use Discord's **Reply** on the question message, or send `!answer <question number> <answer>`. A plain message is always a new request: if you send an answer that way by mistake, the bot tells you, and `!withdraw <request number>` takes it back.
+
+The bot obeys only your user id, and it checks for messages every three seconds. Treat
+the token like a password.
 
 ## 7. The office view
 

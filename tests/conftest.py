@@ -176,10 +176,11 @@ def shorthand(model: type, text: str) -> dict | None:
     if model in (LeadPlan, CaptainPlan) and "{" in body:
         data = json.loads(body[body.find("{") : body.rfind("}") + 1])
         items = "tasks" if model is LeadPlan else "assignments"
-        decision = "question" if "question" in data else "plan"
+        decision = data.get("decision") or ("question" if "question" in data else "plan")
         return {
             **base,
             "decision": decision,
+            "reason": data.get("reason", ""),
             items: data.get(items, []),
             "question": data.get("question", ""),
         }

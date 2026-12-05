@@ -18,6 +18,7 @@ from workforce.models import (
     ChatMessage,
     Directive,
     Notification,
+    PlanStatus,
     Question,
     QuestionStatus,
     Task,
@@ -378,3 +379,45 @@ def test_the_owner_adds_and_removes_rules_on_a_role(engine, say):
     assert say("/lessons") == "#1 Engineer: Always report in bullets."
     assert say("/lesson-remove #1") == "Removed: Always report in bullets."
     assert say("/lesson-remove 1").startswith("Not done: There is no lesson 1")
+
+
+def test_a_plain_message_while_a_question_waits_says_it_was_not_taken_as_an_answer(
+    engine, ids, say
+):
+    question = ask_owner(engine, ids)
+    reply = say("22.x")
+    assert reply == (
+        "Sent to the Captain as request 1.\n"
+        "This was taken as a new request, not as an answer. Still waiting on you: "
+        f"question {question}.\n"
+        f"If you meant it as an answer, send /withdraw 1 and then /answer {question} <your answer>."
+    )
+    assert say("/withdraw 1") == "Request 1 withdrawn."
+    assert say("/withdraw 1").startswith("Not done: Request 1 has already been planned")
+    assert say("/withdraw 99") == "Not done: Request 99 does not exist"
+    assert get(engine, Directive, 1).detail == "Withdrawn by the owner"
+    assert say(f"/answer {question} Python") == f"Answered question {question}. The work resumes."
+    assert say("Add a greeting") == "Sent to the Captain as request 2."  # nothing waiting now
+
+
+def test_withdrawing_a_request_closes_the_captains_question_about_it(harness, engine, say):
+    say("22.x")
+    harness.runner.script("Cap", '{"question": "What should I do with 22.x?"}')
+    harness.drain()
+    assert "Question 1 from Cap (Captain)" in say("/inbox")
+    say("/withdraw 1")
+    assert say("/inbox") == "Nothing needs you right now."
+    harness.drain()
+    assert harness.runner.order == ["Cap"]  # and the Captain is not asked to plan it again
+
+
+def test_the_captain_and_a_lead_can_say_there_is_nothing_to_do(harness, engine, ids, say):
+    say("Ignore my last message.")
+    harness.runner.script("Cap", '{"decision": "none", "reason": "The owner withdrew it."}')
+    say("/brief Alpha: Add the footer that is already there.")
+    harness.runner.script("Lena", '{"decision": "none", "reason": "The footer already exists."}')
+    harness.drain()
+    assert get(engine, Directive, 1).status is PlanStatus.PLANNED
+    assert get(engine, Directive, 1).detail == "Nothing to do: The owner withdrew it."
+    assert get(engine, Brief, 1).detail == "Nothing to do: The footer already exists."
+    assert say("/inbox") == "Nothing needs you right now."
