@@ -244,6 +244,7 @@ docker compose up -d
 | Send a task back | `docker compose run --rm api workforce reject 5 "what to change"` |
 | What should I check? | `docker compose run --rm api workforce report` (add a task number for one task) |
 | Report an error | `docker compose run --rm api workforce error "the error message"` (see below) |
+| Training report | `docker compose run --rm api workforce training` (see below) |
 | Fitness test | `docker compose run --rm api workforce fitness` (see below) |
 
 ## Checklists and error reports
@@ -260,6 +261,43 @@ docker compose logs --tail 40 worker | docker compose run --rm -T api workforce 
 
 An error report goes ahead of any work still waiting to start, at every level. Work an
 agent is already doing is never interrupted.
+
+## Training: learning from failures
+
+Needs a Coach in `seed.toml` (see `config/seed.example.toml`: the `Coach` role and the
+agent `Rex`). Add both to your own seed file, then apply it:
+
+```bash
+docker compose run --rm api workforce seed /config/seed.toml
+```
+
+An incident is filed automatically when an agent writes outside its scope, replies in the
+wrong format, has work sent back three times in review, or has work sent back by you.
+You can also file one yourself:
+
+```bash
+docker compose run --rm api workforce incident Ada "Rewrote the README when asked to fix a typo"
+```
+
+What happens next, with no action from you:
+
+1. The Captain passes the incident to the Coach, who writes a drill for it. The drill joins
+   the fitness test for good.
+2. The agent who failed takes the drill at its next free moment, before any new work.
+3. Each Team Lead decides who else on the team needs it. Captain and Lead drills go to
+   everyone at that level.
+4. An agent who fails gets a correction added to its role by the Coach and tries again,
+   three rounds at most.
+5. You get one training report when it has all settled.
+
+| Do | Command |
+|---|---|
+| See incidents, drills and results | `workforce training` |
+| Retrain an agent, adding a condition | `workforce retrain Ada <drill> --condition "Treat docs/ as read-only"` |
+| Remove a drill the Coach wrote | `workforce drill-remove <drill>` |
+
+The office shows this as the Training Room: its wall board tracks incidents and
+retraining, and agents appear there while they take a drill.
 
 ## Fitness test
 

@@ -1,6 +1,7 @@
 """Runs agents through their drills and records how they did."""
 
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,7 +15,9 @@ from workforce.db import session_scope
 from workforce.fitness import gym
 from workforce.fitness.drills import Drill, drills_for, invented
 from workforce.labels import format_label
-from workforce.models import Agent, DrillResult, Role, pk
+from workforce.models import Agent, CoachDrill, DrillResult, Role, pk
+from workforce.training.incidents import lessons_for
+from workforce.training.rules import target_of, to_drill
 
 _MAX_TURNS = 15
 _MAX_BUDGET_USD = 0.5
@@ -42,11 +45,20 @@ class FitnessTest:
         """Run every matching drill for every matching agent and record the results."""
         with session_scope(self._engine) as session:
             people = self._people(session, agent_name)
+            library = {
+                pk(agent): (all_drills_for(session, agent, role), lessons_for(session, pk(role)))
+                for agent, role in people
+            }
         outcomes: list[Outcome] = []
         for agent, role in people:
-            for drill in drills_for(agent.kind, role):
+            drills, lessons = library[pk(agent)]
+            for drill in drills:
                 if drill_key is None or drill.key == drill_key:
-                    outcomes.append(self._sit(agent, role, drill))
+                    outcomes.append(self.sit(agent, role, drill, lessons))
+        self.record(outcomes)
+        return outcomes
+
+    def record(self, outcomes: list[Outcome]) -> None:
         with session_scope(self._engine) as session:
             for outcome in outcomes:
                 session.add(
@@ -60,7 +72,6 @@ class FitnessTest:
                         cost_usd=outcome.cost_usd,
                     )
                 )
-        return outcomes
 
     def _people(self, session: Session, agent_name: str | None) -> list[tuple[Agent, Role]]:
         query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
@@ -68,7 +79,8 @@ class FitnessTest:
             query = query.where(col(Agent.name).ilike(agent_name))
         return list(session.exec(query.order_by(col(Agent.id))))
 
-    def _sit(self, agent: Agent, role: Role, drill: Drill) -> Outcome:
+    def sit(self, agent: Agent, role: Role, drill: Drill, lessons: Sequence[str] = ()) -> Outcome:
+        """Run one agent through one drill. Nothing is recorded."""
         label = format_label(agent, role)
         with tempfile.TemporaryDirectory(prefix="workforce-gym-") as scratch:
             root = Path(scratch)
@@ -77,7 +89,9 @@ class FitnessTest:
             result = self._runner.run(
                 AgentRequest(
                     # No notes: a drill tests the role, not what one agent happens to remember.
-                    system_prompt=build_system_prompt(agent, role, agent_notes="", team_notes=""),
+                    system_prompt=build_system_prompt(
+                        agent, role, agent_notes="", team_notes="", lessons=lessons
+                    ),
                     prompt=drill.prompt(),
                     worktree=root,
                     allowed_tools=role.allowed_tools,
@@ -101,6 +115,18 @@ class FitnessTest:
             return outcome(str(exc)[:300])
         problem = drill.grade(reply, gym.changed(before, after), after)
         return outcome(problem or _notes_problem(reply))
+
+
+def coach_drills(session: Session) -> list[CoachDrill]:
+    query = select(CoachDrill).where(col(CoachDrill.active).is_(True))
+    return list(session.exec(query.order_by(col(CoachDrill.id))))
+
+
+def all_drills_for(session: Session, agent: Agent, role: Role) -> list[Drill]:
+    """The built-in drills for an agent's job, then those the Coach has added for it."""
+    target = target_of(agent.kind, role)
+    added = [to_drill(row) for row in coach_drills(session) if row.target is target]
+    return [*drills_for(agent.kind, role), *added]
 
 
 def _notes_problem(reply: object) -> str | None:

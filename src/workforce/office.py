@@ -12,7 +12,12 @@ from workforce.models import (
     Activity,
     Agent,
     AgentKind,
+    CoachDrill,
     Directive,
+    Incident,
+    IncidentStatus,
+    Retraining,
+    RetrainingStatus,
     Role,
     Task,
     TaskStatus,
@@ -22,6 +27,14 @@ from workforce.models import (
 )
 from workforce.owner import OwnerDesk
 
+TRAINING_ROOM = "training"
+_TRAINING_COLUMNS = (
+    ("incident", "Incidents"),
+    ("due", "Drill due"),
+    ("coaching", "With Coach"),
+    ("passed", "Passed"),
+    ("failed", "Failed"),
+)
 THEMES = ("midnight-neon", "nordic-wood", "retro-terminal", "sunset-studio")
 _UNFINISHED = [
     TaskStatus.IN_PROGRESS,
@@ -39,6 +52,10 @@ _JOB_PHRASES = {
     "directive": "Planning request #{id}",
     "question": "Answering question #{id}",
     "chat": "Talking to the owner",
+    "incident": "Writing a drill for incident #{id}",
+    "coaching": "Correcting a role after a failed drill",
+    "retrain": "Taking a training drill",
+    "team-review": "Deciding who on the team needs retraining",
 }
 # The wall board folds the nine task states into five columns.
 BOARD_COLUMNS: tuple[tuple[str, str, tuple[TaskStatus, ...]], ...] = (
@@ -94,6 +111,43 @@ def wall_board(session: Session, team_id: int | None = None) -> list[dict[str, A
     ]
 
 
+def training_board(session: Session) -> list[dict[str, Any]]:
+    """The Training Room's wall board: incidents on the left, retraining moving right."""
+    drills = {drill.id: drill for drill in session.exec(select(CoachDrill))}
+    columns: dict[str, list[dict[str, Any]]] = {key: [] for key, _ in _TRAINING_COLUMNS}
+    waiting = select(Incident).where(Incident.status == IncidentStatus.OPEN)
+    for incident in session.exec(waiting.order_by(col(Incident.id))):
+        title = f"{incident.agent_label}: {incident.detail}"
+        columns["incident"].append(_training_card(f"I{incident.id}", title, incident.agent_id))
+    for retraining in session.exec(select(Retraining).order_by(col(Retraining.id))):
+        card = _training_card(
+            f"R{retraining.id}",
+            drills[retraining.drill_id].title,
+            retraining.agent_id,
+            blocked=retraining.status is RetrainingStatus.FAILED,
+        )
+        columns[retraining.status.value].append(card)
+    passed = columns["passed"]
+    columns["passed"] = passed[-_DONE_SHOWN:][::-1]
+    return [
+        {"key": key, "label": label, "cards": columns[key], "hidden": 0}
+        | ({"hidden": max(0, len(passed) - _DONE_SHOWN)} if key == "passed" else {})
+        for key, label in _TRAINING_COLUMNS
+    ]
+
+
+def _training_card(
+    card_id: str, title: str, agent_id: int, *, blocked: bool = False
+) -> dict[str, Any]:
+    return {
+        "id": card_id,
+        "title": title[:80],
+        "assignee_id": agent_id,
+        "status": "training",
+        "blocked": blocked,
+    }
+
+
 def _card(task: Task, blocked: bool) -> dict[str, Any]:
     return {
         "id": task.id,
@@ -138,6 +192,18 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
                 "paused": False,
                 "agents": captains,
                 "board": wall_board(session),  # the Captain sees every team's work
+            }
+        )
+    coaches = [m for m in members(None) if m["kind"] == AgentKind.COACH]
+    if coaches:
+        rooms.append(
+            {
+                "id": TRAINING_ROOM,
+                "name": "Training Room",
+                "theme": None,
+                "paused": False,
+                "agents": coaches,
+                "board": training_board(session),
             }
         )
     for team in session.exec(select(Team).order_by(col(Team.id))):
@@ -219,6 +285,7 @@ def _agent_view(
         "kind": agent.kind.value,
         "label": format_label(agent, role),
         "online": active is not None,
+        "training": active is not None and active.about.startswith("retrain:"),
         "state": state,
         "doing": describe_job(active.about) if active else "",
         "open_tasks": len(tasks),

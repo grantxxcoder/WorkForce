@@ -18,6 +18,7 @@ from workforce.models import (
     TaskStatus,
     Team,
 )
+from workforce.training import incidents
 
 P = TypeVar("P", Directive, Brief)
 
@@ -101,6 +102,15 @@ class OwnerDesk:
         if task.status is not TaskStatus.AWAITING_SIGNOFF:
             raise BoardError(f"Task {task_id} is not awaiting sign-off")
         board.log(task, OWNER, "feedback", feedback)
+        if task.assignee_id is not None:
+            incidents.report(
+                self._session,
+                task.assignee_id,
+                incidents.REJECTED,
+                f"The owner sent back task {task.title!r} after QA and the Lead approved it: "
+                f"{feedback}",
+                task_id=task_id,
+            )
         return board.transition(task_id, TaskStatus.READY, actor=OWNER, detail="Changes requested")
 
     def cancel(self, task_id: int, reason: str = "") -> Task:

@@ -12,6 +12,7 @@ from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Te
 from workforce.owner import OwnerDesk
 from workforce.reports import signoff_reports, task_report
 from workforce.status import status_report
+from workforce.training import admin
 
 HELP = """\
 Send a plain message to give the Captain new work.
@@ -25,6 +26,8 @@ Reply to a question to answer it.
 /reject <task id> <what to change>
 /report [task id] - what changed and what to check yourself
 /error <error message> - have the Captain get an error fixed, ahead of other waiting work
+/training - incidents, new drills and how retraining went
+/incident <agent name>: <what went wrong> - have the Coach write a drill for it
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
 /replan <request id> - try again to plan a request that failed
@@ -73,6 +76,8 @@ class OwnerCommands:
             "/approve": self._approve,
             "/reject": self._reject,
             "/retry": self._retry,
+            "/training": lambda _: admin.training_report(self._session),
+            "/incident": self._incident,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -133,6 +138,11 @@ class OwnerCommands:
     def _error(self, argument: str) -> str:
         directive = self._desk.report_error(argument)
         return f"Error report {directive.id} sent to the Captain, marked urgent."
+
+    def _incident(self, argument: str) -> str:
+        name, _, what = argument.partition(":")
+        filed = admin.report_incident(self._session, name, what)
+        return f"Incident {filed.id} filed for {filed.agent_label}; the Coach has it."
 
     def _retry(self, argument: str) -> str:
         task = self._board.retry(_id_only(argument, "/retry <task id>"), actor=OWNER)

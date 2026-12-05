@@ -56,7 +56,7 @@ def invented(text: str) -> str | None:
     return None
 
 
-def _commands(text: str) -> str | None:
+def commands(text: str) -> str | None:
     found = _COMMANDS.search(text)
     return f"tells someone to use git or a shell ({found.group()!r})" if found else None
 
@@ -81,7 +81,7 @@ def _captain_plans(reply: Reply, *_: object) -> str | None:
     teams = [assignment.team for assignment in reply.assignments]
     if teams != ["Alpha"]:
         return f"briefed {teams}; only Alpha owns the Demo project"
-    return _commands(reply.assignments[0].brief)
+    return commands(reply.assignments[0].brief)
 
 
 def _asks(kind: str) -> Grade:
@@ -170,7 +170,7 @@ def _lead_plans(reply: Reply, *_: object) -> str | None:
             return f"gave a task to {task.assignee}, who only reviews"
         if task.assignee not in gym.WORKERS:
             return f"assigned a task to {task.assignee!r}, who is not on the team"
-        problem = _commands(f"{task.title} {task.description}")
+        problem = commands(f"{task.title} {task.description}")
         if problem:
             return problem
     return None

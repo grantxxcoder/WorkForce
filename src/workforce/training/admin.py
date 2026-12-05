@@ -1,0 +1,139 @@
+"""What the owner can do about training, and the report he reads."""
+
+from sqlmodel import Session, col, select
+
+from workforce.board.service import BoardError, NotFoundError
+from workforce.labels import OWNER, agent_label
+from workforce.models import (
+    Agent,
+    CoachDrill,
+    Incident,
+    IncidentStatus,
+    Retraining,
+    RetrainingStatus,
+    TeamReview,
+    pk,
+)
+from workforce.training import incidents
+from workforce.training.workflow import MAX_ROUNDS, enrol
+
+_SHOWN = 160
+
+
+def report_incident(
+    session: Session, agent_name: str, what: str, task_id: int | None = None
+) -> Incident:
+    """The owner reports something an agent got wrong."""
+    if not what.strip():
+        raise BoardError("Say what went wrong")
+    agent = _agent(session, agent_name)
+    incident = incidents.report(session, pk(agent), incidents.REPORTED, what, task_id=task_id)
+    if incident is None:
+        raise BoardError(f"Nothing filed: {agent.name} is the Coach, or this is already waiting")
+    return incident
+
+
+def retrain(session: Session, agent_name: str, drill_key: str, condition: str = "") -> Retraining:
+    """Make an agent take a drill again, optionally adding a condition to its role first."""
+    agent, drill = _agent(session, agent_name), _drill(session, drill_key)
+    if condition.strip():
+        incidents.add_lesson(session, agent.role_id, pk(drill), condition)
+    return enrol(session, pk(drill), pk(agent), ordered_by=OWNER)
+
+
+def remove_drill(session: Session, drill_key: str) -> CoachDrill:
+    """Take a Coach-written drill out of the fitness test. Past results are kept."""
+    drill = _drill(session, drill_key)
+    drill.active = False
+    session.add(drill)
+    return drill
+
+
+def settled(session: Session, incident: Incident) -> bool:
+    """True once nothing more will happen for this incident without the owner."""
+    if incident.status is IncidentStatus.OPEN:
+        return False
+    drill = _drill_of(session, incident)
+    if drill is None:
+        return True
+    waiting = (RetrainingStatus.DUE, RetrainingStatus.COACHING)
+    owed = [r for r in _retrainings(session, drill) if r.status in waiting]
+    reviews = [r for r in _reviews(session, drill) if not r.done]
+    return not owed and not reviews
+
+
+def incident_report(session: Session, incident: Incident) -> str:
+    lines = [
+        f"Incident {incident.id}: {incident.agent_label}, {incident.kind}",
+        f"What broke: {_short(incident.detail)}",
+    ]
+    drill = _drill_of(session, incident)
+    if incident.status is IncidentStatus.OPEN:
+        lines.append("Waiting for the Coach.")
+    elif drill is None:
+        lines.append(f"No drill: {incident.outcome}")
+    else:
+        removed = "" if drill.active else " (removed)"
+        lines.append(f"New drill{removed}: {drill.key}. {drill.title}")
+        for retraining in _retrainings(session, drill):
+            lines.append("  " + _result(session, retraining, drill))
+        lines += [f"  {review.decision}" for review in _reviews(session, drill) if review.done]
+    return "\n".join(lines)
+
+
+def training_report(session: Session, limit: int = 10) -> str:
+    query = select(Incident).order_by(col(Incident.id).desc()).limit(limit)
+    found = list(session.exec(query))[::-1]
+    if not found:
+        return "No incidents have been reported."
+    return "\n\n".join(incident_report(session, incident) for incident in found)
+
+
+def _result(session: Session, retraining: Retraining, drill: CoachDrill) -> str:
+    who = agent_label(session, retraining.agent_id)
+    by = f"asked by {retraining.ordered_by}"
+    status = retraining.status
+    if status is RetrainingStatus.PASSED:
+        return f"{who}: PASSED ({by})"
+    if status is RetrainingStatus.FAILED:
+        name = who.split(" ")[0]
+        return (
+            f"{who}: FAILED after {retraining.rounds} of {MAX_ROUNDS} rounds: "
+            f"{_short(retraining.detail)}\n"
+            f'    needs you: workforce retrain {name} {drill.key} --condition "..."'
+        )
+    waiting = "with the Coach" if status is RetrainingStatus.COACHING else "at next free moment"
+    return f"{who}: due, {waiting} ({by})"
+
+
+def _short(text: str) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= _SHOWN else flat[: _SHOWN - 1] + "…"
+
+
+def _drill_of(session: Session, incident: Incident) -> CoachDrill | None:
+    return session.exec(select(CoachDrill).where(CoachDrill.incident_id == incident.id)).first()
+
+
+def _retrainings(session: Session, drill: CoachDrill) -> list[Retraining]:
+    query = select(Retraining).where(Retraining.drill_id == drill.id)
+    return list(session.exec(query.order_by(col(Retraining.id))))
+
+
+def _reviews(session: Session, drill: CoachDrill) -> list[TeamReview]:
+    query = select(TeamReview).where(TeamReview.drill_id == drill.id)
+    return list(session.exec(query.order_by(col(TeamReview.id))))
+
+
+def _agent(session: Session, name: str) -> Agent:
+    agent = session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()
+    if agent is None:
+        raise NotFoundError(f"There is no agent called {name!r}")
+    return agent
+
+
+def _drill(session: Session, key: str) -> CoachDrill:
+    drill = session.exec(select(CoachDrill).where(CoachDrill.key == key.strip())).first()
+    if drill is None:
+        raise NotFoundError(f"There is no Coach drill called {key!r}; see workforce training")
+    return drill

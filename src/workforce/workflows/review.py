@@ -14,6 +14,7 @@ from workforce.db import session_scope
 from workforce.github.client import GitHubError
 from workforce.labels import agent_label
 from workforce.models import Agent, Project, Role, Task, TaskStatus, pk
+from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
@@ -113,6 +114,13 @@ class Review:
             return
         reason = f"Sent back {task.review_rounds} times in review"
         board.transition(task.id, S.BLOCKED, actor=name, detail=reason)
+        incidents.report(
+            session,
+            task.assignee_id,
+            incidents.REVIEW,
+            f"{reason} on task {task.title!r}. Latest feedback: {verdict.report}",
+            task_id=task.id,
+        )
         assignee = session.get_one(Agent, task.assignee_id)
         ChainOfCommand(session).ask(
             assignee,

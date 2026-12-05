@@ -36,8 +36,10 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         team_name = entry.pop("team", None)
         team = _require(session, Team, team_name) if team_name else None
         kind = AgentKind(entry.get("kind", AgentKind.WORKER))
-        if (kind is AgentKind.CAPTAIN) != (team is None):
-            raise SeedError(f"Agent {entry['name']!r}: only the Captain has no team")
+        if (kind in (AgentKind.CAPTAIN, AgentKind.COACH)) != (team is None):
+            raise SeedError(
+                f"Agent {entry['name']!r}: the Captain and the Coach have no team; all others do"
+            )
         _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id if team else None})
     _check_structure(session)
 
@@ -46,6 +48,8 @@ def _check_structure(session: Session) -> None:
     agents = list(session.exec(select(Agent)))
     if sum(agent.kind is AgentKind.CAPTAIN for agent in agents) > 1:
         raise SeedError("There can be only one Captain")
+    if sum(agent.kind is AgentKind.COACH for agent in agents) > 1:
+        raise SeedError("There can be only one Coach")
     for team in session.exec(select(Team)):
         members = [agent for agent in agents if agent.team_id == team.id]
         if len(members) > team.max_agents:

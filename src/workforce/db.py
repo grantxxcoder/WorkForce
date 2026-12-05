@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -34,6 +34,7 @@ MIGRATIONS: dict[int, list[str]] = {
         f"ALTER TABLE {table} ADD COLUMN urgent BOOLEAN NOT NULL DEFAULT 0"
         for table in ("directive", "brief", "task")
     ],
+    7: [],  # only new tables: incidents, Coach drills, retraining, lessons
 }
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 

@@ -15,7 +15,8 @@ from workforce.agents.runner import AgentRequest
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.models import Project, Task, TaskStatus
+from workforce.models import Project, Task, TaskStatus, pk
+from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
 
 log = logging.getLogger(__name__)
@@ -151,7 +152,10 @@ class Execution:
             return blocked(f"Agent made no changes. It said: {report.summary}")
         violations = out_of_scope(changed, actor.role.write_scope)
         if violations:
-            return blocked(f"Changes outside write scope were discarded: {', '.join(violations)}")
+            reason = f"Changes outside write scope were discarded: {', '.join(violations)}"
+            with session_scope(self._engine) as session:
+                incidents.report(session, pk(actor.agent), incidents.SCOPE, reason, task_id=task.id)
+            return blocked(reason)
 
         deps.git.commit_all(
             worktree,
