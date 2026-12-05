@@ -76,15 +76,19 @@ class DiscordBot:
 
         Every message from the owner gets a reply, so after a restart whatever follows the
         bot's own last message is still waiting. Nothing is stored and nothing is missed.
+        Empty text means Discord withheld it: the Message Content Intent is switched off.
         """
         messages = self._client.recent(channel, after=self._seen)
         if self._seen is None:
+            # If the bot has never spoken here, the conversation is new: answer all of it.
             mine = [m.message_id for m in messages if m.author_id != self._owner]
-            self._seen = max(mine, default=max((m.message_id for m in messages), default=0))
+            self._seen = max(mine, default=0)
+            log.info("Connected to Discord; %d message(s) waiting", len(messages) - len(mine))
         return [m for m in messages if m.author_id == self._owner and m.message_id > self._seen]
 
     def _receive(self, channel: int, incoming: Incoming) -> None:
         if not incoming.text:
+            log.warning("A message arrived with no text. Switch on Message Content Intent.")
             return
         with session_scope(self._engine) as session:
             question_id = (
