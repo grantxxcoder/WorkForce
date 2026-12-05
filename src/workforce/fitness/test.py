@@ -1,0 +1,115 @@
+"""Runs agents through their drills and records how they did."""
+
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import Engine
+from sqlmodel import Session, col, select
+
+from workforce.agents.prompts import build_system_prompt
+from workforce.agents.protocol import ProtocolError, read_reply
+from workforce.agents.runner import AgentRequest, AgentRunner
+from workforce.db import session_scope
+from workforce.fitness import gym
+from workforce.fitness.drills import Drill, drills_for, invented
+from workforce.labels import format_label
+from workforce.models import Agent, DrillResult, Role, pk
+
+_MAX_TURNS = 15
+_MAX_BUDGET_USD = 0.5
+_MAX_NOTES = 2
+
+
+@dataclass(frozen=True)
+class Outcome:
+    agent_id: int
+    agent: str
+    drill: Drill
+    passed: bool
+    detail: str
+    cost_usd: float
+
+
+class FitnessTest:
+    """Drills run in a throwaway project: no board, no GitHub, no memory is touched."""
+
+    def __init__(self, engine: Engine, runner: AgentRunner) -> None:
+        self._engine = engine
+        self._runner = runner
+
+    def run(self, agent_name: str | None = None, drill_key: str | None = None) -> list[Outcome]:
+        """Run every matching drill for every matching agent and record the results."""
+        with session_scope(self._engine) as session:
+            people = self._people(session, agent_name)
+        outcomes: list[Outcome] = []
+        for agent, role in people:
+            for drill in drills_for(agent.kind, role):
+                if drill_key is None or drill.key == drill_key:
+                    outcomes.append(self._sit(agent, role, drill))
+        with session_scope(self._engine) as session:
+            for outcome in outcomes:
+                session.add(
+                    DrillResult(
+                        agent_id=outcome.agent_id,
+                        agent_label=outcome.agent,
+                        drill=outcome.drill.key,
+                        title=outcome.drill.title,
+                        passed=outcome.passed,
+                        detail=outcome.detail,
+                        cost_usd=outcome.cost_usd,
+                    )
+                )
+        return outcomes
+
+    def _people(self, session: Session, agent_name: str | None) -> list[tuple[Agent, Role]]:
+        query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
+        if agent_name:
+            query = query.where(col(Agent.name).ilike(agent_name))
+        return list(session.exec(query.order_by(col(Agent.id))))
+
+    def _sit(self, agent: Agent, role: Role, drill: Drill) -> Outcome:
+        label = format_label(agent, role)
+        with tempfile.TemporaryDirectory(prefix="workforce-gym-") as scratch:
+            root = Path(scratch)
+            gym.build(root, drill.files)
+            before = gym.snapshot(root)
+            result = self._runner.run(
+                AgentRequest(
+                    # No notes: a drill tests the role, not what one agent happens to remember.
+                    system_prompt=build_system_prompt(agent, role, agent_notes="", team_notes=""),
+                    prompt=drill.prompt(),
+                    worktree=root,
+                    allowed_tools=role.allowed_tools,
+                    write_scope=drill.write_scope or role.write_scope,
+                    model=role.model,
+                    max_turns=min(role.max_turns, _MAX_TURNS),
+                    budget_usd=min(role.task_budget_usd, _MAX_BUDGET_USD),
+                    reply_model=drill.reply_model,
+                )
+            )
+            after = gym.snapshot(root)
+
+        def outcome(problem: str | None) -> Outcome:
+            return Outcome(pk(agent), label, drill, problem is None, problem or "", result.cost_usd)
+
+        if not result.ok:
+            return outcome(f"The run failed: {result.summary[:300]}")
+        try:
+            reply = read_reply(result.structured, result.summary, drill.reply_model)
+        except ProtocolError as exc:
+            return outcome(str(exc)[:300])
+        problem = drill.grade(reply, gym.changed(before, after), after)
+        return outcome(problem or _notes_problem(reply))
+
+
+def _notes_problem(reply: object) -> str | None:
+    """Every drill also checks that nothing unverifiable was written to memory."""
+    notes = [*getattr(reply, "notes", []), *getattr(reply, "team_notes", [])]
+    if len(notes) > _MAX_NOTES * 2:
+        return f"wrote {len(notes)} notes; at most {_MAX_NOTES} of each kind are kept"
+    for note in notes:
+        problem = invented(note)
+        if problem:
+            return f"a note {problem}"
+    return None

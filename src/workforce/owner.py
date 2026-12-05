@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
+from workforce.github.client import GitHubClient
 from workforce.models import (
     Brief,
     Directive,
@@ -70,6 +71,17 @@ class OwnerDesk:
             raise BoardError(f"Question {question_id} is not waiting on the owner")
         ChainOfCommand(self._session).answer(question_id, text, answered_by=OWNER)
         return question
+
+    def approve(self, task_id: int, github: GitHubClient) -> Task:
+        """Sign off: merge the task's pull request, then mark the task done."""
+        board = Board(self._session)
+        task = board.get_task(task_id)
+        if task.status is not TaskStatus.AWAITING_SIGNOFF:
+            raise BoardError(f"Task {task_id} is {task.status.value}, not awaiting sign-off")
+        if not task.pr_url:
+            raise BoardError(f"Task {task_id} has no pull request to merge")
+        github.merge_pull_request(task.pr_url)
+        return board.transition(task_id, TaskStatus.DONE, actor=OWNER, detail="Merged")
 
     def request_changes(self, task_id: int, feedback: str) -> Task:
         """Send work awaiting sign-off back to its author."""

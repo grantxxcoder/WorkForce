@@ -22,13 +22,14 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
     # need no entry: they are created automatically. Only changes to existing tables do.
     3: ["ALTER TABLE team ADD COLUMN paused BOOLEAN NOT NULL DEFAULT 0"],
     4: ["ALTER TABLE team ADD COLUMN theme VARCHAR NOT NULL DEFAULT 'midnight-neon'"],
+    5: [],  # only a new table: drill results
 }
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 

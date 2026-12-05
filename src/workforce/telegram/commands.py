@@ -111,11 +111,7 @@ class OwnerCommands:
         return f"Answered question {question_id}. The work resumes."
 
     def _approve(self, argument: str) -> str:
-        task = self._task_awaiting_signoff(_id_only(argument, "/approve <task id>"))
-        if not task.pr_url:
-            raise CommandError(f"Task {task.id} has no pull request to merge")
-        self._github.merge_pull_request(task.pr_url)
-        self._board.transition(_pk(task), TaskStatus.DONE, actor=OWNER, detail="Merged")
+        task = self._desk.approve(_id_only(argument, "/approve <task id>"), self._github)
         return f"Merged and done: task {task.id}, {task.title}."
 
     def _reject(self, argument: str) -> str:
@@ -174,12 +170,6 @@ class OwnerCommands:
         if paused:
             return f"Paused: {names}. Jobs already running will finish; nothing new starts."
         return f"Resumed: {names}."
-
-    def _task_awaiting_signoff(self, task_id: int) -> Task:
-        task = self._board.get_task(task_id)
-        if task.status is not TaskStatus.AWAITING_SIGNOFF:
-            raise CommandError(f"Task {task_id} is {task.status.value}, not awaiting sign-off")
-        return task
 
     def _agent_named(self, name: str) -> Agent:
         agent = self._session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()

@@ -233,3 +233,17 @@ class Activity(SQLModel, table=True):
     agent_id: int = Field(primary_key=True, foreign_key="agent.id")
     about: str
     started_at: datetime = Field(default_factory=utcnow)
+
+
+class DrillResult(SQLModel, table=True):
+    """How one agent did on one fitness drill."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="agent.id", index=True)
+    agent_label: str
+    drill: str = Field(index=True)
+    title: str
+    passed: bool
+    detail: str = ""
+    cost_usd: float = 0.0
+    created_at: datetime = Field(default_factory=utcnow)
