@@ -132,14 +132,27 @@ class Execution:
             return blocked(f"Agent stopped with an error: {run.outcome.summary}")
         if report.status == "question":
             return blocked(f"Waiting for an answer: {report.question}", report.question)
+        signature = f"Task #{task.id}, by {actor.label}."
+        description = f"{signature}\n\n{report.summary}"
         changed = deps.git.changed_files(worktree)
+        if not changed and task.pr_url:
+            # A rework where the files were already right and only the report needed
+            # correcting: keep the branch as it is and put the new report on the PR.
+            deps.github.update_pull_request_body(task.pr_url, description)
+            return _Result(
+                TaskStatus.IN_QA,
+                "Report corrected; no file changes were needed",
+                cost,
+                summary=report.summary,
+                branch=branch,
+                pr_url=task.pr_url,
+            )
         if not changed:
             return blocked(f"Agent made no changes. It said: {report.summary}")
         violations = out_of_scope(changed, actor.role.write_scope)
         if violations:
             return blocked(f"Changes outside write scope were discarded: {', '.join(violations)}")
 
-        signature = f"Task #{task.id}, by {actor.label}."
         deps.git.commit_all(
             worktree,
             message=f"{task.title}\n\n{signature}",
@@ -153,7 +166,7 @@ class Execution:
             head=branch,
             base=project.default_branch,
             title=task.title,
-            body=f"{signature}\n\n{report.summary}",
+            body=description,
         )
         return _Result(
             TaskStatus.IN_QA, pr_url, cost, summary=report.summary, branch=branch, pr_url=pr_url

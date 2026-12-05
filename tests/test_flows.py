@@ -406,3 +406,28 @@ def test_a_failed_request_can_be_replanned_keeping_the_answers_already_given(har
             OwnerDesk(session).replan(1)
         with pytest.raises(BoardError, match="does not exist"):
             OwnerDesk(session).replan(9, brief=True)
+
+
+def test_a_rework_that_only_corrects_the_report_goes_back_to_review(harness, ids):
+    """Seen live: QA wanted the summary fixed; the worker changed no files and was blocked."""
+    runner = harness.runner
+    runner.script(
+        "Ada", writes("src/tour.py", "Adds a tour with 3 steps."), "Adds a tour with 10 steps."
+    )
+    runner.script("Quinn", "CHANGES: the summary says 3 steps but the code has 10", "APPROVE")
+    runner.script("Lena", "APPROVE")
+    task_id = add_ready_task(harness, ids.alpha, ids.ada, "Add tour")
+
+    harness.drain()
+
+    task = harness.task(task_id)
+    assert (task.status, task.review_rounds) == (S.AWAITING_SIGNOFF, 1)
+    assert task.summary == "Adds a tour with 10 steps."
+    assert harness.pulls[-1] == {
+        "body": f"Task #{task_id}, by Ada (Engineer).\n\nAdds a tour with 10 steps."
+    }
+    assert "Adds a tour with 10 steps." in runner.requests_for("Quinn")[1].prompt
+    assert git(harness.remote, "show", f"{task.branch}:src/tour.py") == "hello\n"  # untouched
+    with Session(harness.engine) as session:
+        details = [event.detail for event in Board(session).events(task_id)]
+    assert any("Report corrected; no file changes were needed" in detail for detail in details)
