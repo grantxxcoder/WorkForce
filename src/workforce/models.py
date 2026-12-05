@@ -210,6 +210,7 @@ class Notification(SQLModel, table=True):
     urgent: bool = False  # a direct reply to the owner; sent at any hour
     question_id: int | None = Field(default=None, foreign_key="question.id")
     status: NotificationStatus = Field(default=NotificationStatus.PENDING, index=True)
+    # The chat message that announced it, on Telegram or Discord (whichever is in use).
     telegram_message_id: int | None = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow)
     sent_at: datetime | None = None

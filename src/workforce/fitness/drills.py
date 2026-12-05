@@ -190,8 +190,8 @@ LEAD = [
         "A Lead planned a review as a task and told a worker to use git.",
         LeadPlan,
         lambda: lead_plan_prompt(
-            "Add a CONTRIBUTING.md at the top level explaining that changes are proposed as "
-            "small pull requests and reviewed before merging. Have it reviewed.",
+            "Add a CONTRIBUTING.md at the top level explaining our code style: four-space "
+            "indentation and a docstring on every function. Have it reviewed.",
             gym.ROSTER,
             "",
             [],

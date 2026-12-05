@@ -68,8 +68,12 @@ def _require(session: Session, model: type[T], name: str) -> T:
 def _upsert(session: Session, model: type[T], values: dict[str, Any]) -> T:
     existing = session.exec(select(model).where(model.name == values["name"])).first()  # type: ignore[attr-defined]
     row = existing or model()
-    for key, value in model.model_validate(values).model_dump(exclude={"id"}).items():
-        setattr(row, key, value)
+    checked = model.model_validate(values).model_dump(exclude={"id"})
+    # An existing row keeps whatever the seed file does not mention, such as a team's
+    # theme or paused state, which are chosen while the system runs.
+    for key, value in checked.items():
+        if existing is None or key in values:
+            setattr(row, key, value)
     session.add(row)
     session.flush()
     return row

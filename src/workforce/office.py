@@ -28,6 +28,7 @@ from workforce.models import (
 from workforce.owner import OwnerDesk
 
 TRAINING_ROOM = "training"
+_DRILL_JOBS = ("retrain:", "fitness:")  # jobs that send an agent to the Training Room
 _TRAINING_COLUMNS = (
     ("incident", "Incidents"),
     ("due", "Drill due"),
@@ -55,6 +56,7 @@ _JOB_PHRASES = {
     "incident": "Writing a drill for incident #{id}",
     "coaching": "Correcting a role after a failed drill",
     "retrain": "Taking a training drill",
+    "fitness": "Taking the fitness test",
     "team-review": "Deciding who on the team needs retraining",
 }
 # The wall board folds the nine task states into five columns.
@@ -285,7 +287,7 @@ def _agent_view(
         "kind": agent.kind.value,
         "label": format_label(agent, role),
         "online": active is not None,
-        "training": active is not None and active.about.startswith("retrain:"),
+        "training": active is not None and active.about.startswith(_DRILL_JOBS),
         "state": state,
         "doing": describe_job(active.about) if active else "",
         "open_tasks": len(tasks),

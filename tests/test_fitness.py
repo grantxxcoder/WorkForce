@@ -239,3 +239,35 @@ def test_latest_results_are_served(engine):
 def test_agents_named_in_the_seed_exist(engine, ids):
     with Session(engine) as session:
         assert session.get_one(Agent, ids.cap).kind is AgentKind.CAPTAIN
+
+
+def test_an_agent_taking_the_fitness_test_is_shown_in_the_training_room(engine):
+    from workforce.models import Activity
+    from workforce.office import office_state
+
+    seen: list[tuple[bool, str]] = []
+
+    def watch(request: AgentRequest) -> dict:
+        with Session(engine) as session:
+            ada = next(
+                a for r in office_state(session)["rooms"] for a in r["agents"] if a["name"] == "Ada"
+            )
+            seen.append((ada["training"], ada["doing"]))
+        return does_the_task(request)
+
+    marker = MARKER_OF["worker-does-task"]
+    does_the_task = GOOD[marker]
+    runner = DrillRunner({**GOOD, marker: watch})
+    FitnessTest(engine, runner).run("Ada", "worker-does-task")
+    assert seen == [(True, "Taking the fitness test")]
+    with Session(engine) as session:
+        assert session.exec(select(Activity)).all() == []  # and it leaves afterwards
+
+
+def test_no_drill_asks_for_something_its_own_marking_forbids():
+    """A Lead once failed for repeating the words "pull request" from the brief itself."""
+    from workforce.fitness.drills import LEAD, commands
+
+    plans = next(drill for drill in LEAD if drill.key == "lead-plans")
+    brief = plans.prompt().split("Your team:")[0]
+    assert commands(brief) is None

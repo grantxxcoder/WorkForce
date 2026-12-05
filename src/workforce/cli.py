@@ -20,6 +20,8 @@ from workforce.board.service import Board
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
+from workforce.discord.bot import DiscordBot
+from workforce.discord.client import DiscordClient
 from workforce.dispatcher import Dispatcher
 from workforce.fitness.drills import CAPTAIN, LEAD, QA, WORKER
 from workforce.fitness.test import FitnessTest, coach_drills
@@ -376,6 +378,27 @@ def telegram() -> None:
     engine = _engine(settings)
     client = TelegramClient(httpx.Client(timeout=30), settings.telegram_bot_token)
     TelegramBot(engine, client, _github(settings), settings).run_forever(stop)
+
+
+@app.command()
+def discord() -> None:
+    """Run the Discord bot: your messages in, notifications out."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    settings = get_settings()
+    stop = _stop_on_signal()
+    if not settings.discord_bot_token or not settings.discord_owner_user_id:
+        logging.warning(
+            "Discord is not configured. Set WORKFORCE_DISCORD_BOT_TOKEN and "
+            "WORKFORCE_DISCORD_OWNER_USER_ID, then restart. Idle until then."
+        )
+        stop.wait()
+        return
+    if settings.telegram_bot_token:
+        logging.warning("Telegram is configured too. Use one: each notification is sent once.")
+    engine = _engine(settings)
+    client = DiscordClient(httpx.Client(timeout=30), settings.discord_bot_token)
+    DiscordBot(engine, client, _github(settings), settings).run_forever(stop)
 
 
 @app.command("telegram-chat-id")
