@@ -4,6 +4,8 @@ import * as THREE from "three";
 import { OrbitControls } from "/office/static/vendor/OrbitControls.js";
 import { MONO, blob, box, css, cylinder, drawLabel, flat, glow, makeLabel } from "./kit.js";
 import * as props from "./props.js";
+import * as campus from "./campus.js";
+import { createWorld } from "./world.js";
 
 const POLL_MS = 2000;
 const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
@@ -12,6 +14,17 @@ const BOARD_AT = { x: -2.4, y: 2.75 }; // high on the back wall, clear of monito
 const WALK_SPEED = 2.6; // units per second
 // Side by side on a wide screen; one behind the other on a phone held upright.
 const roomsPerRow = () => (innerWidth < innerHeight ? 1 : 3);
+const portrait = () => innerWidth < innerHeight;
+// On a wide screen the rooms form two wings either side of an open atrium, with the
+// Captain's office at its head. On a phone held upright they stack in one column.
+const WING_X = 10 + ROOM.width / 2;
+function roomPlace(index) {
+  if (portrait()) return { x: 0, z: index * PITCH.z };
+  if (index === 0) return { x: 0, z: -PITCH.z };
+  const wing = index - 1;
+  return { x: wing % 2 ? WING_X : -WING_X, z: Math.floor(wing / 2) * PITCH.z };
+}
+const wingLength = (count) => Math.max(1, Math.ceil((count - 1) / 2)) * PITCH.z;
 
 const THEMES = {
   "midnight-neon": {
@@ -172,8 +185,6 @@ const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0c14);
-scene.fog = new THREE.Fog(0x0a0c14, 70, 190);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
 const controls = new OrbitControls(camera, canvas);
@@ -201,18 +212,7 @@ function setDragTurns(turns) {
 const dragTurns = () => localStorage.getItem(DRAG_KEY) === "1";
 controls.addEventListener("start", () => (flight = null)); // the user takes over
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4f6a, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-sun.position.set(14, 26, 18);
-scene.add(sun);
-
-const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(260, 48),
-  new THREE.MeshStandardMaterial({ color: 0x0d1019, roughness: 1 }),
-);
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.12;
-scene.add(ground);
+const world = createWorld(scene, camera, controls);
 
 const office = new THREE.Group();
 scene.add(office);
@@ -427,7 +427,8 @@ function buildRoom(room, index) {
   const { width, depth, wall, corridor } = ROOM;
   const isCaptain = room.id === "captain";
   const group = new THREE.Group();
-  group.position.set((index % roomsPerRow()) * PITCH.x, 0, Math.floor(index / roomsPerRow()) * PITCH.z);
+  const placed = roomPlace(index);
+  group.position.set(placed.x, 0, placed.z);
 
   // Shell: floor, two walls with a glowing trim, a rug under the desks.
   const wallMaterial = flat(theme.wall);
@@ -438,6 +439,7 @@ function buildRoom(room, index) {
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
   addRug(group, theme);
   if (officeMode === SO_MODE) addCharacter(group, room, theme);
+  group.add(campus.levelUpgrades(room.level || 1, theme, ROOM));
   group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
   // Front: a low wall with a doorway onto the corridor.
@@ -526,12 +528,20 @@ function buildRoom(room, index) {
     extras.meter.position.set(1.95, 1.0, -front + 0.2);
     extras.beacon = props.beacon();
     extras.beacon.position.set(-width / 2 + 0.5, wall + 0.1, -front + 0.5);
-    group.add(extras.whiteboard, extras.meter, extras.beacon);
+    extras.fame = campus.wallOfFame(agentColour);
+    extras.fame.rotation.y = Math.PI / 2;
+    extras.fame.position.set(-width / 2 + 0.17, 3.05, 3.7);
+    group.add(extras.whiteboard, extras.meter, extras.beacon, extras.fame);
   }
+  // Every room has an alarm light for urgent work, on the far end of its back wall.
+  extras.alarm = props.beacon();
+  extras.alarm.position.set(width / 2 - 0.6, wall + 0.1, -front + 0.5);
+  group.add(extras.alarm);
 
   room.agents.forEach((agent, seat) => {
     const figure = buildDesk(group, agent, theme, seat, room.agents.length);
     figure.idleSpot = spots[seat % spots.length];
+    figure.seat = agent.id;
     figures.set(agent.id, figure);
   });
   office.add(group);
@@ -633,6 +643,7 @@ function applyAgent(figure, agent) {
   const working = agent.state === "working" && !agent.training;
   figure.state = agent.state;
   figure.training = agent.training;
+  figure.meeting = agent.meeting;
   figure.alert.visible = agent.state === "blocked";
   figure.lamp.userData.setLit(working);
   figure.papers.userData.setCount(agent.open_tasks);
@@ -642,8 +653,12 @@ function applyAgent(figure, agent) {
 
 /** Where a figure should be: at its desk unless it is idle and has somewhere to relax. */
 const destination = (figure) => {
+  if (figure.meeting && figure.meetSpot) return figure.meetSpot;
   if (figure.training && figure.gymSpot) return figure.gymSpot;
-  return figure.state === "idle" && figure.idleSpot ? figure.idleSpot : figure.home;
+  if (figure.state !== "idle") return figure.home;
+  // Now and then an idle agent wanders off to the kitchen or the terrace for a while.
+  const mingling = figure.socialSpot && (figure.seat * 7 + Math.floor(time / 50)) % 3 === 0;
+  return mingling ? figure.socialSpot : figure.idleSpot || figure.home;
 };
 const TELEPORT_BEYOND = 13; // further than a room: appear there instead of crossing walls
 
@@ -663,7 +678,7 @@ function moveFigure(figure, dt, time) {
   const dz = target.z - person.position.z;
   const distance = Math.hypot(dx, dz);
   if (!figure.placed || reducedMotion || distance < 0.04 || distance > TELEPORT_BEYOND) {
-    person.position.set(target.x, 0, target.z);
+    person.position.set(target.x, target.y || 0, target.z);
     person.rotation.y = target.face;
     setPose(figure, target.pose);
     figure.placed = true;
@@ -692,7 +707,8 @@ function layoutSignature(data) {
     data.mode,
     captainTheme,
     roomsPerRow(),
-    data.rooms.map((room) => [room.id, room.name, room.theme, room.paused,
+    data.clock?.month,
+    data.rooms.map((room) => [room.id, room.name, room.theme, room.paused, room.level,
       room.agents.map((agent) => [agent.id, agent.name, agent.role, agent.kind])]),
   ]);
 }
@@ -704,74 +720,146 @@ function rebuild(data) {
   pickable.length = 0;
   officeMode = data.mode || "default";
   data.rooms.forEach(buildRoom);
+  buildCommons(data);
   assignGymSpots();
-  releaseBadger(data.rooms.length);
+  releaseBadger();
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
 }
 
-// The office honey badger wanders the corridors and noses into rooms through their doors.
+// The shared spaces: atrium, meeting table, kitchen and terrace.
+let commons = null;
+let meetingBubble = null;
+
+function buildCommons(data) {
+  const count = data.rooms.length;
+  const theme = officeMode === SO_MODE ? THEMES[SO_MODE] : THEMES["nordic-wood"];
+  commons = campus.buildCommons(theme, wingLength(count), data.clock?.month);
+  // Beside the column of rooms on a phone; between the wings otherwise.
+  if (portrait()) commons.position.set(PITCH.x + 5, 0, 8);
+  office.add(commons);
+  meetingBubble = makeLabel([{ text: " ", font: `700 30px ${MONO}`, color: "#ffffff" }], { scale: 1.2 });
+  meetingBubble.position.copy(commons.userData.table).add(new THREE.Vector3(0, 3.6, 0));
+  meetingBubble.visible = false;
+  commons.add(meetingBubble);
+
+  // Each agent gets a place at the meeting table and one in the kitchen or on the terrace,
+  // expressed in its own room's coordinates.
+  const { meetSpots, socialSpots } = commons.userData;
+  let guest = 1;
+  let mingler = 0;
+  for (const figure of figures.values()) {
+    const home = figure.person.parent.position;
+    const local = (spot) => ({
+      ...spot,
+      x: commons.position.x - home.x + spot.x,
+      z: commons.position.z - home.z + spot.z,
+    });
+    const isCaptain = figure.person.parent === rooms.get("captain")?.group;
+    figure.meetSpot = local(isCaptain ? meetSpots[0] : meetSpots[1 + (guest++ % (meetSpots.length - 1))]);
+    figure.socialSpot = local(socialSpots[mingler++ % socialSpots.length]);
+  }
+}
+
+// The office honey badger roams the atrium and corridors, noses into rooms, runs to a
+// room that has just shipped something, and sleeps by the Captain's door at night.
 let badger = null;
 const BADGER_SPEED = 1.3;
 const DOOR_X = 2.3; // where every room's doorway is, in the room's own coordinates
+const spineX = () => (portrait() ? -ROOM.width / 2 - 1.6 : 5.4); // a lane clear of furniture
 
-function releaseBadger(roomCount) {
-  const made = props.honeyBadger();
-  office.add(made);
-  badger = { mesh: made, roomCount, row: 0, route: [], pause: 0, ...made.userData };
-  made.position.set(-ROOM.width / 2 + 1, 0, corridorZ(0));
+function doorOf(roomId) {
+  const at = rooms.get(roomId).group.position;
+  return { x: at.x + DOOR_X, hall: at.z + ROOM.depth / 2 + ROOM.corridor / 2, inside: at.z };
 }
 
-const corridorZ = (row) => row * PITCH.z + ROOM.depth / 2 + ROOM.corridor / 2;
-const roomsInRow = (row, count) => Math.min(roomsPerRow(), count - row * roomsPerRow());
+function releaseBadger() {
+  const made = props.honeyBadger();
+  office.add(made);
+  const start = doorOf(rooms.keys().next().value);
+  made.position.set(spineX(), 0, start.hall);
+  badger = { mesh: made, route: [], pause: 0, speed: 1, asleep: false, ...made.userData };
+}
 
-/** Decide where the badger goes next: into a room, along the corridor, or to another row. */
+/** The way to a room's door from wherever the badger is: along to the lane, down it, in. */
+function routeToRoom(roomId, sniff) {
+  const door = doorOf(roomId);
+  const here = badger.mesh.position;
+  return [
+    { x: spineX(), z: here.z },
+    { x: spineX(), z: door.hall },
+    { x: door.x, z: door.hall },
+    { x: door.x + 0.35, z: door.inside + 2.6 - Math.random() * 4.2, sniff },
+    { x: door.x, z: door.hall },
+  ];
+}
+
 function planBadger() {
-  const { row, roomCount } = badger;
-  const columns = roomsInRow(row, roomCount);
-  const rows = Math.ceil(roomCount / roomsPerRow());
-  const hall = corridorZ(row);
-  const roll = Math.random();
-  if (roll < 0.6) {
-    // Through a doorway, up the clear lane beside the desks, a sniff, and back out.
-    const door = Math.floor(Math.random() * columns) * PITCH.x + DOOR_X;
-    const inside = row * PITCH.z + 2.6 - Math.random() * 4.2;
+  const ids = [...rooms.keys()];
+  if (world.isNight() && rooms.has("captain")) {
+    const door = doorOf("captain");
+    const here = badger.mesh.position;
     return [
-      { x: door, z: hall },
-      { x: door + 0.35, z: inside, sniff: 2 + Math.random() * 3 },
-      { x: door, z: hall },
+      { x: spineX(), z: here.z },
+      { x: spineX(), z: door.hall },
+      { x: door.x - 1.2, z: door.hall, sleep: true },
     ];
   }
-  if (roll < 0.85 || rows < 2) {
-    const far = (columns - 1) * PITCH.x + ROOM.width / 2 - 1;
-    const x = -ROOM.width / 2 + 1 + Math.random() * (far + ROOM.width / 2 - 1);
-    return [{ x, z: hall, sniff: 1 + Math.random() * 2 }];
+  if (Math.random() < 0.7) {
+    return routeToRoom(ids[Math.floor(Math.random() * ids.length)], 2 + Math.random() * 3);
   }
-  // Round the left end of the building to another row's corridor.
-  const other = (row + 1 + Math.floor(Math.random() * (rows - 1))) % rows;
-  const outside = -ROOM.width / 2 - 1.6;
-  return [{ x: outside, z: hall }, { x: outside, z: corridorZ(other), row: other }];
+  const last = doorOf(ids[ids.length - 1]).hall;
+  const first = doorOf(ids[0]).hall;
+  const z = first + Math.random() * (last - first);
+  return [{ x: spineX(), z: badger.mesh.position.z }, { x: spineX(), z, sniff: 1 + Math.random() * 2 }];
+}
+
+/** Something was just signed off in this room: the badger hurries over to celebrate. */
+function sendBadgerTo(roomId) {
+  if (!badger || !rooms.has(roomId)) return;
+  badger.pause = 0;
+  badger.asleep = false;
+  badger.speed = 2.6;
+  badger.route = routeToRoom(roomId, 6);
 }
 
 function stepBadger(dt, now) {
   if (!badger || reducedMotion) return;
   const { mesh, legs, head, tail } = badger;
+  mesh.scale.y = badger.asleep ? 0.72 : 1;
+  if (badger.asleep) {
+    // Curled up: only its side rises and falls. Morning, or a celebration, wakes it.
+    mesh.scale.y = 0.72 + Math.sin(now * 1.4) * 0.03;
+    head.rotation.z = -0.5;
+    legs.forEach((leg) => (leg.rotation.z = 1.2));
+    if (!world.isNight()) badger.asleep = false;
+    return;
+  }
   if (badger.pause > 0) {
     badger.pause -= dt;
     head.rotation.z = -0.35 + Math.sin(now * 9) * 0.06; // nose down, sniffing
     legs.forEach((leg) => (leg.rotation.z = 0));
+    // A happy hop or two if it ran here for a celebration.
+    mesh.position.y = badger.speed > 1 ? Math.abs(Math.sin(now * 7)) * 0.35 : 0;
+    if (badger.pause <= 0) badger.speed = 1;
     return;
+  }
+  // Nightfall: drop whatever it was doing and head for bed.
+  if (world.isNight() !== badger.wasNight) {
+    badger.wasNight = world.isNight();
+    badger.route = [];
+    badger.pause = 0;
   }
   if (!badger.route.length) badger.route = planBadger();
   const goal = badger.route[0];
   const dx = goal.x - mesh.position.x;
   const dz = goal.z - mesh.position.z;
   const distance = Math.hypot(dx, dz);
-  const step = BADGER_SPEED * dt;
+  const step = BADGER_SPEED * badger.speed * dt;
   if (distance <= step) {
     mesh.position.x = goal.x;
     mesh.position.z = goal.z;
     badger.pause = goal.sniff || 0;
-    if (goal.row !== undefined) badger.row = goal.row;
+    badger.asleep = Boolean(goal.sleep);
     badger.route.shift();
     return;
   }
@@ -782,8 +870,9 @@ function stepBadger(dt, now) {
   const turn = Math.atan2(Math.sin(wanted - mesh.rotation.y), Math.cos(wanted - mesh.rotation.y));
   mesh.rotation.y += turn * Math.min(1, dt * 8);
   head.rotation.z = 0;
-  mesh.position.y = Math.abs(Math.sin(now * 9)) * 0.03;
-  legs.forEach((leg, index) => (leg.rotation.z = Math.sin(now * 9 + (index % 3 ? Math.PI : 0)) * 0.5));
+  const pace = 9 * badger.speed;
+  mesh.position.y = Math.abs(Math.sin(now * pace)) * 0.03 * badger.speed;
+  legs.forEach((leg, index) => (leg.rotation.z = Math.sin(now * pace + (index % 3 ? Math.PI : 0)) * 0.5));
   tail.rotation.y = Math.sin(now * 5) * 0.3;
 }
 
@@ -809,19 +898,40 @@ function assignGymSpots() {
   }
 }
 
-function frameOffice(count) {
-  const columns = Math.min(count, roomsPerRow());
-  const rowsCount = Math.ceil(count / roomsPerRow());
-  const spanX = columns * PITCH.x - ROOM.gap;
-  const spanZ = rowsCount * PITCH.z;
-  const centre = new THREE.Vector3((spanX - ROOM.width) / 2, 1, (spanZ - ROOM.depth) / 2 - 1);
-  const portrait = innerWidth < innerHeight;
-  const reach = portrait
-    ? Math.max(spanX * 2.3, spanZ * 1.35) + 6
-    : Math.max(spanX * 0.78, spanZ * 1.2) + 6;
+function frameOffice() {
+  const box3 = new THREE.Box3();
+  for (const room of rooms.values()) {
+    const at = room.group.position;
+    box3.expandByPoint(new THREE.Vector3(at.x - ROOM.width / 2, 0, at.z - ROOM.depth / 2));
+    box3.expandByPoint(new THREE.Vector3(at.x + ROOM.width / 2, 0, at.z + ROOM.depth / 2 + ROOM.corridor));
+  }
+  const size = box3.getSize(new THREE.Vector3());
+  const centre = box3.getCenter(new THREE.Vector3()).setY(1);
+  const reach = portrait()
+    ? Math.max(size.x * 2.3, size.z * 1.35) + 6
+    : Math.max(size.x * 0.72, size.z * 1.15) + 8;
   controls.target.copy(centre);
-  camera.position.set(centre.x + reach * 0.18, reach * 0.72, centre.z + reach * 0.8);
+  camera.position.set(centre.x + reach * 0.16, reach * 0.74, centre.z + reach * 0.82);
   controls.update();
+}
+
+/** Bring the atrium, kitchen and terrace into view. */
+function atriumView() {
+  const centre = commons.position.clone().add(new THREE.Vector3(0, 1, 5));
+  return { target: centre, position: centre.clone().add(new THREE.Vector3(4, 22, 30)) };
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
+  "September", "October", "November", "December"];
+const SKY_HOURS = { dawn: 6.6, noon: 12.5, sunset: 18.4, night: 23 };
+const shownDone = new Map(); // room id -> tasks signed off, as last seen
+
+/** Time of day and weather: the real ones unless a preset was picked from the menus. */
+function applySky(data) {
+  const sky = document.getElementById("sky").value;
+  const weather = document.getElementById("weather").value;
+  const hour = SKY_HOURS[sky] ?? data.clock?.hour ?? 12;
+  world.set(hour, weather === "live" ? data.weather : { kind: weather });
 }
 
 function render(data) {
@@ -832,7 +942,7 @@ function render(data) {
     rebuild(data);
   }
   if (!framed && data.rooms.length) {
-    frameOffice(data.rooms.length);
+    frameOffice();
     framed = true;
   }
   for (const room of data.rooms) {
@@ -841,9 +951,28 @@ function render(data) {
     built?.extras.meter?.userData.set(data.summary.spent_month_usd, data.summary.monthly_cap_usd);
     built?.extras.whiteboard?.userData.set(data.latest_request);
     built?.extras.beacon?.userData.set(data.summary.waiting_on_owner > 0);
+    built?.extras.alarm?.userData.set(Boolean(room.urgent));
+    built?.extras.fame?.userData.set(data.fame || [], MONTHS[(data.clock?.month || 1) - 1]);
+    // A room that has just had something signed off gets a visit from the badger.
+    if (shownDone.has(room.id) && room.done > shownDone.get(room.id)) sendBadgerTo(room.id);
+    shownDone.set(room.id, room.done);
     for (const agent of room.agents) {
       const figure = figures.get(agent.id);
       if (figure) applyAgent(figure, agent);
+    }
+  }
+  applySky(data);
+  const meeting = data.rooms.flatMap((room) => room.agents).filter((agent) => agent.meeting);
+  if (meetingBubble) {
+    meetingBubble.visible = meeting.length > 0;
+    const key = meeting.map((agent) => agent.id + agent.meeting).join("|");
+    if (meeting.length && meetingBubble.userData.key !== key) {
+      meetingBubble.userData.key = key;
+      const names = meeting.map((agent) => agent.name).join(" + ");
+      drawLabel(meetingBubble, [
+        { text: `MEETING: ${names}`, font: `700 26px ${MONO}`, color: "#ffd166" },
+        { text: meeting[0].meeting, font: `600 26px ${MONO}`, color: "#ffffff" },
+      ]);
     }
   }
   renderSummary(data.summary);
@@ -903,7 +1032,8 @@ function renderRoomBar(list) {
     <button type="button" data-turn="1" aria-label="Turn left" title="Turn left (Q)">&#x27F2;</button>
     <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
     <span class="gap"></span>
-    <button type="button" data-room="all">Whole office</button>` + list.map((room) =>
+    <button type="button" data-room="all">Whole office</button>
+    <button type="button" data-room="atrium">Atrium</button>` + list.map((room) =>
     `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
   setDragTurns(dragTurns());
 }
@@ -920,7 +1050,16 @@ document.getElementById("rooms").addEventListener("click", (event) => {
   if (!button || !state) return;
   if (button.dataset.room === "all") {
     flight = null;
-    return frameOffice(state.rooms.length);
+    return frameOffice();
+  }
+  if (button.dataset.room === "atrium") {
+    flight = reducedMotion ? null : atriumView();
+    if (reducedMotion) {
+      const view = atriumView();
+      controls.target.copy(view.target);
+      camera.position.copy(view.position);
+    }
+    return;
   }
   const room = state.rooms.find((candidate) => String(candidate.id) === button.dataset.room);
   if (room) flyToRoom(room.id);
@@ -1100,6 +1239,7 @@ function animate() {
   for (const room of rooms.values()) {
     room.board.tick(dt);
     room.extras.beacon?.userData.tick(time, reducedMotion);
+    room.extras.alarm?.userData.tick(time, reducedMotion);
   }
   for (const figure of figures.values()) {
     moveFigure(figure, dt, time);
@@ -1123,6 +1263,8 @@ function animate() {
     const distance = camera.position.distanceTo(figure.label.getWorldPosition(scratch));
     figure.label.material.opacity = THREE.MathUtils.clamp((distance - 6) / 6, 0, 1);
   }
+  world.tick(dt, time, reducedMotion);
+  commons?.userData.tick(time, world.isNight(), reducedMotion);
   stepBadger(dt, time);
   stepFlight(dt);
   stepKeys(dt);
@@ -1233,11 +1375,10 @@ window.workforceOffice = {
   flyToRoom,
   isFlying: () => flight !== null,
   badgerAt: () => badger && [badger.mesh.position.x, badger.mesh.position.z],
-  sendBadgerIntoRoom: (column) => {
-    const door = column * PITCH.x + DOOR_X;
-    badger.pause = 0;
-    badger.route = [{ x: door, z: corridorZ(0) }, { x: door + 0.35, z: 0.5, sniff: 30 }];
-  },
+  badgerAsleep: () => Boolean(badger?.asleep),
+  sendBadgerTo,
+  world: () => world.current(),
+  roomAt: (id) => rooms.get(id)?.group.position.toArray(),
   cameraPosition: () => camera.position.toArray(),
   gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
     const home = f.person.parent.position;
@@ -1263,3 +1404,7 @@ window.workforceOffice = {
 setTimeout(() => (document.getElementById("hint").style.opacity = 0), 9000);
 poll();
 animate();
+
+for (const id of ["sky", "weather"]) {
+  document.getElementById(id).addEventListener("change", () => state && applySky(state));
+}
