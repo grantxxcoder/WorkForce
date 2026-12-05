@@ -84,12 +84,12 @@ def test_after_a_restart_only_unanswered_messages_are_handled(engine, setup):
     assert discord.sent == [f"Sent to the Captain as request {n}." for n in (1, 2)]
 
 
-def test_a_first_start_does_not_replay_old_conversation(engine, setup):
+def test_a_message_sent_before_the_bot_first_started_is_answered(engine, setup):
     discord = FakeDiscord()
-    discord.say("Something said long ago")
+    discord.say("!inbox")
     bot, _ = setup(discord)
     bot.step()
-    assert discord.sent == []
+    assert discord.sent == ["Nothing needs you right now."]
 
 
 def test_nobody_else_is_obeyed(engine, setup):
@@ -162,6 +162,6 @@ def test_the_client_speaks_discords_api():
 def test_a_refused_call_raises_without_leaking_the_token():
     transport = httpx.MockTransport(lambda request: httpx.Response(401, json={"message": "no"}))
     client = DiscordClient(httpx.Client(transport=transport), "secret", "https://d")
-    with pytest.raises(DiscordError, match="401") as caught:
+    with pytest.raises(DiscordError, match=r"401 no \(code \?\)") as caught:
         client.open_conversation(1)
     assert "secret" not in str(caught.value)

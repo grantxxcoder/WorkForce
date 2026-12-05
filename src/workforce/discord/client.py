@@ -68,8 +68,19 @@ class DiscordClient:
             method, f"{self._base}{path}", headers=self._headers, timeout=30, **options
         )
         if response.status_code >= 400:
-            raise DiscordError(f"Discord {method} {path} failed: {response.status_code}")
+            raise DiscordError(
+                f"Discord {method} {path} failed: {response.status_code} {_reason(response)}"
+            )
         return response.json()
+
+
+def _reason(response: httpx.Response) -> str:
+    """Discord's own explanation, which never contains the token."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    return f"{body.get('message', '')} (code {body.get('code', '?')})"
 
 
 def _referenced(message: dict[str, Any]) -> int | None:
