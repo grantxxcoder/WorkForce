@@ -382,6 +382,8 @@ What happens next, with no action from you:
 | See incidents, drills and results | `workforce training` |
 | Retrain an agent, adding a condition | `workforce retrain Ada <drill> --condition "Treat docs/ as read-only"` |
 | Set a standard for how agents work | `workforce standard "Reports: bullet points, summary first"` |
+| See every rule added to a role | `workforce lessons` (or `!lessons`) |
+| Take a rule back out | `workforce lesson-remove <number>` |
 | Remove a drill the Coach wrote | `workforce drill-remove <drill>` |
 
 ### Standards

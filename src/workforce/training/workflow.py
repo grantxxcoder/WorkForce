@@ -45,7 +45,7 @@ from workforce.models import (
     pk,
 )
 from workforce.training.incidents import STANDARD, add_lesson, lessons_for
-from workforce.training.rules import RuleError, check_rules, target_of, to_drill
+from workforce.training.rules import RuleError, check_rules, fits, target_of, to_drill
 from workforce.workflows.base import Actor, Job, Staff, load_actor, slug
 
 log = logging.getLogger(__name__)
@@ -133,6 +133,11 @@ class Training:
                 session.add(incident)
                 return
             drill = _add_drill(session, incident_id, design)
+            if drill.target in (DrillTarget.WORKER, DrillTarget.QA):
+                # Written from one agent's mistake, so it is set in what that role may do.
+                offender = session.get_one(Agent, incident.agent_id)
+                drill.roles = [session.get_one(Role, offender.role_id).name]
+                session.add(drill)
             incident.status = IncidentStatus.DRILLED
             session.add(incident)
             _enrol_those_who_must(session, drill, incident)
@@ -154,6 +159,12 @@ class Training:
                 known = {role.name.lower() for role in roles}
                 raise RuleError(f"the Coach named unknown roles: {sorted(wanted - known)}")
             drills = [_add_drill(session, incident_id, spec) for spec in plan.drills]
+            for drill in drills:
+                strangers = {name.lower() for name in drill.roles} - wanted
+                if strangers:
+                    raise RuleError(
+                        f"a drill names roles outside the standard: {sorted(strangers)}"
+                    )
             for role in roles:
                 add_lesson(session, pk(role), pk(drills[0]), plan.lesson)
             people = session.exec(
@@ -161,7 +172,7 @@ class Training:
             ).all()
             for agent, role in people:
                 for drill in drills:
-                    if role in roles and target_of(agent.kind, role) is drill.target:
+                    if role in roles and fits(drill, agent, role):
                         enrol(session, pk(drill), pk(agent), ordered_by=OWNER_STANDARD)
             incident.status = IncidentStatus.DRILLED
             incident.outcome = f"Added to {', '.join(role.name for role in roles)}: {plan.lesson}"
@@ -300,6 +311,7 @@ def _add_drill(session: Session, incident_id: int, spec: DrillDesign | DrillSpec
         situation=spec.situation,
         files={_safe(file.path): file.content for file in spec.files},
         rules=rules,
+        roles=[name.strip() for name in getattr(spec, "roles", [])],
     )
     session.add(drill)
     session.flush()
@@ -313,7 +325,8 @@ def _describe_roles(session: Session) -> str:
     for agent, role in people:
         target = target_of(agent.kind, role)
         if target is not None:
-            seen[role.name] = f"- {role.name} (job: {target.value}): {role.purpose}"
+            scope = f", may write only: {', '.join(role.write_scope)}" if role.write_scope else ""
+            seen[role.name] = f"- {role.name} (job: {target.value}{scope}): {role.purpose}"
     return "\n".join(seen.values())
 
 
@@ -339,7 +352,7 @@ def _enrol_those_who_must(session: Session, drill: CoachDrill, incident: Inciden
 
     For worker and QA drills the rest of each team is left to its Lead to decide.
     """
-    people = _doing(session, drill.target)
+    people = _doing(session, drill)
     must = [a for a in people if a.id == incident.agent_id or a.kind is not AgentKind.WORKER]
     for agent in must:
         enrol(session, pk(drill), pk(agent), ordered_by=COACH)
@@ -350,10 +363,10 @@ def _enrol_those_who_must(session: Session, drill: CoachDrill, incident: Inciden
             session.add(TeamReview(drill_id=pk(drill), team_id=team_id))
 
 
-def _doing(session: Session, target: DrillTarget) -> list[Agent]:
+def _doing(session: Session, drill: CoachDrill) -> list[Agent]:
     query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
     rows = session.exec(query.order_by(col(Agent.id)))
-    return [agent for agent, role in rows if target_of(agent.kind, role) is target]
+    return [agent for agent, role in rows if fits(drill, agent, role)]
 
 
 def _candidates(session: Session, drill: CoachDrill, team_id: int) -> list[tuple[Agent, str]]:
@@ -361,7 +374,7 @@ def _candidates(session: Session, drill: CoachDrill, team_id: int) -> list[tuple
     enrolled = set(session.exec(select(Retraining.agent_id).where(Retraining.drill_id == drill.id)))
     return [
         (agent, agent_label(session, agent.id))
-        for agent in _doing(session, drill.target)
+        for agent in _doing(session, drill)
         if agent.team_id == team_id and agent.id not in enrolled
     ]
 

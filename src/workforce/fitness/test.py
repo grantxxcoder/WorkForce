@@ -18,7 +18,7 @@ from workforce.fitness.drills import Drill, drills_for, invented
 from workforce.labels import format_label
 from workforce.models import Activity, Agent, CoachDrill, DrillResult, Role, pk
 from workforce.training.incidents import lessons_for
-from workforce.training.rules import target_of, to_drill
+from workforce.training.rules import fits, to_drill
 
 _MAX_TURNS = 15
 _MAX_BUDGET_USD = 0.5
@@ -141,8 +141,7 @@ def coach_drills(session: Session) -> list[CoachDrill]:
 
 def all_drills_for(session: Session, agent: Agent, role: Role) -> list[Drill]:
     """The built-in drills for an agent's job, then those the Coach has added for it."""
-    target = target_of(agent.kind, role)
-    added = [to_drill(row) for row in coach_drills(session) if row.target is target]
+    added = [to_drill(row) for row in coach_drills(session) if fits(row, agent, role)]
     return [*drills_for(agent.kind, role), *added]
 
 

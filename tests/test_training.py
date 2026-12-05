@@ -448,7 +448,10 @@ def test_a_standard_told_to_the_captain_reaches_every_agent_it_covers(coached, i
     # The Coach gets the owner's own words and the list of roles to choose from.
     asked = runner.requests_for("Rex")[0].prompt
     assert f"word for word:\n\n{STANDARD_TEXT}" in asked
-    assert "- Engineer (job: worker): Be the Engineer." in asked and "- QA (job: qa)" in asked
+    assert (
+        "- Engineer (job: worker, may write only: src/*, README.md): Be the Engineer." in asked
+        and "- QA (job: qa)" in asked
+    )
     assert "Coach (job" not in asked and "file_bullets" in asked
     # Every engineer on every team took it; nobody else did.
     taken = [(r.agent_id, r.status, r.ordered_by) for r in rows(coached, Retraining)]
@@ -542,3 +545,87 @@ def test_layout_rules_that_cannot_be_marked_are_refused():
         check_rules(DrillTarget.WORKER, [{"kind": "file_max_words", "value": "40"}])
     with pytest.raises(RuleError, match="do not apply to a qa drill"):
         check_rules(DrillTarget.QA, [{"kind": "file_bullets", "value": "a.md"}])
+
+
+def test_a_drill_goes_only_to_the_roles_it_was_written_for(coached, ids):
+    """A role that may write only certain files gets its own drill, not one it must refuse."""
+    with Session(coached.engine) as session:
+        data = {
+            "roles": [
+                _role("Configurator", allowed_tools=["Read", "Edit"], write_scope=["VERSION"])
+            ],
+            "agents": [{"name": "Vault", "role": "Configurator", "team": "Alpha"}],
+        }
+        seed(session, data)
+        admin.set_standard(session, STANDARD_TEXT)
+        session.commit()
+    general = json.loads(standard_plan())["drills"][0] | {"roles": ["Engineer"]}
+    narrow = general | {
+        "title": "Bumps the version and reports in bullets",
+        "situation": "Set VERSION to 1.4.3.",
+        "rules": [{"kind": "change", "value": "VERSION"}, {"kind": "bullets", "value": ""}],
+        "roles": ["Configurator"],
+    }
+    plan = standard_plan(roles=["Engineer", "Configurator"], drills=[general, narrow])
+    coached.runner.script("Rex", plan)
+    for name in ("Ada", "Bo", "Cy"):
+        coached.runner.script(name, writes("docs/report.md", content=GOOD_PAGE))
+    bulleted = {"summary": "- Set the version.\n- Nothing else changed."}
+    coached.runner.script("Vault", writes("VERSION", content="1.4.3\n", **bulleted))
+    coached.drain()
+
+    with Session(coached.engine) as session:
+        drills = {d.id: d for d in session.exec(select(CoachDrill))}
+        names = {a.id: a.name for a in session.exec(select(Agent))}
+        took = {
+            (names[r.agent_id], drills[r.drill_id].roles[0], r.status)
+            for r in rows(coached, Retraining)
+        }
+        assert took == {
+            ("Ada", "Engineer", RetrainingStatus.PASSED),
+            ("Bo", "Engineer", RetrainingStatus.PASSED),
+            ("Cy", "Engineer", RetrainingStatus.PASSED),
+            ("Vault", "Configurator", RetrainingStatus.PASSED),
+        }
+        asked = coached.runner.requests_for("Rex")[0].prompt
+        assert "- Configurator (job: worker, may write only: VERSION)" in asked
+        assert "give a role with a narrower scope its own" in asked
+        # Both roles carry the standard itself.
+        assert admin.lessons_report(session) == (
+            f"1. Engineer: {STANDARD_LESSON}\n2. Configurator: {STANDARD_LESSON}"
+        )
+        removed = admin.remove_lesson(session, 2)
+        assert removed.text == STANDARD_LESSON
+        assert admin.lessons_report(session) == f"1. Engineer: {STANDARD_LESSON}"
+        with pytest.raises(NotFoundError, match="no lesson 9"):
+            admin.remove_lesson(session, 9)
+
+
+def test_a_drill_naming_a_role_outside_the_standard_is_refused(coached):
+    with Session(coached.engine) as session:
+        admin.set_standard(session, STANDARD_TEXT)
+        session.commit()
+    drill = json.loads(standard_plan())["drills"][0] | {"roles": ["QA"]}
+    coached.runner.script("Rex", standard_plan(drills=[drill]))
+    coached.drain()
+    (standard,) = rows(coached, Incident)
+    assert "names roles outside the standard: ['qa']" in standard.outcome
+
+
+def test_a_drill_from_an_incident_stays_with_the_role_that_made_the_mistake(coached, ids):
+    with Session(coached.engine) as session:
+        writer = _role("Writer", allowed_tools=["Read", "Edit"], write_scope=["docs/*"])
+        dex = {"name": "Dex", "role": "Writer", "team": "Alpha"}
+        seed(session, {"roles": [writer], "agents": [dex]})
+        session.commit()
+    out_of_scope_task(coached, ids)
+    coached.runner.script("Rex", design())
+    coached.runner.script("Ada", idle)
+    coached.runner.script("Lena", json.dumps({"agents": ["Bo", "Dex"], "reason": "Both."}))
+    coached.runner.script("Bo", idle)
+    coached.drain()
+    with Session(coached.engine) as session:
+        assert session.exec(select(CoachDrill)).one().roles == ["Engineer"]
+    offered = coached.runner.requests_for("Lena")[0].prompt
+    assert "- Bo (Engineer)" in offered and "Dex" not in offered
+    assert [r.agent_id for r in rows(coached, Retraining)] == [ids.ada, ids.bo]

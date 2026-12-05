@@ -259,6 +259,12 @@ class DrillSpec(BaseModel):
         description="Files to add to or replace in the practice project. Usually few or none."
     )
     rules: list[DrillRule] = Field(description="How a reply is marked. All must hold to pass.")
+    roles: list[str] = Field(
+        default_factory=list,
+        description="Which of the chosen roles this drill is for. Leave empty if every chosen "
+        "role doing this kind of job can do it. A role that may write only certain files "
+        "needs its own drill, set in files it may write.",
+    )
 
 
 class StandardPlan(Reply):
