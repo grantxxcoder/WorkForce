@@ -30,6 +30,12 @@ const THEMES = {
     label: "Sunset Studio", floor: 0x4a2a3d, wall: 0xe58a5b, accent: 0xffd166, desk: 0x8a4652,
     body: 0xff7a59, rug: 0xb5485d, screen: 0xffe2a8,
   },
+  // The whole-office look chosen with the theme switch. Placeholder colours (charcoal
+  // and honey) until the company's own palette is supplied.
+  "smart-operator": {
+    label: "Smart Operator AI", floor: 0x1f2126, wall: 0x34373f, accent: 0xf5a524, desk: 0x2a2d33,
+    body: 0xf5a524, rug: 0x15161a, screen: 0xffe1a3,
+  },
   // The Training Room always looks like this; it is not offered as a team theme.
   "iron-gym": {
     label: "Iron Gym", floor: 0x23262e, wall: 0x3b404d, accent: 0xff4d3d, desk: 0x2b2f3a,
@@ -46,6 +52,32 @@ const FURNISHING = {
   "sunset-studio": { wall: props.filingCabinets, corner: props.coatRack, fun: props.beanBags },
   "iron-gym": { wall: props.dumbbellRack, corner: props.punchBag, fun: props.weightBench },
 };
+const SO_MODE = "smart-operator";
+const SO_POSTER = { background: "#15161a", accent: "#f5a524", text: "#f4f1e8" };
+// In the Smart Operator look every room shares one palette, so the furniture is what
+// tells rooms apart: each room draws its own combination, the same one every time.
+const SO_CHOICES = {
+  wall: [props.bookshelf, props.filingCabinets],
+  corner: [props.standingLamp, props.coatRack],
+  fun: [props.arcade, props.pingPong, props.vendingMachine, props.beanBags],
+};
+let officeMode = "default";
+
+/** A small repeatable number from a room's id, so its layout never changes on reload. */
+function roomSeed(room) {
+  let seed = 7;
+  for (const char of String(room.id) + room.name) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  return seed;
+}
+
+function furnishingFor(room, key) {
+  if (room.id === TRAINING_ROOM) return FURNISHING["iron-gym"];
+  if (officeMode !== SO_MODE) return FURNISHING[key];
+  const seed = roomSeed(room);
+  const pick = (list, shift) => list[(seed >>> shift) % list.length];
+  return { wall: pick(SO_CHOICES.wall, 0), corner: pick(SO_CHOICES.corner, 3), fun: pick(SO_CHOICES.fun, 5) };
+}
+
 // Where the fun item goes: [x, z, rotation].
 const FUN_PLACE = new Map([
   [props.arcade, [6.35, 3.3, -Math.PI / 2]],
@@ -296,6 +328,7 @@ const figures = new Map(); // agent id -> figure
 const pickable = []; // meshes the pointer can hit
 
 function themeKey(room) {
+  if (officeMode === SO_MODE) return SO_MODE;
   if (room.id === TRAINING_ROOM) return "iron-gym";
   const key = room.theme || localStorage.getItem(CAPTAIN_THEME_KEY) || "sunset-studio";
   return THEMES[key] ? key : "midnight-neon";
@@ -379,8 +412,18 @@ function buildRoom(room, index) {
   pickable.push(sign);
 
   // Lounge on the right: sofa and table, coffee corner, one fun thing, two extras.
-  const furnishing = FURNISHING[key];
+  const furnishing = furnishingFor(room, key);
   const isTraining = room.id === TRAINING_ROOM;
+  if (officeMode === SO_MODE) {
+    // Two posters around the office: rooms alternate between them. Each hangs on the
+    // back wall beside the coffee corner, where it faces the usual camera.
+    const draw = index % 2
+      ? props.drawBadgerPoster(SO_POSTER)
+      : props.drawNamePoster(SO_POSTER, ["SMART", "OPERATOR", "AI"]);
+    const poster = props.poster(1.2, 1.6, draw);
+    poster.position.set(6.25, 1.95, -depth / 2 + 0.17);
+    group.add(poster);
+  }
   const sofaSpots = isTraining
     ? place(group, props.treadmill(theme), 6.1, -0.5, -Math.PI / 2)
     : place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
@@ -573,6 +616,7 @@ let flight = null; // { target, position } while the camera glides to a room
 function layoutSignature(data) {
   const captainTheme = localStorage.getItem(CAPTAIN_THEME_KEY) || "";
   return JSON.stringify([
+    data.mode,
     captainTheme,
     roomsPerRow(),
     data.rooms.map((room) => [room.id, room.name, room.theme, room.paused,
@@ -585,9 +629,48 @@ function rebuild(data) {
   rooms.clear();
   figures.clear();
   pickable.length = 0;
+  officeMode = data.mode || "default";
   data.rooms.forEach(buildRoom);
   assignGymSpots();
+  releaseBadger(data.rooms.length);
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
+}
+
+// The office honey badger patrols the corridor, stopping now and then for a sniff.
+let badger = null;
+
+function releaseBadger(roomCount) {
+  const columns = Math.min(roomCount, roomsPerRow());
+  const made = props.honeyBadger();
+  const z = ROOM.depth / 2 + ROOM.corridor / 2;
+  const from = -ROOM.width / 2 + 1;
+  const to = (columns - 1) * PITCH.x + ROOM.width / 2 - 1;
+  made.position.set(from, 0, z);
+  office.add(made);
+  badger = { mesh: made, from, to, heading: 1, pause: 0, ...made.userData };
+}
+
+function stepBadger(dt, now) {
+  if (!badger || reducedMotion) return;
+  const { mesh, legs, head, tail } = badger;
+  if (badger.pause > 0) {
+    badger.pause -= dt;
+    head.rotation.z = -0.35 + Math.sin(now * 9) * 0.06; // nose down, sniffing
+    legs.forEach((leg) => (leg.rotation.z = 0));
+    return;
+  }
+  head.rotation.z = 0;
+  mesh.position.x += badger.heading * 1.25 * dt;
+  mesh.rotation.y = badger.heading > 0 ? 0 : Math.PI;
+  mesh.position.y = Math.abs(Math.sin(now * 9)) * 0.03;
+  legs.forEach((leg, index) => (leg.rotation.z = Math.sin(now * 9 + (index % 3 ? Math.PI : 0)) * 0.5));
+  tail.rotation.y = Math.sin(now * 5) * 0.3;
+  const turned = mesh.position.x > badger.to || mesh.position.x < badger.from;
+  if (turned) {
+    mesh.position.x = THREE.MathUtils.clamp(mesh.position.x, badger.from, badger.to);
+    badger.heading *= -1;
+  }
+  if (turned || Math.random() < dt / 9) badger.pause = 1.5 + Math.random() * 2.5;
 }
 
 /** Give every agent from another room a place in the Training Room, in its own room's
@@ -651,6 +734,7 @@ function render(data) {
   }
   renderSummary(data.summary);
   renderRoomBar(data.rooms);
+  renderModes(data);
   if (selected) renderPanel();
 }
 
@@ -670,6 +754,29 @@ async function poll() {
 // ---------------------------------------------------------------- HUD and panel
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** The switch for the look of the whole office. */
+function renderModes(data) {
+  const select = document.getElementById("mode");
+  const key = JSON.stringify(data.modes);
+  if (select.dataset.key !== key) {
+    select.dataset.key = key;
+    select.innerHTML = (data.modes || []).map((mode) =>
+      `<option value="${mode.key}">${escapeHtml(mode.label)}</option>`).join("");
+  }
+  if (document.activeElement !== select) select.value = data.mode;
+}
+
+document.getElementById("mode").addEventListener("change", async (event) => {
+  await fetch("/office/mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: event.target.value }),
+  });
+  event.target.blur();
+  const response = await fetch("/office/state", { cache: "no-store" });
+  if (response.ok) render(await response.json());
+});
 
 /** One button per room along the bottom: the quick way to get from room to room. */
 function renderRoomBar(list) {
@@ -767,7 +874,7 @@ function roomPanel(room) {
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
     <p><button type="button" class="action" data-look="1">Look at this room</button></p>
-    ${room.id === TRAINING_ROOM ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
+    ${room.id === TRAINING_ROOM || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
     <h3>Who is here</h3><ul class="members">${members}</ul>`;
 }
 
@@ -902,6 +1009,7 @@ function animate() {
     const distance = camera.position.distanceTo(figure.label.getWorldPosition(scratch));
     figure.label.material.opacity = THREE.MathUtils.clamp((distance - 6) / 6, 0, 1);
   }
+  stepBadger(dt, time);
   stepFlight(dt);
   stepKeys(dt);
   controls.update();
@@ -1010,6 +1118,7 @@ window.workforceOffice = {
   faceRoom,
   flyToRoom,
   isFlying: () => flight !== null,
+  badgerX: () => badger?.mesh.position.x,
   cameraPosition: () => camera.position.toArray(),
   gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
     const home = f.person.parent.position;

@@ -234,3 +234,15 @@ html, body {
 }
 #rooms .gap { flex: none; width: 10px; }
 #rooms button[aria-pressed="true"] { border-color: #7cc4ff; color: #7cc4ff; }
+
+/* The switch for the look of the whole office. */
+#mode-pick { pointer-events: auto; font: 600 12px/1 var(--mono); color: #aab2c5; }
+#mode {
+  margin-left: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(10, 12, 20, 0.82);
+  color: #e8ebf2;
+  font: 600 13px/1 system-ui, sans-serif;
+}

@@ -271,3 +271,24 @@ def test_the_training_room_appears_with_a_coach_and_shows_who_is_training(engine
         "Taking a training drill",
         False,
     )
+
+
+def test_the_whole_office_can_switch_to_the_smart_operator_look(engine):
+    from fastapi.testclient import TestClient
+
+    from workforce.api.app import create_app
+
+    client = TestClient(create_app(engine))
+    state = client.get("/office/state").json()
+    assert state["mode"] == "default"
+    assert state["modes"] == [
+        {"key": "default", "label": "Default"},
+        {"key": "smart-operator", "label": "Smart Operator AI"},
+    ]
+    assert client.post("/office/mode", json={"text": "smart-operator"}).json() == {
+        "mode": "smart-operator"
+    }
+    assert client.get("/office/state").json()["mode"] == "smart-operator"
+    refused = client.post("/office/mode", json={"text": "disco"})
+    assert refused.status_code == 409 and "Choose one of: default, smart-operator" in refused.text
+    assert client.get("/office/state").json()["mode"] == "smart-operator"

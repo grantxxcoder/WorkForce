@@ -39,7 +39,7 @@ from workforce.models import (
     Team,
     Transcript,
 )
-from workforce.office import office_state, set_theme
+from workforce.office import office_state, set_mode, set_theme
 from workforce.owner import OwnerDesk
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
@@ -203,6 +203,11 @@ def create_app(engine: Engine, *, monthly_cap_usd: float = 100.0) -> FastAPI:
     @app.post("/office/teams/{team_id}/theme")
     def choose_theme(team_id: int, body: Text, session: SessionDep) -> Team:
         return set_theme(session, team_id, body.text)
+
+    @app.post("/office/mode")
+    def choose_mode(body: Text, session: SessionDep) -> dict[str, str]:
+        """Switch the whole office between its looks."""
+        return {"mode": set_mode(session, body.text)}
 
     app.mount("/office/static", StaticFiles(directory=_OFFICE_STATIC), name="office-static")
     return app

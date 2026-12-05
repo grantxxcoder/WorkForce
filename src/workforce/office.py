@@ -19,6 +19,7 @@ from workforce.models import (
     Retraining,
     RetrainingStatus,
     Role,
+    Setting,
     Task,
     TaskStatus,
     Team,
@@ -28,6 +29,10 @@ from workforce.models import (
 from workforce.owner import OwnerDesk
 
 TRAINING_ROOM = "training"
+# Looks for the whole office. "default" lets each team pick its own room theme.
+DEFAULT_MODE = "default"
+MODES = {DEFAULT_MODE: "Default", "smart-operator": "Smart Operator AI"}
+_MODE_KEY = "office_mode"
 _DRILL_JOBS = ("retrain:", "fitness:")  # jobs that send an agent to the Training Room
 _TRAINING_COLUMNS = (
     ("incident", "Incidents"),
@@ -73,6 +78,19 @@ _DONE_SHOWN = 5
 _LOG_ENTRIES = 8
 _EXCERPT_CHARS = 700
 _REPLY_FIELDS = ("summary", "question", "report", "answer", "note", "message")
+
+
+def office_mode(session: Session) -> str:
+    saved = session.get(Setting, _MODE_KEY)
+    return saved.value if saved and saved.value in MODES else DEFAULT_MODE
+
+
+def set_mode(session: Session, mode: str) -> str:
+    """Choose the look of the whole office."""
+    if mode not in MODES:
+        raise BoardError(f"Unknown office theme {mode!r}. Choose one of: {', '.join(MODES)}")
+    session.merge(Setting(key=_MODE_KEY, value=mode))
+    return mode
 
 
 def set_theme(session: Session, team_id: int, theme: str) -> Team:
@@ -229,6 +247,8 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
     everyone = [agent for room in rooms for agent in room["agents"]]
     return {
         "themes": list(THEMES),
+        "mode": office_mode(session),
+        "modes": [{"key": key, "label": label} for key, label in MODES.items()],
         "rooms": rooms,
         "summary": {
             "working": sum(agent["state"] == "working" for agent in everyone),
