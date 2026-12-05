@@ -62,6 +62,7 @@ def test_agent_states_follow_what_is_running_and_what_is_blocked(engine, ids):
     assert (lena["online"], lena["state"], lena["doing"]) == (False, "idle", "")
     assert state["summary"]["working"] == 2 and state["summary"]["blocked"] == 1
     assert state["summary"]["waiting_on_owner"] == 1  # the blocked task
+    assert (ada["open_tasks"], bo["open_tasks"], lena["open_tasks"]) == (1, 1, 0)
 
 
 def test_recent_output_is_newest_first_and_readable(engine, ids):
@@ -106,6 +107,8 @@ def test_recent_output_is_newest_first_and_readable(engine, ids):
     assert log[2]["text"] == "plan - A; B"
     assert log[3]["text"] == "done - Added it."
     assert state["summary"]["spent_today_usd"] == 0.76
+    assert state["summary"]["spent_month_usd"] == 0.76
+    assert state["summary"]["monthly_cap_usd"] == 100.0
 
 
 def test_job_descriptions():
@@ -117,14 +120,33 @@ def test_job_descriptions():
 def test_the_office_page_and_its_files_are_served(api):
     page = api.get("/office")
     assert page.status_code == 200 and "Work Force Office" in page.text
-    files = ("office.js", "office.css", "vendor/three.module.min.js", "vendor/OrbitControls.js")
+    files = (
+        "office.js",
+        "kit.js",
+        "props.js",
+        "office.css",
+        "vendor/three.module.min.js",
+        "vendor/OrbitControls.js",
+    )
     for path in files:
         assert api.get(f"/office/static/{path}").status_code == 200, path
     script = api.get("/office/static/office.js").text
     assert "[ONLINE]" in script and "[OFFLINE]" in script
     assert "class WallBoard" in script and "boardRoomId" in script
     assert all(theme in script for theme in THEMES)
-    assert "http://" not in script and "https://" not in script  # nothing is loaded from outside
+    furniture = api.get("/office/static/props.js").text
+    for prop in (
+        "sofa",
+        "coffeeCounter",
+        "arcade",
+        "pingPong",
+        "spendMeter",
+        "whiteboard",
+        "beacon",
+    ):
+        assert f"export function {prop}(" in furniture, prop
+    for text in (script, furniture):
+        assert "http://" not in text and "https://" not in text  # nothing loaded from outside
 
 
 def test_a_room_theme_can_be_changed_and_is_remembered(api, engine, ids):
@@ -186,3 +208,17 @@ def test_done_keeps_only_the_most_recent_five(engine, ids):
         done = office_state(session)["rooms"][1]["board"][4]
     assert [card["id"] for card in done["cards"]] == finished[:1:-1]  # newest first
     assert done["hidden"] == 2
+
+
+def test_the_latest_request_and_the_cap_are_reported(engine, api):
+    from workforce.owner import OwnerDesk
+
+    with Session(engine) as session:
+        assert office_state(session)["latest_request"] is None
+        OwnerDesk(session).direct("Add a greeting")
+        OwnerDesk(session).direct("Add a Warrior theme")
+        session.commit()
+        state = office_state(session, monthly_cap_usd=40)
+    assert state["latest_request"] == {"id": 2, "text": "Add a Warrior theme", "status": "open"}
+    assert state["summary"]["monthly_cap_usd"] == 40
+    assert api.get("/office/state").json()["summary"]["monthly_cap_usd"] == 100.0

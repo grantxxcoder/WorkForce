@@ -73,7 +73,9 @@ def reset_db(yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion."
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Run the board API."""
-    uvicorn.run(create_app(_engine(get_settings())), host=host, port=port)
+    settings = get_settings()
+    app_ = create_app(_engine(settings), monthly_cap_usd=settings.monthly_cap_usd)
+    uvicorn.run(app_, host=host, port=port)
 
 
 @app.command()

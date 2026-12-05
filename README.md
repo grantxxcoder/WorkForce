@@ -56,11 +56,13 @@ Read it with `workforce log`, or watch live with `workforce log --follow`.
 
 ### The office
 
-`/office` is a live 3D view: a low-poly room per team, an agent at each desk, `[ONLINE]`
-or `[OFFLINE]` on every name tag, and a task board on each room's wall whose cards slide
-between columns as work progresses. Click an agent for its current task and recent output;
-click a room sign to change its theme. It is view-only apart from themes, works on a
-phone, and bundles three.js so nothing is loaded from the internet.
+`/office` is a live 3D view: a themed, furnished low-poly room per team and an office for
+the Captain, joined by a corridor. Working agents sit at lit screens; idle ones drift to
+the sofa, the coffee machine or the room's fun item. Each room has a task board on the
+wall whose cards slide between columns, and the Captain's office adds a spend gauge, a
+whiteboard with the latest request and a beacon for anything waiting on the owner.
+It is view-only apart from themes, works on a phone, and bundles three.js so nothing is
+loaded from the internet.
 
 ### Telegram
 
@@ -125,7 +127,8 @@ src/workforce/
   notifications.py   what to tell the owner, and when it may be sent
   status.py          plain-text picture of the workforce
   office.py          what the office view shows
-  office_static/     the office page (three.js is bundled under vendor/)
+  office_static/     the office page: office.js (scene), props.js (furniture), kit.js
+                     (drawing helpers); three.js is bundled under vendor/
   workflows/         planning, execution, review, answering (one module each)
   dispatcher.py      starts pending jobs: capped, and one per agent at a time
   agents/            policy (enforcement), prompts, reply protocol, Agent SDK runner

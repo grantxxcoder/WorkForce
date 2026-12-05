@@ -12,6 +12,7 @@ from workforce.models import (
     Activity,
     Agent,
     AgentKind,
+    Directive,
     Role,
     Task,
     TaskStatus,
@@ -109,7 +110,7 @@ def describe_job(about: str) -> str:
     return _JOB_PHRASES.get(kind, about).format(id=number)
 
 
-def office_state(session: Session) -> dict[str, Any]:
+def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[str, Any]:
     activity = {row.agent_id: row for row in session.exec(select(Activity))}
     people = list(
         session.exec(
@@ -154,11 +155,8 @@ def office_state(session: Session) -> dict[str, Any]:
 
     inbox = OwnerDesk(session).inbox()
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    spent = session.exec(
-        select(func.coalesce(func.sum(Transcript.cost_usd), 0.0)).where(
-            Transcript.created_at >= midnight
-        )
-    ).one()
+    spent = _spent_since(session, midnight)
+    latest = session.exec(select(Directive).order_by(col(Directive.id).desc())).first()
     everyone = [agent for room in rooms for agent in room["agents"]]
     return {
         "themes": list(THEMES),
@@ -171,9 +169,23 @@ def office_state(session: Session) -> dict[str, Any]:
             + len(inbox.blocked)
             + len(inbox.failed_directives)
             + len(inbox.failed_briefs),
-            "spent_today_usd": round(float(spent), 4),
+            "spent_today_usd": spent,
+            "spent_month_usd": _spent_since(session, midnight.replace(day=1)),
+            "monthly_cap_usd": monthly_cap_usd,
         },
+        "latest_request": {"id": latest.id, "text": latest.text, "status": latest.status.value}
+        if latest
+        else None,
     }
+
+
+def _spent_since(session: Session, moment: datetime) -> float:
+    total = session.exec(
+        select(func.coalesce(func.sum(Transcript.cost_usd), 0.0)).where(
+            Transcript.created_at >= moment
+        )
+    ).one()
+    return round(float(total), 4)
 
 
 def _agent_view(
@@ -209,6 +221,7 @@ def _agent_view(
         "online": active is not None,
         "state": state,
         "doing": describe_job(active.about) if active else "",
+        "open_tasks": len(tasks),
         "since": active.started_at.isoformat() if active else None,
         "task": {"id": current.id, "title": current.title, "status": current.status.value}
         if current

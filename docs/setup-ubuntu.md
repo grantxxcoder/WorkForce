@@ -159,17 +159,33 @@ come back immediately at any hour. Change the window with `WORKFORCE_NOTIFY_FROM
 
 Open http://127.0.0.1:8000/office in a browser on this machine.
 
-- Each team has a room; the Captain has an office. Every agent sits at a desk with a
-  name tag showing `[ONLINE]` in green while it is running and `[OFFLINE]` in red otherwise.
-- Working agents type at a lit screen. A blocked agent has an orange `!` above it.
-- Drag to look around; scroll or pinch to zoom.
-- Click an agent to see what it is doing, its current task and its recent output.
+- Each team has a room and the Captain has an office, joined by a corridor with doors.
+  Every agent has a desk and a name tag showing `[ONLINE]` in green while it is running
+  and `[OFFLINE]` in red otherwise.
+- **Working** agents sit at a lit screen with headphones on and their desk lamp lit.
+  **Idle** agents wander off to the sofa, the coffee machine or the room's fun item.
+  **Blocked** agents stay at their desk with an orange `!` above them.
+- The stack of paper on a desk grows with that agent's open tasks. Leads have a second
+  monitor.
 - Every room has a task board on its back wall with five columns: To do, Doing, Review,
   Sign-off and Done (the latest five). Cards slide across as tasks progress, carry the
-  colour of the agent they belong to, and get a red edge when blocked. The board in the
-  Captain's office shows every team's tasks together. Click a board to read it in full.
-- Click a room's name sign to change that room's theme (Midnight Neon, Nordic Wood, Retro
-  Terminal, Sunset Studio) and see who is in it.
+  colour of the agent they belong to, and get a red edge when blocked. Click a board to
+  read it in full.
+- The Captain's office also has a board of every team's tasks, a whiteboard with your
+  latest request, a gauge of this month's spend against the cap
+  (`WORKFORCE_MONTHLY_CAP_USD`, default 100; shown only, not yet enforced), and a red
+  beacon that flashes when something is waiting on you.
+- Drag to look around; scroll or pinch to zoom.
+- Click an agent to see what it is doing, its current task and its recent output.
+- Click a room's name sign to jump the camera to that room, see who is in it, and choose
+  its theme. Each theme furnishes the room differently:
+
+  | Theme | Furniture | Fun |
+  |---|---|---|
+  | Midnight Neon | sofa, coffee corner, bookshelf, standing lamp | arcade cabinet |
+  | Nordic Wood | sofa, coffee corner, bookshelf, coat rack | ping-pong table |
+  | Retro Terminal | sofa, coffee corner, filing cabinets, standing lamp | vending machine |
+  | Sunset Studio | sofa, coffee corner, filing cabinets, coat rack | bean bags |
 
 The page refreshes itself every two seconds and loads nothing from the internet.
 
