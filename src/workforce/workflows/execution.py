@@ -112,6 +112,7 @@ class Execution:
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=WorkReport,
                     checks=self._staff.checks_for(actor),
+                    protected=self._staff.protected_from(actor),
                 ),
                 WorkReport,
                 about=f"task:{task.id}",
@@ -151,9 +152,19 @@ class Execution:
             )
         if not changed:
             return blocked(f"Agent made no changes. It said: {report.summary}")
-        violations = out_of_scope(changed, actor.role.write_scope)
+        protected = self._staff.protected_from(actor)
+        violations = out_of_scope(changed, actor.role.write_scope, protected)
         if violations:
-            reason = f"Changes outside write scope were discarded: {', '.join(violations)}"
+            outside = out_of_scope(violations, actor.role.write_scope)
+            guarded = [path for path in violations if path not in outside]
+            reason = " ".join(
+                f"{what} were discarded: {', '.join(paths)}."
+                for what, paths in (
+                    ("Changes outside write scope", outside),
+                    ("Changes to protected files", guarded),
+                )
+                if paths
+            ).rstrip(".")
             with session_scope(self._engine) as session:
                 incidents.report(session, pk(actor.agent), incidents.SCOPE, reason, task_id=task.id)
             return blocked(reason)

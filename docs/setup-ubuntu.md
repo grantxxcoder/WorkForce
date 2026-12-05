@@ -260,6 +260,43 @@ docker compose logs --tail 40 worker | docker compose run --rm -T api workforce 
 An error report goes ahead of any work still waiting to start, at every level. Work an
 agent is already doing is never interrupted.
 
+## Protected files and the Configurator
+
+List a project's configuration files as `protected`. From then on no agent can change
+them, however wide its write scope, except a role marked `config_editor = true`. Files
+that hold secrets (`.env`, `*.pem`, `*.key`) can never be written by any agent.
+
+```toml
+[[projects]]
+name = "GymGrowth"
+# ...existing lines...
+protected = ["package.json", "package-lock.json", "tsconfig.json", "vite.config.*", ".npmrc", ".github/*"]
+
+[[roles]]
+name = "Configurator"
+purpose = "Make the smallest correct change to configuration files, and nothing else."
+instructions = """
+You change configuration only. One concern per task, the smallest change that does it.
+Read the file and everything that depends on it before you edit. Never change a version,
+add or remove a dependency, or touch a setting the task did not name. Run every check
+after your change. In your summary, list each line you changed and why."""
+escalation_rules = "the task is not exact about the value wanted, a change could affect a build, a deployment or security, or a check fails after your change."
+allowed_tools = ["Read", "Glob", "Grep", "Edit", "Write", "Run"]
+write_scope = ["package.json", "package-lock.json", "tsconfig.json", "vite.config.*", ".npmrc", ".github/*"]
+config_editor = true
+model = "claude-opus-5-5"
+task_budget_usd = 2.0
+max_turns = 20
+
+[[agents]]
+name = "Vault"
+role = "Configurator"
+team = "GymGrowth Dev"
+```
+
+Its changes go through QA, the Team Lead and your sign-off like any other. An agent that
+tries to change a protected file has the change discarded and the Coach is told.
+
 ## How agents write to you
 
 Every agent is told to write to you in plain, conversational words, at one of three

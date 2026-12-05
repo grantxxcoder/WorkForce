@@ -709,18 +709,47 @@ function rebuild(data) {
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
 }
 
-// The office honey badger patrols the corridor, stopping now and then for a sniff.
+// The office honey badger wanders the corridors and noses into rooms through their doors.
 let badger = null;
+const BADGER_SPEED = 1.3;
+const DOOR_X = 2.3; // where every room's doorway is, in the room's own coordinates
 
 function releaseBadger(roomCount) {
-  const columns = Math.min(roomCount, roomsPerRow());
   const made = props.honeyBadger();
-  const z = ROOM.depth / 2 + ROOM.corridor / 2;
-  const from = -ROOM.width / 2 + 1;
-  const to = (columns - 1) * PITCH.x + ROOM.width / 2 - 1;
-  made.position.set(from, 0, z);
   office.add(made);
-  badger = { mesh: made, from, to, heading: 1, pause: 0, ...made.userData };
+  badger = { mesh: made, roomCount, row: 0, route: [], pause: 0, ...made.userData };
+  made.position.set(-ROOM.width / 2 + 1, 0, corridorZ(0));
+}
+
+const corridorZ = (row) => row * PITCH.z + ROOM.depth / 2 + ROOM.corridor / 2;
+const roomsInRow = (row, count) => Math.min(roomsPerRow(), count - row * roomsPerRow());
+
+/** Decide where the badger goes next: into a room, along the corridor, or to another row. */
+function planBadger() {
+  const { row, roomCount } = badger;
+  const columns = roomsInRow(row, roomCount);
+  const rows = Math.ceil(roomCount / roomsPerRow());
+  const hall = corridorZ(row);
+  const roll = Math.random();
+  if (roll < 0.6) {
+    // Through a doorway, up the clear lane beside the desks, a sniff, and back out.
+    const door = Math.floor(Math.random() * columns) * PITCH.x + DOOR_X;
+    const inside = row * PITCH.z + 2.6 - Math.random() * 4.2;
+    return [
+      { x: door, z: hall },
+      { x: door + 0.35, z: inside, sniff: 2 + Math.random() * 3 },
+      { x: door, z: hall },
+    ];
+  }
+  if (roll < 0.85 || rows < 2) {
+    const far = (columns - 1) * PITCH.x + ROOM.width / 2 - 1;
+    const x = -ROOM.width / 2 + 1 + Math.random() * (far + ROOM.width / 2 - 1);
+    return [{ x, z: hall, sniff: 1 + Math.random() * 2 }];
+  }
+  // Round the left end of the building to another row's corridor.
+  const other = (row + 1 + Math.floor(Math.random() * (rows - 1))) % rows;
+  const outside = -ROOM.width / 2 - 1.6;
+  return [{ x: outside, z: hall }, { x: outside, z: corridorZ(other), row: other }];
 }
 
 function stepBadger(dt, now) {
@@ -732,18 +761,30 @@ function stepBadger(dt, now) {
     legs.forEach((leg) => (leg.rotation.z = 0));
     return;
   }
+  if (!badger.route.length) badger.route = planBadger();
+  const goal = badger.route[0];
+  const dx = goal.x - mesh.position.x;
+  const dz = goal.z - mesh.position.z;
+  const distance = Math.hypot(dx, dz);
+  const step = BADGER_SPEED * dt;
+  if (distance <= step) {
+    mesh.position.x = goal.x;
+    mesh.position.z = goal.z;
+    badger.pause = goal.sniff || 0;
+    if (goal.row !== undefined) badger.row = goal.row;
+    badger.route.shift();
+    return;
+  }
+  mesh.position.x += (dx / distance) * step;
+  mesh.position.z += (dz / distance) * step;
+  // The model's nose points along +x; turn smoothly towards where it is heading.
+  const wanted = Math.atan2(-dz, dx);
+  const turn = Math.atan2(Math.sin(wanted - mesh.rotation.y), Math.cos(wanted - mesh.rotation.y));
+  mesh.rotation.y += turn * Math.min(1, dt * 8);
   head.rotation.z = 0;
-  mesh.position.x += badger.heading * 1.25 * dt;
-  mesh.rotation.y = badger.heading > 0 ? 0 : Math.PI;
   mesh.position.y = Math.abs(Math.sin(now * 9)) * 0.03;
   legs.forEach((leg, index) => (leg.rotation.z = Math.sin(now * 9 + (index % 3 ? Math.PI : 0)) * 0.5));
   tail.rotation.y = Math.sin(now * 5) * 0.3;
-  const turned = mesh.position.x > badger.to || mesh.position.x < badger.from;
-  if (turned) {
-    mesh.position.x = THREE.MathUtils.clamp(mesh.position.x, badger.from, badger.to);
-    badger.heading *= -1;
-  }
-  if (turned || Math.random() < dt / 9) badger.pause = 1.5 + Math.random() * 2.5;
 }
 
 /** Give every agent from another room a place in the Training Room, in its own room's
@@ -1191,7 +1232,12 @@ window.workforceOffice = {
   faceRoom,
   flyToRoom,
   isFlying: () => flight !== null,
-  badgerX: () => badger?.mesh.position.x,
+  badgerAt: () => badger && [badger.mesh.position.x, badger.mesh.position.z],
+  sendBadgerIntoRoom: (column) => {
+    const door = column * PITCH.x + DOOR_X;
+    badger.pause = 0;
+    badger.route = [{ x: door, z: corridorZ(0) }, { x: door + 0.35, z: 0.5, sniff: 30 }];
+  },
   cameraPosition: () => camera.position.toArray(),
   gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
     const home = f.person.parent.position;

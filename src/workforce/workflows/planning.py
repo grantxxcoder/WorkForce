@@ -240,6 +240,7 @@ def _describe_roster(session: Session, team_id: int) -> str:
     return "\n".join(
         f"- {format_label(agent, role)}: {role.purpose}"
         + (" Reviews others' work; do not give them build tasks." if role.can_review else "")
+        + (" The only one who may change protected files." if role.config_editor else "")
         for agent, role in session.exec(query)
     )
 
