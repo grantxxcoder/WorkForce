@@ -3,6 +3,7 @@
 Nothing here knows which chat app is in use.
 """
 
+import re
 from collections.abc import Callable
 
 from sqlmodel import Session, col, select
@@ -64,6 +65,13 @@ class CommandError(ValueError):
     """The owner's message could not be carried out; the text is shown to them."""
 
 
+_SHORT = 16  # words; a longer message is a conversation, not an order to drop something
+_DROP = re.compile(r"\b(drop|cancel|disregard|scrap|abandon|forget about|get rid of)\b", re.I)
+_NOT = re.compile(r"\b(not|don't|dont|never|should i|shall i|can you|could)\b|\?", re.I)
+_TASK_NUMBER = re.compile(r"\btask\s*#?(\d+)\b", re.I)
+_IT = re.compile(r"\b(it|that|this|the task|that task|this task)\b", re.I)
+
+
 class OwnerCommands:
     def __init__(self, session: Session, github: GitHubClient) -> None:
         self._session = session
@@ -78,7 +86,7 @@ class OwnerCommands:
             if answering_question is not None and not text.startswith("/"):
                 return self._answer(f"{answering_question} {text}")
             if not text.startswith("/"):
-                direct = self._brief_named_team(text)
+                direct = self._brief_named_team(text) or self._drop_named_task(text)
                 if direct:
                     return direct
                 # Ordinary speech: whoever he is talking to replies, in their own time.
@@ -91,6 +99,25 @@ class OwnerCommands:
             return handler(argument.strip())
         except (CommandError, BoardError, GitHubError) as exc:
             return f"Not done: {exc}"
+
+    def _drop_named_task(self, text: str) -> str:
+        """ "Drop task 15", or "just drop it" when only one task is stuck: done by code.
+
+        No agent is asked, so it costs nothing and cannot be turned into more work.
+        Anything less clear goes to the conversation, where the agent may ask which task.
+        """
+        if len(text.split()) > _SHORT or not _DROP.search(text) or _NOT.search(text):
+            return ""
+        numbered = _TASK_NUMBER.search(text)
+        blocked = self._desk.inbox().blocked
+        if numbered:
+            task_id = int(numbered.group(1))
+        elif len(blocked) == 1 and _IT.search(text):
+            task_id = _pk(blocked[0])
+        else:
+            return ""
+        task = self._desk.cancel(task_id, "Dropped by the owner")
+        return f"Dropped task {task_id}: {task.title}. Nothing is left waiting on it."
 
     def _handlers(self) -> dict[str, Callable[[str], str]]:
         return {

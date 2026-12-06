@@ -209,7 +209,7 @@ def test_telling_the_captain_to_drop_a_task_cancels_it(harness, engine, ids, tal
     done = said("Done, Grant. It's dropped.", action="cancel", task_id=task_id)
     harness.runner.script("Cap", done)
 
-    talk("you can disregard the comments task entirely. just drop it")
+    talk("we do not need the comments work any more, let that one go")
 
     assert f"- Task {task_id}: Tidy the comments" in harness.runner.requests_for("Cap")[0].prompt
     with Session(engine) as session:
@@ -220,5 +220,60 @@ def test_telling_the_captain_to_drop_a_task_cancels_it(harness, engine, ids, tal
 
 def test_dropping_a_task_that_does_not_exist_says_so(harness, talk):
     harness.runner.script("Cap", said("Dropped.", action="cancel", task_id=999))
-    talk("drop task 999")
+    talk("the old import job can go")
     assert "did not go through" in replies(harness)[0]
+
+
+def blocked_task(engine, ids, title="Tidy the comments") -> int:
+    with Session(engine) as session:
+        task = Task(
+            project_id=ids.project,
+            team_id=ids.alpha,
+            title=title,
+            description="d",
+            created_by="Lena (Lead)",
+            status=TaskStatus.BLOCKED,
+        )
+        session.add(task)
+        session.commit()
+        return task.id
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "you can disregrad the task and drop it",
+        "just drop it",
+        "Drop task {id} please",
+        "cancel #{id}",
+    ],
+)
+def test_a_plain_order_to_drop_the_one_stuck_task_is_done_by_code(
+    harness, engine, ids, talk, words
+):
+    task_id = blocked_task(engine, ids)
+    reply = talk(words.replace("#{id}", f"task #{task_id}").replace("{id}", str(task_id)))
+    assert reply.startswith(f"Dropped task {task_id}: Tidy the comments")
+    assert harness.runner.requests_for("Cap") == []  # no agent was asked, so it cost nothing
+    with Session(engine) as session:
+        assert session.get_one(Task, task_id).status is TaskStatus.CANCELLED
+
+
+@pytest.mark.parametrize(
+    "words", ["don't drop it yet", "should I drop it?", "drop the idea of a blue theme, go green"]
+)
+def test_anything_less_clear_goes_to_the_conversation_instead(harness, engine, ids, talk, words):
+    task_id = blocked_task(engine, ids)
+    harness.runner.script("Cap", said("Which do you mean?"))
+    assert talk(words) == ""
+    with Session(engine) as session:
+        assert session.get_one(Task, task_id).status is TaskStatus.BLOCKED
+
+
+def test_with_two_stuck_tasks_and_no_number_the_agent_is_asked(harness, engine, ids, talk):
+    first, second = blocked_task(engine, ids), blocked_task(engine, ids, "Other")
+    harness.runner.script("Cap", said("Which one, Grant?"))
+    assert talk("just drop it") == ""
+    with Session(engine) as session:
+        assert session.get_one(Task, first).status is TaskStatus.BLOCKED
+        assert session.get_one(Task, second).status is TaskStatus.BLOCKED
