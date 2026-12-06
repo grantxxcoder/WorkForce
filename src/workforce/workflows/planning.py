@@ -7,6 +7,7 @@ from typing import TypeVar
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import machine
 from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt
 from workforce.agents.protocol import CaptainPlan, LeadPlan
 from workforce.board.service import Board
@@ -18,6 +19,7 @@ from workforce.models import (
     AgentKind,
     Brief,
     Directive,
+    Notification,
     PlanStatus,
     Project,
     Role,
@@ -112,6 +114,18 @@ class Planning:
                 standard = admin.set_standard(session, directive.text)
                 directive.status = PlanStatus.PLANNED
                 directive.detail = f"Passed to the Coach as standard {standard.id}"
+            elif plan.decision == "machine":
+                # The owner decides how much of the machine is used; the Captain only
+                # passes on the number he named.
+                part = machine.set_share(session, f"{plan.machine_percent}%")
+                directive.status = PlanStatus.PLANNED
+                directive.detail = machine.describe(machine.profile(), part)
+                # He asked in chat, so he is told at once that it was done.
+                session.add(
+                    Notification(
+                        dedupe_key=f"machine:{directive_id}", text=directive.detail, urgent=True
+                    )
+                )
             elif plan.decision == "none":
                 directive.status = PlanStatus.PLANNED
                 directive.detail = f"Nothing to do: {plan.reason}"

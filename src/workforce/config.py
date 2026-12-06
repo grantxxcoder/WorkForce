@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     office_latitude: float = 51.5074
     office_longitude: float = -0.1278
 
+    # The machine. Zero or empty means "detect it". Set a value only to correct what was
+    # detected; machine_gpu = "none" says there is no GPU to use.
+    machine_cores: int = 0
+    machine_memory_gb: float = 0.0
+    machine_gpu: str = ""
+    machine_gpu_memory_gb: float = 0.0
+    # The part of the machine agents' runs may use, 0.1 to 1.0. Half leaves room for you.
+    machine_share: float = 0.5
+
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3

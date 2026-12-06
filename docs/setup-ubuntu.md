@@ -335,6 +335,24 @@ features), up to 10 for logic changes, and full detail only for first-time probl
 maths and architecture choices. See it with `!style`, replace it with `!style <text>`,
 and restore the default with `!style reset`.
 
+## The machine and how much of it agents may use
+
+WorkForce reads the machine it runs on at start: cores, memory, GPU and free disk. Move
+it to a bigger server and it finds the extra by itself.
+
+- **See it:** `/machine` in Discord, or `docker compose run --rm api workforce machine`.
+- **Share:** agents' runs may use half the machine by default, which leaves room for you.
+  Change it with `/machine 80%`, or just tell the Captain ("you can use 80% of the
+  laptop"). Anything from 10% to 100%. The share from chat wins over the settings file.
+- **Correct it:** if a value was detected wrongly, set it in
+  `~/.config/workforce/workforce.env` (the lines are in `secrets.env.example`) and
+  restart: `docker compose up -d`.
+- **What agents are told:** every agent who can run things sees these limits. With no
+  GPU they are told no model can be trained here, and that a small smoke test is fine.
+
+The limits are shown and told to agents now; the run queue that enforces them per job is
+the next step.
+
 ## Letting agents run checks (the sandbox)
 
 Agents can run a project's own checks, such as its type checker or tests, but only the

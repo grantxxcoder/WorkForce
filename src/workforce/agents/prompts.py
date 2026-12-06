@@ -56,6 +56,7 @@ def build_system_prompt(
     owner_style: str = "",
     protected: Sequence[str] = (),
     all_protected: Sequence[str] = (),
+    machine_limits: str = "",
 ) -> str:
     sections = [
         f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
@@ -73,6 +74,7 @@ def build_system_prompt(
         if lessons
         else "",
         _describe_tools(role, checks),
+        machine_limits,
         _OPERATING_MODEL,
         _STANDING_RULES,
         "Writing for the owner. Whatever he will read (the summary of your work, a question, "
@@ -240,7 +242,9 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
         "is instead setting a lasting rule for how agents should work or write, decide "
         '"standard" with no assignments: it goes to the Coach word for word. If nothing needs '
         'doing, for example because the owner has withdrawn the request, decide "none" and '
-        "say why in one sentence.",
+        "say why in one sentence. If the owner is saying how much of this machine the "
+        'workforce may use, decide "machine" and give the percentage he named; the system '
+        "applies it.",
     )
 
 
