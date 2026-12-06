@@ -3,6 +3,7 @@
 import logging
 import re
 import threading
+from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlmodel import Session
@@ -107,7 +108,11 @@ class DiscordBot:
             notifier = self._notifier(session)
             notifier.collect()
             for notification in notifier.due():
-                message_id = self._client.send_message(channel, to_discord(notification.text))
+                text, file = to_discord(notification.text), Path(notification.attachment)
+                if notification.attachment and file.is_file():
+                    message_id = self._client.send_file(channel, text, file)
+                else:
+                    message_id = self._client.send_message(channel, text)
                 notifier.mark_sent(notification, message_id)
                 session.commit()  # never announce the same thing twice after a crash
 

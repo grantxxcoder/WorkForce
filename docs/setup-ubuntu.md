@@ -421,6 +421,22 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
 The voice comes from each agent's `personality` in the seed file, so that is the place
 to give a Lead a character of their own.
 
+## The morning brief
+
+Every morning at 07:00 your time the Captain sends you the last day in at most five
+points, with the full report attached as a PDF. Open the report only if you want more.
+
+- **What leads:** anything that needs you, then what the team learned or chose and why.
+  Agents flag such things as they work (a result that looks promising, an architecture
+  chosen and the reason); routine progress is left to the report.
+- **The report:** the five points highlighted at the top, then what needs you, what is
+  worth knowing, what finished, experiments, work under way, training and spend. It is
+  gathered and laid out by code; the Captain only picks the five points.
+- **A quiet day** gets one line and no report, and costs nothing.
+- **Now, please:** `/morning` makes one straight away.
+- **Change the hour:** `WORKFORCE_BRIEF_TIME=06:30` in `workforce.env`.
+- Reports are kept in `~/workforce-data/briefs/`.
+
 ## Where code decides instead of an agent
 
 Anything that is a matter of fact is settled by code, which costs nothing and always

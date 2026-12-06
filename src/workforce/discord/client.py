@@ -1,6 +1,8 @@
 """The three Discord calls the workforce needs. Plain HTTPS polling: nothing is exposed."""
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -62,6 +64,18 @@ class DiscordClient:
             for chunk in chunks
         ]
         return int(ids[0])
+
+    def send_file(self, channel_id: int, text: str, file: Path) -> int:
+        """Send a message with one file attached. Returns the message's id."""
+        payload = {"content": text[:_MAX_MESSAGE_CHARS]}
+        with file.open("rb") as handle:
+            sent = self._call(
+                "POST",
+                f"/channels/{channel_id}/messages",
+                data={"payload_json": json.dumps(payload)},
+                files={"files[0]": (file.name, handle, "application/octet-stream")},
+            )
+        return int(sent["id"])
 
     def _call(self, method: str, path: str, **options: Any) -> Any:
         response = self._http.request(

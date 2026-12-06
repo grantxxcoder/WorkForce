@@ -371,6 +371,19 @@ def chat_prompt(
     )
 
 
+def morning_prompt(facts: str, *, owner: str = "") -> str:
+    him = owner or "the owner"
+    return _join(
+        f"It is morning and {him} wants to know where things stand. Below is everything "
+        "that happened since the last brief, gathered for you.",
+        facts,
+        f"Pick at most five points for {him}, the most important first, one plain sentence "
+        f"each, in your own voice. {NEED_TO_KNOW} Anything that needs him comes first. If "
+        "something was chosen, give the reason in the same sentence. Fewer than five is "
+        "better than padding. Use only what is written above.",
+    )
+
+
 def drill_design_prompt(*, who: str, kind: str, detail: str, relayed_by: str, files: str) -> str:
     return _join(
         f"{relayed_by} passes on this incident, word for word.",
