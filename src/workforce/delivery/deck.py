@@ -23,7 +23,12 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Inches, Pt
 
-_BREAK = re.compile(r"^\s*---+\s*$", re.MULTILINE)
+_BREAK = re.compile(r"^\s*---+\s*$")
+_HEADING = re.compile(r"^#{1,6}\s+(.*)$")
+_NUMBERED = re.compile(r"^slide\s+\d+\s*[:.\-–]?\s*", re.IGNORECASE)  # noqa: RUF001
+_RULE = re.compile(r"^\s*:?-{2,}:?\s*$")
+_MARKS = re.compile(r"\*\*|__|`")
+_NOTES_HEADING = re.compile(r"^(speaker\s+)?notes\s*:?$", re.IGNORECASE)
 _NOTES = re.compile(r"^\s*(speaker\s+)?notes\s*:\s*", re.IGNORECASE)
 _BULLET = re.compile(r"^(\s*)[-*•]\s+(.*)$")
 _INK, _MUTED, _ACCENT, _PAPER = "1F2A24", "5F6B63", "3E6B52", "FBF9F2"
@@ -40,6 +45,7 @@ class Slide:
     points: tuple[tuple[int, str], ...] = ()  # (level, text): 0 is a point, 1 a detail
     subtitle: str = ""
     notes: str = ""
+    table: tuple[tuple[str, ...], ...] = ()  # rows of cells; the first row is the header
 
 
 @dataclass
@@ -56,40 +62,95 @@ class Deck:
 
 
 def parse(files: list[tuple[str, str]]) -> Deck:
-    """Read slide files in the order given. Each is (name, text)."""
+    """Read slide files in the order given. Each is (name, text).
+
+    Writers do not all lay a file out the same way, so several habits are understood: any
+    level of heading starts a slide, with or without a line of dashes before it; "Slide 3:"
+    in front of a title is dropped; and speaker notes may be introduced by "Notes:" or by
+    a heading such as "### Speaker notes".
+    """
     deck = Deck()
     for name, text in files:
-        for number, chunk in enumerate(_BREAK.split(text), start=1):
-            if chunk.strip():
-                deck.slides.append(_slide(chunk, f"{name}, slide {number}"))
+        deck.slides.extend(_slides(name, text))
     if not deck.slides:
         raise DeckError("There are no slides: no slide file has any content")
     return deck
 
 
-def _slide(chunk: str, where: str) -> Slide:
-    title, subtitle, notes = "", [], []
-    points: list[tuple[int, str]] = []
-    in_notes = False
-    for raw in chunk.splitlines():
+@dataclass
+class _Draft:
+    title: str
+    points: list[tuple[int, str]] = field(default_factory=list)
+    subtitle: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    table: list[tuple[str, ...]] = field(default_factory=list)
+    in_notes: bool = False
+
+    def finish(self) -> Slide:
+        spoken = "\n".join(self.notes).strip()
+        subtitle = " ".join(self.subtitle)
+        return Slide(self.title, tuple(self.points), subtitle, spoken, tuple(self.table))
+
+
+def _slides(name: str, text: str) -> list[Slide]:
+    lines = text.splitlines()
+    # When slides are numbered ("## Slide 1: ..."), a heading above the first of them is
+    # the name of the file, not a slide.
+    numbered = any(_NUMBERED.match(_heading(line) or "") for line in lines)
+    slides: list[Slide] = []
+    draft: _Draft | None = None
+    for raw in lines:
         line = raw.rstrip()
-        if in_notes:
-            notes.append(line.strip())
+        heading = _heading(line)
+        if _BREAK.match(line):
+            _close(draft, slides)
+            draft = None
+        elif heading is not None and _NOTES_HEADING.match(heading):
+            if draft is not None:
+                draft.in_notes = True
+        elif heading is not None:
+            if numbered and not slides and draft is None and not _NUMBERED.match(heading):
+                continue
+            _close(draft, slides)
+            draft = _Draft(_plain(_NUMBERED.sub("", heading)) or heading)
+        elif not line.strip():
+            if draft is not None and draft.in_notes:
+                draft.notes.append("")
+        elif draft is None:
+            where = f"{name}, slide {len(slides) + 1}"
+            raise DeckError(f"{where} has no title; a slide starts with a line such as '# Title'")
+        elif draft.in_notes:
+            draft.notes.append(line.strip())
         elif _NOTES.match(line):
-            in_notes = True
-            notes.append(_NOTES.sub("", line).strip())
-        elif line.startswith("#"):
-            if title:
-                raise DeckError(f"{where} has two titles; separate slides with a line of ---")
-            title = line.lstrip("#").strip()
+            draft.in_notes = True
+            draft.notes.append(_NOTES.sub("", line).strip())
         elif bullet := _BULLET.match(line):
-            points.append((1 if len(bullet.group(1)) >= 2 else 0, bullet.group(2).strip()))
-        elif line.strip():
-            subtitle.append(line.strip())
-    if not title:
-        raise DeckError(f"{where} has no title; a slide starts with a line such as '# Title'")
-    spoken = "\n".join(notes).strip()
-    return Slide(title, tuple(points), " ".join(subtitle), spoken)
+            level = 1 if len(bullet.group(1)) >= 2 else 0
+            draft.points.append((level, _plain(bullet.group(2))))
+        elif line.lstrip().startswith("|"):
+            cells = tuple(_plain(cell) for cell in line.strip().strip("|").split("|"))
+            if not all(_RULE.match(cell) for cell in cells):  # the line under the header
+                draft.table.append(cells)
+        else:
+            draft.subtitle.append(_plain(line))
+    _close(draft, slides)
+    return slides
+
+
+def _close(draft: _Draft | None, slides: list[Slide]) -> None:
+    if draft is not None:
+        slides.append(draft.finish())
+
+
+def _plain(text: str) -> str:
+    """Text without the marks writers use for bold, italics and code."""
+    return _MARKS.sub("", text).strip()
+
+
+def _heading(line: str) -> str | None:
+    """The text of a heading line, or ``None`` if the line is not a heading."""
+    found = _HEADING.match(line)
+    return found.group(1).strip() if found else None
 
 
 def build(deck: Deck, path: Path) -> Path:
@@ -101,7 +162,9 @@ def build(deck: Deck, path: Path) -> Path:
         page = presentation.slides.add_slide(blank)
         page.background.fill.solid()
         page.background.fill.fore_color.rgb = RGBColor.from_string(_PAPER)
-        if slide.points:
+        if slide.table:
+            _table(page, slide)
+        elif slide.points:
             _content(page, slide)
         else:
             _cover(page, slide)
@@ -147,6 +210,29 @@ def _content(page: Any, slide: Slide) -> None:
         run.font.color.rgb = RGBColor.from_string(_MUTED if level else _INK)
         paragraph.level = level
         paragraph.space_after = Pt(6 if level else 12)
+
+
+def _table(page: Any, slide: Slide) -> None:
+    _text(page, slide.title, Inches(0.8), Inches(0.5), Inches(11.7), Inches(1.1),
+          size=30, bold=True, anchor=MSO_ANCHOR.BOTTOM)  # fmt: skip
+    _bar(page, Inches(0.8), Inches(1.7), Inches(1.4), Inches(0.07))
+    columns = max(len(row) for row in slide.table)
+    rows = [row + ("",) * (columns - len(row)) for row in slide.table]
+    longest = max(len(cell) for row in rows for cell in row)
+    size = 16 if longest < 45 and len(rows) <= 6 else 14 if longest < 80 else 12
+    frame = page.shapes.add_table(
+        len(rows), columns, Inches(0.8), Inches(2.0), Inches(11.7), Inches(0.5 * len(rows))
+    )
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            cell = frame.table.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = RGBColor.from_string(_ACCENT if r == 0 else _PAPER)
+            paragraph = cell.text_frame.paragraphs[0]
+            run = paragraph.add_run()
+            run.text = value
+            run.font.size, run.font.bold = Pt(size), r == 0 or c == 0
+            run.font.color.rgb = RGBColor.from_string("FFFFFF" if r == 0 else _INK)
 
 
 def _bar(page: Any, left: Emu, top: Emu, width: Emu, height: Emu) -> None:

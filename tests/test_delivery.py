@@ -198,9 +198,50 @@ def test_a_project_that_delivers_nothing_is_left_alone(harness, tmp_path):
 def test_slides_that_cannot_be_read_say_where_the_problem_is():
     with pytest.raises(decks.DeckError, match=r"a\.md, slide 2 has no title"):
         decks.parse([("a.md", "# One\n- x\n---\n- no title here\n")])
-    with pytest.raises(decks.DeckError, match=r"b\.md, slide 1 has two titles"):
-        decks.parse([("b.md", "# One\n- x\n# Two\n- y\n")])
     with pytest.raises(decks.DeckError, match="There are no slides"):
         decks.parse([("c.md", "\n---\n")])
     deck = decks.parse([("d.md", "# Only\n- point\n")])
     assert deck.without_notes == 1 and "(no notes)" in decks.notes_document(deck)
+
+
+def test_the_layouts_writers_really_use_are_understood():
+    """Numbered headings, a notes heading and no dashes: taken from a real run."""
+    text = (
+        "# The name of the file, not a slide\n\n"
+        "## Slide 1: Why governance matters\n\n- First point\n- Second point\n\n"
+        "### Speaker notes\n\nWelcome.\n\nSources: none.\n\n"
+        "## Slide 2. Purpose\n- Only point\n\n**Notes:** not a notes line, a subtitle\n"
+        "## References\n- ISO 37000:2021\n"
+    )
+    deck = decks.parse([("a.md", text), ("b.md", "## Slide 3: Next\n- x\n### Notes\nGo on.\n")])
+    assert [slide.title for slide in deck.slides] == [
+        "Why governance matters", "Purpose", "References", "Next",
+    ]  # fmt: skip
+    assert deck.slides[0].points == ((0, "First point"), (0, "Second point"))
+    assert deck.slides[0].notes == "Welcome.\n\nSources: none."
+    assert deck.slides[3].notes == "Go on."
+    plain = decks.parse([("c.md", "# One\n- x\n# Two\n- y\n")])
+    assert [slide.title for slide in plain.slides] == ["One", "Two"], "no dashes needed"
+
+
+def test_a_comparison_table_becomes_a_real_table(tmp_path):
+    text = (
+        "## Slide 1: Side by side\n\n| Topic | ISO 37000 | **King V** |\n|---|---|---|\n"
+        "| Status | Guidance | National code |\n\n### Speaker notes\nCompare them.\n"
+    )
+    deck = decks.parse([("a.md", text)])
+    assert deck.slides[0].table == (
+        ("Topic", "ISO 37000", "King V"),
+        ("Status", "Guidance", "National code"),
+    )
+    built = Presentation(str(decks.build(deck, tmp_path / "t.pptx")))
+    (table,) = [shape.table for shape in built.slides[0].shapes if shape.has_table]
+    assert [cell.text for cell in table.rows[1].cells] == ["Status", "Guidance", "National code"]
+
+
+def test_a_failed_brief_can_be_planned_again_from_chat(studio):
+    studio.runner.script("Lena", "not a plan at all")
+    say(studio, "/brief Alpha: A briefing")
+    studio.drain()
+    assert say(studio, "/replan brief 1") == "Brief 1 will be planned again."
+    assert say(studio, "/replan brief 1").startswith("Not done: Brief 1 is open")

@@ -324,7 +324,7 @@ def test_github_client_squash_merges_and_explains_refusals():
 def test_replan_command(engine, say):
     say("Add a theme")
     assert say("/replan 1") == "Not done: Request 1 is open; only failed ones are replanned"
-    assert say("/replan") == "Not done: Usage: /replan <request id>"
+    assert say("/replan") == "Not done: Usage: /replan <request id>, or /replan brief <brief id>"
 
 
 def test_standards_and_retraining_from_chat(engine, ids, say):
