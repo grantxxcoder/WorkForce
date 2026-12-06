@@ -127,6 +127,7 @@ src/workforce/
   discord/           bot loop and Discord client
   sandbox/           where agents' checks run; installing dependencies
   packages/          package requests: facts from npm, approval, the installer service
+  delivery/          building slides into a presentation and emailing it
   training/          incidents, Coach drills, retraining, standards
   fitness/           the fitness test and its practice project
   style.py           how agents write to the owner

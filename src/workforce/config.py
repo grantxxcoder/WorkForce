@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     check_timeout_seconds: int = 600
     # Where approved packages are fetched. Empty means agents cannot ask for packages.
     installer_url: str = ""
+    # Mail account that sends finished presentations. Empty means they are only saved.
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
     discord_owner_user_id: int = 0
     notify_from: time = time(7, 0)
     notify_until: time = time(16, 0)

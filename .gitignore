@@ -11,3 +11,4 @@ data/
 dist/
 config/seed.toml
 secrets/
+config/governance-demo.toml
