@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     # The part of the machine agents' runs may use, 0.1 to 1.0. Half leaves room for you.
     machine_share: float = 0.5
 
+    brief_time: time = time(7, 0)  # when the morning brief is made, in your time zone
     owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
     # Conversation runs on a cheaper model than planning; real work keeps each role's own.
     chat_model: str = "claude-sonnet-5-5"

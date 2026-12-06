@@ -22,6 +22,7 @@ from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
 from workforce.teams import active_teams
 from workforce.training import admin
+from workforce.workflows.morning import ask_for_one_now
 
 HELP = """\
 Just talk. The Captain replies, starts work when you ask for it, and asks if unsure.
@@ -32,6 +33,7 @@ The commands below are shortcuts.
 /inbox - what is waiting on you
 /leads - who the Team Leads are
 /request <what you want done> - straight to the Captain's planning, no conversation
+/morning - the morning brief now, without waiting for tomorrow
 /answer <question id> <answer>
 /approve <task id> - merge its pull request and mark it done
 /reject <task id> <what to change>
@@ -138,6 +140,7 @@ class OwnerCommands:
             "/machine": self._machine,
             "/leads": self._list_leads,
             "/request": self._request,
+            "/morning": self._morning,
             "/runs": lambda _: runs.report(self._session),
             "/run": self._run,
             "/lessons": lambda _: admin.lessons_report(self._session),
@@ -190,6 +193,10 @@ class OwnerCommands:
         if not argument:
             raise CommandError("/request <what you want done>")
         return f"Sent to the Captain as request {self._desk.direct(argument).id}."
+
+    def _morning(self, _: str) -> str:
+        ask_for_one_now(self._session)
+        return "One brief coming up, covering everything since the last one."
 
     def _lead_addressed(self, text: str) -> int | None:
         """The Lead whose name the message opens with ("Lena, how is it going?")."""

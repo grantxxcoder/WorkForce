@@ -466,6 +466,19 @@ class Coaching(Reply):
         return self._require(bool(self.lesson.strip()), "lesson is empty")
 
 
+class MorningPoints(Reply):
+    """The Captain's pick of what matters most from the last day."""
+
+    points: list[str] = Field(
+        description="At most five points, most important first. One plain sentence each."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        self.points = [point.strip() for point in self.points if point.strip()][:5]
+        return self._require(bool(self.points), "there are no points")
+
+
 R = TypeVar("R", bound=Reply)
 
 

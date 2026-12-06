@@ -17,6 +17,7 @@ from workforce.agents.protocol import (
     Coaching,
     DrillDesign,
     LeadPlan,
+    MorningPoints,
     PackageDecision,
     StandardPlan,
     Verdict,
@@ -203,7 +204,7 @@ def shorthand(model: type, text: str) -> dict | None:
             items: data.get(items, []),
             "question": data.get("question", ""),
         } | ({"machine_percent": data.get("machine_percent", 0)} if model is CaptainPlan else {})
-    if model in (DrillDesign, Coaching) and "{" in body:
+    if model in (DrillDesign, Coaching, MorningPoints) and "{" in body:
         return {**base, **json.loads(body)}
     return None
 

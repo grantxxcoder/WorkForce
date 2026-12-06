@@ -28,6 +28,24 @@ default_branch = "main"   # must match the repo's default branch
 # arguments: this lets them run a script they wrote as an experiment.
 # python = ".venv/bin/python {args}"
 
+# WorkForce working on itself. Uncomment, and give it a team below.
+# [[projects]]
+# name = "WorkForce"
+# repo_owner = "grantxxcoder"
+# repo_name = "WorkForce"
+# default_branch = "main"
+# # The rules that govern agents are protected: only the Configurator may touch them.
+# protected = ["pyproject.toml", "uv.lock", "constraints.txt", "Dockerfile",
+#              "docker-compose.yml", ".github/*", "src/workforce/agents/policy.py",
+#              "src/workforce/sandbox/*"]
+# setup_command = "uv venv --relocatable && uv sync --frozen --no-install-project --extra dev"
+# deps = [".venv"]
+# [projects.checks]
+# test = ".venv/bin/python -m pytest -q"
+# lint = ".venv/bin/ruff check ."
+# types = ".venv/bin/mypy src"
+# python = ".venv/bin/python {args}"
+
 [[teams]]
 name = "GymGrowth Dev"
 type = "code"             # "code" or "research"

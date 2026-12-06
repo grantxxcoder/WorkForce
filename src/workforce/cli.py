@@ -49,6 +49,7 @@ from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
+from workforce.workflows.morning import Morning
 from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
@@ -582,6 +583,14 @@ def worker() -> None:
             Review(engine, staff),
             Training(engine, staff),  # retraining goes ahead of new work
             Briefing(engine, staff),
+            Morning(
+                engine,
+                staff,
+                at=settings.brief_time,
+                timezone=settings.timezone,
+                briefs_dir=(settings.data_dir / "briefs").resolve(),
+                monthly_cap_usd=settings.monthly_cap_usd,
+            ),
             Planning(engine, staff),
             Execution(engine, staff),
         ],
