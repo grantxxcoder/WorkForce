@@ -224,6 +224,7 @@ class Notification(SQLModel, table=True):
     status: NotificationStatus = Field(default=NotificationStatus.PENDING, index=True)
     # The chat message that announced it, so a reply to it can be matched.
     message_id: int | None = Field(default=None, index=True)
+    attachment: str = ""  # a file to send with it, such as the morning brief
     created_at: datetime = Field(default_factory=utcnow)
     sent_at: datetime | None = None
 
@@ -241,7 +242,21 @@ class ChatMessage(SQLModel, table=True):
     text: str
     reply: str = ""
     status: ChatStatus = Field(default=ChatStatus.OPEN, index=True)
+    # Who he was talking to: a Team Lead he addressed by name, else the Captain.
+    agent_id: int | None = None
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class Highlight(SQLModel, table=True):
+    """Something an agent judged the owner would want to know: a finding, a choice and
+    its reason, a risk. Gathered for the morning brief; never the routine."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(foreign_key="agent.id")
+    team_id: int | None = Field(default=None, foreign_key="team.id")
+    about: str = ""  # the job it came from, such as "task:12"
+    text: str
+    created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
 class Activity(SQLModel, table=True):

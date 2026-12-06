@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # The part of the machine agents' runs may use, 0.1 to 1.0. Half leaves room for you.
     machine_share: float = 0.5
 
+    owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
+    # Conversation runs on a cheaper model than planning; real work keeps each role's own.
+    chat_model: str = "claude-sonnet-5-5"
+
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3

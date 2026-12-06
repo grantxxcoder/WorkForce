@@ -207,7 +207,8 @@ def test_a_failed_install_is_reported_and_can_be_retried(shop, ids):
         )
         notifier.collect()
         texts = [n.text for n in notifier.due()]
-    assert any("PACKAGE NOT INSTALLED: zod@3.23.8" in t and "/package retry 1" in t for t in texts)
+    wanted = ("zod@3.23.8 was merged, but it would", "/package retry 1")
+    assert any(all(part in text for part in wanted) for text in texts)
 
     shop.installer.broken = ""
     assert say(shop, "/package retry 1") == "Trying again to install zod@3.23.8."

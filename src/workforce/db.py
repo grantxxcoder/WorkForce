@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -67,6 +67,10 @@ MIGRATIONS: dict[int, list[str]] = {
     17: ["ALTER TABLE packagerequest ADD COLUMN ecosystem VARCHAR NOT NULL DEFAULT 'npm'"],
     18: [],  # only a new table: the run queue
     19: ["ALTER TABLE role ADD COLUMN web_domains JSON NOT NULL DEFAULT '[]'"],
+    20: [
+        "ALTER TABLE chatmessage ADD COLUMN agent_id INTEGER",
+        "ALTER TABLE notification ADD COLUMN attachment VARCHAR NOT NULL DEFAULT ''",
+    ],
 }
 _REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists
 _OLDEST_MIGRATABLE = min(MIGRATIONS)

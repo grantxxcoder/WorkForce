@@ -20,7 +20,6 @@ from workforce.models import (
     Incident,
     IncidentStatus,
     Lesson,
-    Notification,
     Retraining,
     RetrainingStatus,
     Role,
@@ -145,10 +144,9 @@ def test_a_failure_becomes_a_drill_one_agent_trains_and_the_role_inherits(coache
         assert keys("Ada")[-1] == drill.key and keys("Cy")[-1] == drill.key
         assert drill.key not in keys("Quinn") + keys("Lena") + keys("Cap") + keys("Rex")
         notifier = notifier_for(session)
-        assert notifier.collect() == 2  # the blocked task, and one training report
+        # Training that sorted itself out is not worth a message: only the blocked task.
+        assert notifier.collect() == 1
         assert notifier.collect() == 0
-        report = session.exec(select(Notification).order_by(Notification.id)).all()[-1].text
-        assert report.startswith("TRAINING REPORT\nIncident 1: Ada (Engineer), scope")
 
 
 def test_the_owner_hears_nothing_until_retraining_has_finished(coached, ids):

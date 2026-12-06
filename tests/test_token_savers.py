@@ -168,9 +168,10 @@ def test_a_message_that_names_its_team_goes_straight_to_that_lead(harness):
     with Session(harness.engine) as session:
         assert session.exec(select(Directive)).all() == [], "the Captain plans nothing"
         assert session.exec(select(Brief)).one().text == "Add a dark mode"
-    # Anything else still goes to the Captain, who also spots rules and withdrawals.
-    assert say(harness, "Note: add a dark mode").startswith("Sent to the Captain as request 1.")
-    assert say(harness, "Add a dark mode").startswith("Sent to the Captain as request 2.")
+    # Anything else is conversation with the Captain.
+    assert say(harness, "Note: add a dark mode") == ""
+    with Session(harness.engine) as session:
+        assert len(session.exec(select(Brief)).all()) == 1
 
 
 # --- 5. a package with nothing against it ---------------------------------------------

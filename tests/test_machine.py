@@ -101,8 +101,18 @@ def test_only_agents_who_run_things_are_told_the_limits(harness, engine, ids):
 
 
 def test_telling_the_captain_to_use_more_of_the_machine_is_applied_by_code(harness, engine, say):
-    harness.runner.script("Cap", json.dumps({"decision": "machine", "machine_percent": 80}))
+    said = {"message": "Done. Eighty percent it is.", "action": "machine", "machine_percent": 80}
+    harness.runner.script("Cap", json.dumps(said))
     say("You can use 80% of the laptop from now on")
+    harness.drain()
+    with Session(engine) as session:
+        assert machine.share(session) == 0.8
+        assert session.exec(select(Directive)).all() == [], "nothing to plan: code applied it"
+
+
+def test_a_direct_request_about_the_machine_is_still_applied_by_code(harness, engine, say):
+    harness.runner.script("Cap", json.dumps({"decision": "machine", "machine_percent": 80}))
+    say("/request You can use 80% of the laptop from now on")
     harness.drain()
     with Session(engine) as session:
         assert machine.share(session) == 0.8

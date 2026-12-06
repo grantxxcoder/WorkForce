@@ -23,12 +23,14 @@ from workforce.teams import active_teams
 from workforce.training import admin
 
 HELP = """\
-Send a plain message to give the Captain new work.
-Reply to a question to answer it.
+Just talk. The Captain replies, starts work when you ask for it, and asks if unsure.
+Start with a Team Lead's name to talk to that Lead. Reply to a question to answer it.
+The commands below are shortcuts.
 
 /status - teams, agents and unfinished tasks
 /inbox - what is waiting on you
-/ask <question> - ask the Captain about the current state
+/leads - who the Team Leads are
+/request <what you want done> - straight to the Captain's planning, no conversation
 /answer <question id> <answer>
 /approve <task id> - merge its pull request and mark it done
 /reject <task id> <what to change>
@@ -79,18 +81,9 @@ class OwnerCommands:
                 direct = self._brief_named_team(text)
                 if direct:
                     return direct
-                waiting = [question.id for question in self._desk.inbox().questions]
-                directive = self._desk.direct(text)
-                sent = f"Sent to the Captain as request {directive.id}."
-                if not waiting:
-                    return sent
-                # Easy to do by accident: typing an answer without replying to the question.
-                listed = ", ".join(str(number) for number in waiting)
-                return (
-                    f"{sent}\nThis was taken as a new request, not as an answer. Still waiting "
-                    f"on you: question {listed}.\nIf you meant it as an answer, send "
-                    f"/withdraw {directive.id} and then /answer {waiting[0]} <your answer>."
-                )
+                # Ordinary speech: whoever he is talking to replies, in their own time.
+                self._session.add(ChatMessage(text=text, agent_id=self._lead_addressed(text)))
+                return ""
             name, _, argument = text.partition(" ")
             handler = self._handlers().get(name.split("@")[0].lower())
             if handler is None:
@@ -116,6 +109,8 @@ class OwnerCommands:
             "/retrain": self._retrain,
             "/style": self._style,
             "/machine": self._machine,
+            "/leads": self._list_leads,
+            "/request": self._request,
             "/runs": lambda _: runs.report(self._session),
             "/run": self._run,
             "/lessons": lambda _: admin.lessons_report(self._session),
@@ -161,7 +156,37 @@ class OwnerCommands:
         if not argument:
             raise CommandError("Say what to ask: /ask <question>")
         self._session.add(ChatMessage(text=argument))
-        return "Asked the Captain. The reply will follow."
+        return ""
+
+    def _request(self, argument: str) -> str:
+        """Straight to the Captain's planning, with no conversation first."""
+        if not argument:
+            raise CommandError("/request <what you want done>")
+        return f"Sent to the Captain as request {self._desk.direct(argument).id}."
+
+    def _lead_addressed(self, text: str) -> int | None:
+        """The Lead whose name the message opens with ("Lena, how is it going?")."""
+        opening = text.split(maxsplit=1)[0].strip(",:.!?").lower() if text.split() else ""
+        for lead in self._leads():
+            if lead.name.lower() == opening:
+                return lead.id
+        return None
+
+    def _leads(self) -> list[Agent]:
+        gone = teams.retired_team_ids(self._session)
+        query = select(Agent).where(Agent.kind == AgentKind.LEAD).order_by(col(Agent.id))
+        return [lead for lead in self._session.exec(query) if lead.team_id not in gone]
+
+    def _list_leads(self, _: str) -> str:
+        lines = []
+        for lead in self._leads():
+            team = self._session.get(Team, lead.team_id)
+            lines.append(f"{lead.name}: {team.name if team else 'no team'}")
+        return (
+            "\n".join(lines) + "\nStart a message with a name to talk to them."
+            if lines
+            else ("There are no Team Leads yet.")
+        )
 
     def _answer(self, argument: str) -> str:
         question_id, text = _id_and_text(argument, "/answer <question id> <answer>")

@@ -99,7 +99,8 @@ class DiscordBot:
             reply = OwnerCommands(session, self._github).handle(
                 from_discord(incoming.text), answering_question=question_id
             )
-        self._client.send_message(channel, to_discord(reply))
+        if reply:  # ordinary conversation is answered later, by whoever he spoke to
+            self._client.send_message(channel, to_discord(reply))
 
     def _deliver(self, channel: int) -> None:
         with session_scope(self._engine) as session:
@@ -116,4 +117,5 @@ class DiscordBot:
             notify_from=self._settings.notify_from,
             notify_until=self._settings.notify_until,
             timezone=self._settings.timezone,
+            owner=self._settings.owner_name,
         )

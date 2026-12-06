@@ -29,6 +29,13 @@ class Reply(BaseModel):
         description="Lasting conventions your whole team should remember. Never repository "
         "contents or task state. Usually empty."
     )
+    highlight: str = Field(
+        default="",
+        description="Only if this job turned up something the owner needs to know: a result "
+        "that looks promising or disappointing, an approach or architecture chosen and why, "
+        "a risk. One or two plain sentences, with the reason. Leave empty for routine work; "
+        "most jobs have none.",
+    )
 
     def _require(self, condition: bool, message: str) -> Self:
         if not condition:
@@ -264,16 +271,45 @@ class CaptainPlan(Reply):
 
 
 class ChatReply(Reply):
-    """The Captain's reply to the owner in conversation."""
+    """What the Captain or a Lead says back to the owner, and what should now happen."""
 
     message: str = Field(
-        description="Your reply to the owner: short, plain text, based only on the status "
-        "report you were given."
+        description="What you say back to him: one to three sentences, as you would speak."
+    )
+    action: Literal["none", "request", "answer", "machine"] = Field(
+        default="none",
+        description='"none" to only talk: small talk, a question about how things stand, '
+        'or when you need to ask him something first. "request" when he wants work done '
+        'and it is clear enough to start. "answer" when what he said answers one of the '
+        'questions waiting for him. "machine" when he says how much of the machine may be '
+        "used.",
+    )
+    request: str = Field(
+        default="",
+        description="When action is request: the whole of what he wants, in his own words, "
+        "complete enough to act on without this conversation.",
+    )
+    question_id: int = Field(
+        default=0, description="When action is answer: the number of the question it answers."
+    )
+    answer: str = Field(default="", description="When action is answer: his answer, his words.")
+    machine_percent: int = Field(
+        default=0, description="When action is machine: the percentage he allowed, 10 to 100."
     )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        return self._require(bool(self.message.strip()), "message is empty")
+        self._require(bool(self.message.strip()), "message is empty")
+        if self.action == "request":
+            self._require(bool(self.request.strip()), "action is request but request is empty")
+        if self.action == "answer":
+            self._require(self.question_id > 0, "action is answer but question_id is missing")
+            self._require(bool(self.answer.strip()), "action is answer but answer is empty")
+        if self.action == "machine":
+            self._require(
+                10 <= self.machine_percent <= 100, "machine_percent must be between 10 and 100"
+            )
+        return self
 
 
 RuleKind = Literal[

@@ -559,6 +559,8 @@ def worker() -> None:
             check_timeout_seconds=settings.check_timeout_seconds,
             installer=fetcher,
             runs_enabled=sandbox_client is not None,
+            chat_model=settings.chat_model or None,
+            owner_name=settings.owner_name,
             sandbox=QueuedSandbox(engine) if sandbox_client else None,
             package_facts=lambda kind, name, version: registry.describe(http, name, version, kind),
         ),
