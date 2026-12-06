@@ -383,3 +383,49 @@ class PackageRequest(SQLModel, table=True):
     note: str = ""
     install_task_id: int | None = Field(default=None, foreign_key="task.id")
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class RunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"  # it ran to the end, whatever its exit code
+    STOPPED = "stopped"  # it ran out of time or memory and was stopped
+    REFUSED = "refused"  # it could never fit this machine
+    CANCELLED = "cancelled"
+
+
+class RunJob(SQLModel, table=True):
+    """One thing run in the sandbox: a check, or an experiment an agent asked for."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    team_id: int | None = Field(default=None, foreign_key="team.id")
+    agent_id: int | None = Field(default=None, foreign_key="agent.id")
+    task_id: int | None = Field(default=None, foreign_key="task.id", index=True)
+    question_id: int | None = Field(default=None, foreign_key="question.id")
+    kind: str = "check"  # "check": an agent waits for it; "experiment": the task waits
+    name: str  # the owner's name for the command
+    key: str = Field(index=True)  # what earlier runs of the same thing are found by
+    command: str
+    cwd: str = ""  # where it runs; for an experiment, set when it starts
+    branch: str = ""  # an experiment runs the code on this branch
+    links: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
+    reason: str = ""  # why the agent wants it
+    size: str = "quick"  # quick, medium or long
+    estimate_seconds: int = 120
+    guessed: bool = True  # the estimate is a best guess, not taken from earlier runs
+    limit_seconds: int = 240
+    cores: int = 1
+    memory_gb: float = 1.0
+    urgent: bool = False
+    priority: int = 0  # higher goes first; raised by the owner
+    status: RunStatus = Field(default=RunStatus.QUEUED, index=True)
+    detail: str = ""  # why it was refused or stopped
+    exit_code: int | None = None
+    output: str = ""
+    seconds: float = 0.0
+    peak_memory_gb: float = 0.0
+    kept: str = ""  # folder with what a stopped run left behind, until it is used
+    created_at: datetime = Field(default_factory=utcnow)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None

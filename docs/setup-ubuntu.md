@@ -350,8 +350,7 @@ it to a bigger server and it finds the extra by itself.
 - **What agents are told:** every agent who can run things sees these limits. With no
   GPU they are told no model can be trained here, and that a small smoke test is fine.
 
-The limits are shown and told to agents now; the run queue that enforces them per job is
-the next step.
+Everything agents run is held to these limits by the run queue, described below.
 
 ## Letting agents run checks (the sandbox)
 
@@ -396,6 +395,34 @@ docker compose run --rm sandbox-setup GymGrowth
 Agents cannot install packages. One that needs a new package asks for it; see the next
 section. After a package is approved and you sign its change off, step 3 is repeated for
 you. Run it yourself only if dependencies changed some other way.
+
+## Experiments and the run queue
+
+Everything an agent runs goes through one queue, so the machine is never asked for more
+than the share you gave it. No model decides anything here; it is all arithmetic.
+
+- **Two ways to run.** A check (tests, lint, build) is run while the agent waits. Anything
+  longer, and every experiment, is *asked for*: the agent says what to run, how many
+  minutes it expects, and the cores and memory it needs. Its files are saved, the task
+  waits, and it resumes with the result. To let agents run their own scripts, give the
+  project a command that takes arguments, for example
+  `python = ".venv/bin/python {args}"` under `[projects.checks]`.
+- **Sizes.** Quick: up to 2 minutes. Medium: up to 15. Long: up to 4 hours, one at a
+  time. Checks and quick runs have a lane of their own, with one core always kept for
+  it, so tests never wait behind an experiment.
+- **Order.** Urgent work first, then first come first served. `/run first <number>` puts
+  a waiting run at the front; `/run cancel <number>` takes it out. Nothing running is
+  ever interrupted.
+- **Limits.** Each run gets its own cores and a memory limit, and is stopped at twice its
+  estimate. A stopped experiment's files are kept: asked for again with a new estimate,
+  it continues in the same folder, which is deleted once used or when the task ends.
+- **Estimates.** The first is the agent's best guess. Every run's real time and peak
+  memory are recorded, and later runs of the same thing are estimated from them.
+- **Does not fit.** A run that could never fit the machine is refused by code with the
+  reason, and the agent is told to try smaller. After three refusals the agent must take
+  it to its Lead, who passes it to the Captain; you hear only if the Captain cannot
+  decide.
+- **See it:** `/runs` in Discord, or `docker compose run --rm api workforce runs`.
 
 ## When an agent needs a new package
 

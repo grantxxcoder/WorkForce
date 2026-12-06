@@ -42,6 +42,7 @@ from workforce.models import (
 from workforce.office import office_state, set_mode, set_theme
 from workforce.office_life import Weather, add_life
 from workforce.owner import OwnerDesk
+from workforce.runs import service as runs
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 
@@ -207,6 +208,7 @@ def create_app(
     def office_view(session: SessionDep) -> dict[str, Any]:
         """Everything the office view draws: rooms, agents, what each is doing."""
         state = office_state(session, monthly_cap_usd=monthly_cap_usd)
+        state["factory"] = runs.factory_state(session)
         return add_life(session, state, timezone=timezone, weather=weather)
 
     @app.post("/office/teams/{team_id}/theme")

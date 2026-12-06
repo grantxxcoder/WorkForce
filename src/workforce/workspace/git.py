@@ -55,6 +55,14 @@ class GitWorkspace:
         self._git(clone, "worktree", "add", "--detach", str(worktree), ref)
         return worktree
 
+    def clone_path(self, owner: str, repo: str) -> Path:
+        """Where this machine's copy of a repository is kept."""
+        return self._repos_dir / owner / repo
+
+    def move_to(self, worktree: Path, ref: str) -> None:
+        """Bring a detached checkout to ``ref``, leaving files git does not track."""
+        self._git(worktree, "checkout", "--force", "--detach", ref)
+
     def _fresh_path(self, clone: Path, name: str) -> Path:
         worktree = self._worktrees_dir / name
         self.remove_worktree(clone, worktree)

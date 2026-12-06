@@ -44,6 +44,7 @@ class Deps:
     deps_dir: Path | None = None  # set when a sandbox is available
     check_timeout_seconds: int = 600
     installer: Installer | None = None  # set when packages can be added
+    runs_enabled: bool = False  # set when the run queue is working, so runs can be asked for
     # (kind of project, name, version) -> what is publicly known about the package
     package_facts: Callable[[str, str, str], str] | None = None
 
@@ -152,6 +153,9 @@ class Staff:
             commands=dict(project.checks),
             links={name: str(home / name) for name in project.deps},
             timeout_seconds=self.deps.check_timeout_seconds,
+            agent_id=actor.agent.id,
+            team_id=actor.team.id if actor.team else None,
+            project_id=project.id,
         )
 
     @staticmethod
@@ -175,7 +179,7 @@ class Staff:
             agent_notes=memory.agent_notes(actor.agent.name),
             team_notes=memory.team_notes(actor.team.name) if actor.team else "",
             lessons=lessons,
-            checks=sorted(self.checks_for(actor).commands),
+            checks=self.checks_for(actor),
             owner_style=style,
             protected=self.protected_from(actor),
             all_protected=tuple(actor.project.protected) if actor.project else (),

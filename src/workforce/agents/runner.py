@@ -132,11 +132,12 @@ class ClaudeAgentRunner:
 
 
 def can_run_checks(request: AgentRequest, sandbox: Sandbox | None) -> bool:
-    return sandbox is not None and RUN_TOOL in request.allowed_tools and bool(request.checks)
+    allowed = RUN_TOOL in request.allowed_tools
+    return sandbox is not None and allowed and bool(request.checks.plain)
 
 
 def describe_checks(checks: Checks) -> str:
-    names = ", ".join(sorted(checks.commands))
+    names = ", ".join(sorted(checks.plain))
     return (
         f"Run one of this project's checks in your checkout, by name. Available: {names}. "
         "Returns the exit code (0 means it passed) and the end of the output."
@@ -148,9 +149,9 @@ def run_check_handler(worktree: Path, checks: Checks, sandbox: Sandbox) -> Any:
 
     async def run_check(args: dict[str, Any]) -> dict[str, Any]:
         name = str(args.get("name", "")).strip()
-        command = checks.commands.get(name)
+        command = checks.plain.get(name)
         if command is None:
-            known = ", ".join(sorted(checks.commands))
+            known = ", ".join(sorted(checks.plain))
             return _tool_text(f"There is no check called {name!r}. Available: {known}.", True)
         try:
             result = await asyncio.to_thread(sandbox.run, worktree, command, checks)

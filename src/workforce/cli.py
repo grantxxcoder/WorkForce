@@ -36,6 +36,8 @@ from workforce.owner import OwnerDesk
 from workforce.packages import registry
 from workforce.packages.installer import InstallerClient, create_installer_app
 from workforce.reports import signoff_reports, task_report
+from workforce.runs import service as runs
+from workforce.runs.queue import QueuedSandbox, RunQueue
 from workforce.sandbox.client import SandboxClient
 from workforce.sandbox.server import create_sandbox_app
 from workforce.sandbox.setup import SetupError, install, project_from_seed
@@ -313,6 +315,13 @@ def show_machine(
         typer.echo(machine.describe(machine.profile(), machine.share(session)))
 
 
+@app.command(name="runs")
+def show_runs() -> None:
+    """What is running and waiting in the factory."""
+    with session_scope(_engine(get_settings())) as session:
+        typer.echo(runs.report(session))
+
+
 @app.command()
 def lessons() -> None:
     """List every rule that has been added to a role."""
@@ -536,7 +545,7 @@ def worker() -> None:
     staff = Staff(
         engine,
         Deps(
-            runner=ClaudeAgentRunner(sandbox_client, fetcher),
+            runner=ClaudeAgentRunner(QueuedSandbox(engine) if sandbox_client else None, fetcher),
             git=GitWorkspace(
                 repos_dir=settings.repos_dir.resolve(),
                 worktrees_dir=settings.worktrees_dir.resolve(),
@@ -549,6 +558,7 @@ def worker() -> None:
             deps_dir=settings.deps_dir.resolve() if sandbox_client else None,
             check_timeout_seconds=settings.check_timeout_seconds,
             installer=fetcher,
+            runs_enabled=sandbox_client is not None,
             package_facts=lambda kind, name, version: registry.describe(http, name, version, kind),
         ),
     )
@@ -567,4 +577,9 @@ def worker() -> None:
         max_running=settings.max_running_agents,
         poll_interval=settings.poll_interval_seconds,
     )
-    dispatcher.run_forever(_stop_on_signal())
+    stop = _stop_on_signal()
+    if sandbox_client is not None:
+        # Everything agents run goes through one queue, sized to the machine's share.
+        queue = RunQueue(engine, sandbox_client, staff.deps.git)
+        threading.Thread(target=queue.run_forever, args=(stop,), name="run-queue").start()
+    dispatcher.run_forever(stop)
