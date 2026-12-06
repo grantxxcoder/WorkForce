@@ -1,0 +1,216 @@
+"""Changing who works here from the office: copying teams and adjusting a role's limits.
+
+All of it is code: names are drawn from a list, structure is copied, nothing asks a model.
+Every change is also written to a small file beside the database, which ``workforce seed``
+applies after the seed file, so a re-seed or a rebuilt database keeps what was done here.
+"""
+
+import json
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from sqlmodel import Session, col, select
+
+from workforce.agents.policy import unsupported_tools
+from workforce.board.service import BoardError, NotFoundError
+from workforce.models import Agent, AgentKind, Project, Role, Team, pk
+from workforce.teams import active_teams
+
+MAX_COPIES = 10
+_NAME_LIST = """
+Nova Kai Iris Milo Zara Finn Luna Theo Maya Otis Ruby Ezra Nina Hugo Cleo Jude Vera Remy Tess
+Arlo Wren Nico Esme Rafe Dara Soren Juno Levi Opal Cass Enzo Faye Gus Hana Ivo Kira Lars Mina
+Noel Orla Pax Rhea Sami Tova Uri Vida Wade Xena Yuri Zane Alba Bram Cora Dion Elke Ford Greta
+Hale Ines Joss Kit Lior Maeve Ned Odile Piers Quill Rosa Stellan Tavi Una Vance Willa Xavi Yara
+"""
+_NAMES = tuple(_NAME_LIST.split())
+_PERSONALITIES = (
+    "Dry, quick and fond of a short joke.",
+    "Warm and steady; never rushed, never vague.",
+    "Blunt and practical; says the awkward thing kindly.",
+    "Cheerful and curious; likes a tidy plan.",
+    "Calm and exact; a little old-fashioned in manners.",
+    "Energetic and direct; celebrates small wins.",
+)
+
+
+class Overlay:
+    """The file that remembers what was changed from the office."""
+
+    def __init__(self, path: Path | None) -> None:
+        self._path = path
+
+    def read(self) -> dict[str, list[dict[str, Any]]]:
+        if self._path is None or not self._path.exists():
+            return {}
+        return tomllib.loads(self._path.read_text())
+
+    def add(self, table: str, entry: dict[str, Any]) -> None:
+        """Add an entry, replacing an earlier one of the same name."""
+        if self._path is None:
+            return
+        data = self.read()
+        rows = [row for row in data.get(table, []) if row["name"] != entry["name"]]
+        data[table] = [*rows, entry]
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(_to_toml(data))
+
+
+def _to_toml(data: dict[str, list[dict[str, Any]]]) -> str:
+    lines = ["# Changes made from the office. Written by WorkForce; applied by `workforce seed`."]
+    for table, rows in data.items():
+        for row in rows:
+            lines += ["", f"[[{table}]]"]
+            lines += [f"{key} = {_value(value)}" for key, value in row.items()]
+    return "\n".join(lines) + "\n"
+
+
+def _value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_value(item) for item in value) + "]"
+    return json.dumps(str(value))
+
+
+def apply_overlay(session: Session, overlay: Overlay) -> None:
+    """Re-apply what was changed from the office, after the seed file has been loaded."""
+    from workforce.seed import seed  # the seed module applies this one; avoid a cycle
+
+    data = overlay.read()
+    teams = [dict(row) for row in data.get("teams", [])]
+    agents = [dict(row) for row in data.get("agents", [])]
+    seed(session, {"teams": teams, "agents": agents})
+    for change in data.get("role_changes", []):
+        role = session.exec(select(Role).where(Role.name == change["name"])).first()
+        if role is not None:
+            role.write_scope, role.allowed_tools = change["write_scope"], change["allowed_tools"]
+            session.add(role)
+    for row in data.get("retired", []):
+        team = session.exec(select(Team).where(Team.name == row["name"])).first()
+        if team is not None:
+            team.retired = bool(row["retired"])
+            session.add(team)
+
+
+def copy_team(
+    session: Session, overlay: Overlay, *, template_id: int, count: int, project_id: int
+) -> list[Team]:
+    """Make ``count`` new teams with the template's structure: same roles, new people."""
+    template = session.get(Team, template_id)
+    project = session.get(Project, project_id)
+    if template is None or project is None:
+        raise NotFoundError("That team or project does not exist")
+    if not 1 <= count <= MAX_COPIES:
+        raise BoardError(f"Between 1 and {MAX_COPIES} teams can be added at a time")
+    members = list(
+        session.exec(select(Agent).where(Agent.team_id == template.id).order_by(col(Agent.id)))
+    )
+    if not members:
+        raise BoardError(f"{template.name} has nobody in it to copy")
+    roles = {pk(role): role.name for role in session.exec(select(Role))}
+    taken_teams = {team.name.lower() for team in session.exec(select(Team))}
+    taken_names = {agent.name.lower() for agent in session.exec(select(Agent))}
+    stem = re.sub(r"\s*\d+$", "", template.name)
+    made, number = [], 1
+    for _ in range(count):
+        while f"{stem} {number}".lower() in taken_teams:
+            number += 1
+        team = Team(
+            name=f"{stem} {number}",
+            type=template.type,
+            project_id=pk(project),
+            max_agents=template.max_agents,
+            theme=template.theme,
+        )
+        taken_teams.add(team.name.lower())
+        session.add(team)
+        session.flush()
+        overlay.add(
+            "teams",
+            {
+                "name": team.name,
+                "type": team.type.value,
+                "project": project.name,
+                "max_agents": team.max_agents,
+                "theme": team.theme,
+            },
+        )
+        for member in members:
+            name = _free_name(taken_names)
+            lead = member.kind is AgentKind.LEAD
+            personality = _PERSONALITIES[len(taken_names) % len(_PERSONALITIES)] if lead else ""
+            session.add(
+                Agent(
+                    name=name,
+                    kind=member.kind,
+                    personality=personality,
+                    role_id=member.role_id,
+                    team_id=team.id,
+                )
+            )
+            entry = {"name": name, "role": roles[member.role_id], "team": team.name}
+            overlay.add(
+                "agents",
+                {**entry, "kind": member.kind.value, "personality": personality} if lead else entry,
+            )
+        made.append(team)
+    session.flush()
+    return made
+
+
+def _free_name(taken: set[str]) -> str:
+    for round_ in range(1, 100):
+        for name in _NAMES:
+            candidate = name if round_ == 1 else f"{name} {round_}"
+            if candidate.lower() not in taken:
+                taken.add(candidate.lower())
+                return candidate
+    raise BoardError("Ran out of names")
+
+
+def remember_retired(overlay: Overlay, team: Team) -> None:
+    overlay.add("retired", {"name": team.name, "retired": team.retired})
+
+
+def change_role(
+    session: Session,
+    overlay: Overlay,
+    *,
+    role_id: int,
+    write_scope: list[str],
+    allowed_tools: list[str],
+) -> Role:
+    """Change where a role may write and which tools it has. Nothing else can be changed here."""
+    role = session.get(Role, role_id)
+    if role is None:
+        raise NotFoundError(f"Role {role_id} does not exist")
+    refused = unsupported_tools(allowed_tools)
+    if refused:
+        raise BoardError(f"These tools cannot be governed, so no role may have them: {refused}")
+    scope = [glob.strip() for glob in write_scope if glob.strip()]
+    if any(glob.startswith(("/", "..")) or "/../" in glob for glob in scope):
+        raise BoardError("A write scope names files inside the project, such as docs/*")
+    role.write_scope, role.allowed_tools = scope, sorted(set(allowed_tools))
+    session.add(role)
+    overlay.add(
+        "role_changes",
+        {"name": role.name, "write_scope": role.write_scope, "allowed_tools": role.allowed_tools},
+    )
+    return role
+
+
+def crowding_note(session: Session, max_running: int) -> str:
+    """A plain warning when there are more agents than can work at once."""
+    teams = {pk(team) for team in active_teams(session)}
+    count = sum(agent.team_id in teams for agent in session.exec(select(Agent)))
+    if count <= max_running:
+        return ""
+    return (
+        f"There are now {count} agents and at most {max_running} work at the same time; "
+        "the rest wait their turn."
+    )

@@ -1,0 +1,448 @@
+// The office's controls: quick actions, teams, roles and the right-click menu.
+// Everything that changes something goes through `send`, which carries the password.
+
+const HEADER = "X-Office-Password";
+const sheet = document.getElementById("admin");
+const body = document.getElementById("admin-body");
+const menu = document.getElementById("menu");
+const escapeHtml = (text) =>
+  String(text ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+let office = null; // the latest /office/state, handed over by office.js
+let password = recall();
+let view = { name: "home" };
+let notice = "";
+let pending = null; // a change waiting for the password
+
+addEventListener("office:state", (event) => (office = event.detail));
+
+function recall() {
+  try {
+    return sessionStorage.getItem("office-password") || "";
+  } catch {
+    return "";
+  }
+}
+
+function remember(value) {
+  password = value;
+  try {
+    value ? sessionStorage.setItem("office-password", value) : sessionStorage.removeItem("office-password");
+  } catch {
+    // Kept for this page only.
+  }
+}
+
+async function get(path) {
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+/** Make a change. Asks for the password first if there is none, or it was wrong. */
+async function send(path, payload, done) {
+  if (!password) return askPassword({ path, payload, done });
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [HEADER]: password },
+    body: JSON.stringify(payload ?? {}),
+  });
+  if (response.status === 401) {
+    remember("");
+    return askPassword({ path, payload, done }, "That password was not right.");
+  }
+  const reply = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    notice = typeof reply.detail === "string" ? reply.detail : "That did not go through.";
+    return show(view);
+  }
+  notice = done ? done(reply) : "Done.";
+  return show(view);
+}
+
+function askPassword(change, problem = "") {
+  pending = change;
+  body.innerHTML = `
+    <h2>Password</h2>
+    <p class="role">Changing things from the office needs the office password.</p>
+    ${problem ? `<p class="warn">${escapeHtml(problem)}</p>` : ""}
+    <form data-form="password">
+      <input type="password" name="password" autocomplete="current-password" aria-label="Office password" required>
+      <button type="submit">Unlock</button>
+    </form>`;
+  sheet.hidden = false;
+  body.querySelector("input").focus();
+}
+
+// ---------------------------------------------------------------- views
+const back = `<button type="button" class="back" data-go="home">&larr; Actions</button>`;
+const flash = () => (notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : "");
+
+const VIEWS = {
+  async home() {
+    const inbox = await get("/inbox");
+    const waiting = inbox.questions.length + inbox.awaiting_signoff.length + inbox.blocked.length;
+    return `
+      <h2>Actions</h2>
+      ${flash()}
+      <div class="tiles">
+        <button type="button" data-go="request">New request</button>
+        <button type="button" data-go="waiting">Waiting on you${waiting ? ` <b>${waiting}</b>` : ""}</button>
+        <button type="button" data-go="teams">Teams</button>
+        <button type="button" data-go="roles">Roles</button>
+        <button type="button" data-go="machine">Machine share</button>
+        <button type="button" data-go="runs">Runs</button>
+        <button type="button" data-go="info">What can I do here?</button>
+        ${password ? `<button type="button" data-do="lock">Lock</button>` : ""}
+      </div>`;
+  },
+
+  async request({ team } = {}) {
+    const options = await get("/office/admin/options");
+    const teams = options.teams.filter((candidate) => !candidate.retired);
+    return `
+      ${back}<h2>New request</h2>${flash()}
+      <form data-form="request">
+        <label>To <select name="to">
+          <option value="">The Captain</option>
+          ${teams.map((candidate) => `<option value="${candidate.id}" ${String(candidate.id) === String(team) ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
+        </select></label>
+        <label>What you want done <textarea name="text" rows="5" required></textarea></label>
+        <button type="submit">Send</button>
+      </form>`;
+  },
+
+  async waiting() {
+    const inbox = await get("/inbox");
+    const questions = inbox.questions.map(({ question, asker, about }) => `
+      <form class="card" data-form="answer" data-id="${question.id}">
+        <p><b>${escapeHtml(asker)}</b> ${about ? `about ${escapeHtml(about)}` : ""}</p>
+        <p>${escapeHtml(question.text)}</p>
+        <textarea name="text" rows="2" aria-label="Your answer" required></textarea>
+        <button type="submit">Answer</button>
+      </form>`);
+    const signoffs = inbox.awaiting_signoff.map((task) => `
+      <form class="card" data-form="changes" data-id="${task.id}">
+        <p><b>#${task.id}</b> ${escapeHtml(task.title)}</p>
+        ${task.pr_url ? `<p><a href="${escapeHtml(task.pr_url)}" target="_blank" rel="noopener">Pull request</a></p>` : ""}
+        <button type="button" data-do="approve" data-id="${task.id}">Approve and merge</button>
+        <textarea name="text" rows="2" aria-label="What to change" placeholder="What to change"></textarea>
+        <button type="submit">Send back</button>
+      </form>`);
+    const blocked = inbox.blocked.map((task) => `
+      <div class="card">
+        <p><b>#${task.id}</b> ${escapeHtml(task.title)}</p>
+        <button type="button" data-do="retry" data-id="${task.id}">Try again</button>
+        <button type="button" data-do="cancel-task" data-id="${task.id}">Drop it</button>
+      </div>`);
+    const section = (title, items) => (items.length ? `<h3>${title}</h3>${items.join("")}` : "");
+    const any = questions.length + signoffs.length + blocked.length;
+    return `
+      ${back}<h2>Waiting on you</h2>${flash()}
+      ${any ? "" : `<p class="none">Nothing is waiting on you.</p>`}
+      ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
+  },
+
+  async teams({ confirm } = {}) {
+    const options = await get("/office/admin/options");
+    const live = options.teams.filter((team) => !team.retired);
+    const rows = options.teams.map((team) => `
+      <div class="card">
+        <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.members} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
+        ${team.retired
+          ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>`
+          : `<button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
+             <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
+      </div>`);
+    const sure = confirm ? `
+      <div class="card confirm">
+        <p>${escapeHtml(confirm.text)}</p>
+        <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
+        <button type="button" data-go="teams">No</button>
+      </div>` : "";
+    return `
+      ${back}<h2>Teams</h2>${flash()}${sure}
+      <h3>Add teams</h3>
+      <form data-form="copy">
+        <label>Same structure as <select name="template">
+          ${live.map((team) => `<option value="${team.id}" data-members="${team.members}" data-project="${team.project_id}">${escapeHtml(team.name)} (${team.members})</option>`).join("")}
+        </select></label>
+        <label>How many <input type="number" name="count" min="1" max="${options.max_copies}" value="1" required></label>
+        <label>Working on <select name="project">
+          ${options.projects.map((project) => `<option value="${project.id}">${escapeHtml(project.name)}</option>`).join("")}
+        </select></label>
+        <button type="submit">Add</button>
+      </form>
+      <h3>Your teams</h3>${rows.join("")}`;
+  },
+
+  async roles({ role } = {}) {
+    const options = await get("/office/admin/options");
+    const chosen = options.roles.find((candidate) => String(candidate.id) === String(role)) || options.roles[0];
+    if (!chosen) return `${back}<h2>Roles</h2><p class="none">There are no roles yet.</p>`;
+    return `
+      ${back}<h2>Roles</h2>${flash()}
+      <label>Role <select data-pick="role">
+        ${options.roles.map((candidate) => `<option value="${candidate.id}" ${candidate.id === chosen.id ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
+      </select></label>
+      <form data-form="role" data-id="${chosen.id}">
+        <label>Files it may change, one pattern per line
+          <textarea name="scope" rows="5" spellcheck="false">${escapeHtml(chosen.write_scope.join("\n"))}</textarea></label>
+        <p class="role">Examples: docs/*, README.md, src/*. Empty means it may change nothing.</p>
+        <fieldset><legend>Tools</legend>
+          ${options.tools.map((tool) => `<label class="tick"><input type="checkbox" name="tool" value="${tool}" ${chosen.allowed_tools.includes(tool) ? "checked" : ""}> ${tool}</label>`).join("")}
+        </fieldset>
+        <button type="submit">Save</button>
+      </form>
+      <p class="role">Everyone with this role gets the change from their next job. Secrets files and protected files stay off limits whatever is written here.</p>`;
+  },
+
+  async machine({ confirm } = {}) {
+    const options = await get("/office/admin/options");
+    const box = office?.factory?.machine;
+    return `
+      ${back}<h2>Machine share</h2>${flash()}
+      ${box ? `<p class="role">${box.cores} cores, ${box.memory_gb} GB. Agents' runs may use ${box.allowed_cores} cores and ${box.allowed_memory_gb} GB.</p>` : ""}
+      ${confirm ? `<div class="card confirm"><p>At 100% nothing is kept back for you while runs are going. Sure?</p>
+        <button type="button" data-do="share" data-percent="100">Yes, use it all</button>
+        <button type="button" data-go="machine">No</button></div>` : ""}
+      <form data-form="machine">
+        <label>Share agents may use: <output>${options.share}%</output>
+          <input type="range" name="percent" min="10" max="100" step="5" value="${options.share}"></label>
+        <button type="submit">Set</button>
+      </form>`;
+  },
+
+  async runs() {
+    const factory = office?.factory || { running: [], queued: [] };
+    const line = (job) => `${escapeHtml(job.name)} <span class="role">${escapeHtml(job.team)}, ${job.cores} cores, ${job.memory_gb} GB</span>`;
+    const queued = factory.queued.map((job) => `
+      <div class="card"><p><b>#${job.id}</b> ${line(job)}</p>
+        <button type="button" data-do="run-first" data-id="${job.id}">Move to the front</button>
+        <button type="button" data-do="run-cancel" data-id="${job.id}">Cancel</button></div>`);
+    const running = factory.running.map((job) => `<div class="card"><p><b>#${job.id}</b> ${line(job)}</p></div>`);
+    return `
+      ${back}<h2>Runs</h2>${flash()}
+      <h3>Waiting</h3>${queued.join("") || `<p class="none">Nothing is waiting.</p>`}
+      <h3>Running</h3>${running.join("") || `<p class="none">Nothing is running.</p>`}
+      <p class="role">A run that has started is left to finish.</p>`;
+  },
+
+  async info() {
+    return `
+      ${back}<h2>What can I do here?</h2>
+      <h3>In the office</h3>
+      <ul class="plain">
+        <li><b>Actions</b> (bottom bar): send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
+        <li><b>Teams:</b> add several teams with the same structure as one you have; pause, remove or bring back a team.</li>
+        <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
+        <li><b>Machine share:</b> how much of the machine agents' runs may use.</li>
+        <li><b>Runs:</b> move a waiting run to the front, or cancel it.</li>
+        <li><b>Right-click</b> an agent, a room, a crate or the factory gauge for the actions that fit it.</li>
+        <li><b>Click</b> anything for its details. Click a room for its look.</li>
+      </ul>
+      <h3>In Discord</h3>
+      <ul class="plain">
+        <li>Just talk: ask for work, answer a question, "drop task 15", "you can use 80% of the laptop".</li>
+        <li>Start with a Lead's name to talk to that Lead. <code>/leads</code> lists them.</li>
+        <li><code>/inbox</code> what is waiting on you. <code>/status</code> how things stand.</li>
+        <li><code>/approve 12</code>, <code>/reject 12 what to change</code>, <code>/cancel 12</code>, <code>/retry 12</code>, <code>/reassign 12 Ada</code>.</li>
+        <li><code>/runs</code>, <code>/run first 3</code>, <code>/run cancel 3</code>, <code>/machine 80%</code>.</li>
+        <li><code>/packages</code>, <code>/package approve 2</code>.</li>
+        <li><code>/pause Team</code>, <code>/resume Team</code>, <code>/retire Team</code>, <code>/restore Team</code>.</li>
+        <li><code>/incident Ada: what went wrong</code>, <code>/standard a rule</code>, <code>/training</code>, <code>/lessons</code>.</li>
+        <li><code>/help</code> lists everything.</li>
+      </ul>`;
+  },
+};
+
+async function show(next) {
+  view = next;
+  closeMenu();
+  try {
+    body.innerHTML = await VIEWS[next.name](next);
+  } catch {
+    body.innerHTML = `${back}<p class="warn">Could not reach the server.</p>`;
+  }
+  notice = "";
+  sheet.hidden = false;
+}
+
+function open(name, more = {}) {
+  notice = "";
+  return show({ name, ...more });
+}
+
+// ---------------------------------------------------------------- doing things
+const ACTIONS = {
+  lock: () => {
+    remember("");
+    notice = "Locked.";
+    return show({ name: "home" });
+  },
+  approve: ({ id }) => send(`/office/admin/tasks/${id}/approve`, {}, () => `Task ${id} merged.`),
+  retry: ({ id }) => send(`/tasks/${id}/retry`, {}, () => `Task ${id} is being tried again.`),
+  "cancel-task": ({ id }) => send(`/tasks/${id}/cancel`, { text: "Dropped from the office" }, () => `Task ${id} dropped.`),
+  pause: ({ id }) => send(`/office/admin/teams/${id}/pause`, {}, (reply) => `${reply.team} is paused.`),
+  resume: ({ id }) => send(`/office/admin/teams/${id}/resume`, {}, (reply) => `${reply.team} is working again.`),
+  restore: ({ id }) => send(`/office/admin/teams/${id}/restore`, {}, (reply) => `${reply.team} is back.`),
+  retire: ({ id, name }) => show({ name: "teams", confirm: {
+    text: `Remove ${name}? Its unfinished tasks are cancelled and its room leaves the office. Nothing is deleted; it can be brought back.`,
+    action: "retire-sure", data: { id } } }),
+  "retire-sure": ({ id }) => {
+    view = { name: "teams" };
+    return send(`/office/admin/teams/${id}/retire`, {}, (reply) => `${reply.team} removed. ${reply.cancelled} tasks cancelled.`);
+  },
+  "copy-sure": ({ template, count, project }) => {
+    view = { name: "teams" };
+    return send("/office/admin/teams/copy",
+      { template_id: Number(template), count: Number(count), project_id: Number(project) },
+      (reply) => `Added ${reply.teams.join(", ")}. ${reply.note}`);
+  },
+  share: ({ percent }) => {
+    view = { name: "machine" };
+    return send("/office/admin/machine", { text: `${percent}%` }, (reply) => `Agents' runs may now use ${reply.share}% of the machine.`);
+  },
+  "run-first": ({ id }) => send(`/office/admin/runs/${id}/first`, {}, () => `Run ${id} goes next.`),
+  "run-cancel": ({ id }) => send(`/office/admin/runs/${id}/cancel`, {}, () => `Run ${id} cancelled.`),
+};
+
+const FORMS = {
+  password: async (data) => {
+    const response = await fetch("/office/admin/unlock", { method: "POST", headers: { [HEADER]: data.get("password") } });
+    const change = pending;
+    if (response.status === 403) {
+      const reply = await response.json();
+      pending = null;
+      body.innerHTML = `${back}<h2>No password is set</h2><p>${escapeHtml(reply.detail)}</p>`;
+      return;
+    }
+    if (!response.ok) return askPassword(change, "That password was not right.");
+    remember(data.get("password"));
+    pending = null;
+    return change ? send(change.path, change.payload, change.done) : show({ name: "home" });
+  },
+  request: (data) => {
+    const text = data.get("text").trim();
+    const team = data.get("to");
+    return team
+      ? send("/briefs", { team_id: Number(team), text }, () => "Sent to the team's Lead.")
+      : send("/directives", { text }, () => "Sent to the Captain.");
+  },
+  answer: (data, form) => send(`/questions/${form.dataset.id}/answer`, { text: data.get("text").trim() }, () => "Answer sent."),
+  changes: (data, form) => {
+    const text = data.get("text").trim();
+    if (!text) {
+      notice = "Say what to change first.";
+      return show(view);
+    }
+    return send(`/tasks/${form.dataset.id}/request-changes`, { text }, () => `Task ${form.dataset.id} sent back.`);
+  },
+  copy: (data, form) => {
+    const chosen = form.elements.template.selectedOptions[0];
+    const count = Number(data.get("count"));
+    const agents = count * Number(chosen.dataset.members);
+    return show({ name: "teams", confirm: {
+      text: `Add ${count} team${count > 1 ? "s" : ""} (${agents} agents) like ${chosen.textContent}? They cost nothing until they are given work.`,
+      action: "copy-sure", data: { template: data.get("template"), count, project: data.get("project") } } });
+  },
+  role: (data, form) => send(`/office/admin/roles/${form.dataset.id}`, {
+    write_scope: data.get("scope").split("\n").map((line) => line.trim()).filter(Boolean),
+    allowed_tools: data.getAll("tool"),
+  }, (reply) => `${reply.name} saved.`),
+  machine: (data) => {
+    const percent = Number(data.get("percent"));
+    return percent >= 100 ? show({ name: "machine", confirm: true }) : ACTIONS.share({ percent });
+  },
+};
+
+sheet.addEventListener("click", (event) => {
+  if (event.target.closest("#admin-close")) return (sheet.hidden = true);
+  const go = event.target.closest("[data-go]");
+  if (go) return open(go.dataset.go);
+  const act = event.target.closest("[data-do]");
+  if (act) return ACTIONS[act.dataset.do]({ ...act.dataset });
+});
+sheet.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  FORMS[form.dataset.form](new FormData(form), form);
+});
+sheet.addEventListener("change", (event) => {
+  if (event.target.dataset.pick === "role") open("roles", { role: event.target.value });
+});
+sheet.addEventListener("input", (event) => {
+  const output = event.target.type === "range" && event.target.parentElement.querySelector("output");
+  if (output) output.textContent = `${event.target.value}%`;
+});
+
+document.getElementById("rooms").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-admin]");
+  if (button) open(button.dataset.admin);
+});
+
+// ---------------------------------------------------------------- right-click menu
+function closeMenu() {
+  menu.hidden = true;
+}
+
+function menuFor({ kind, id }) {
+  const rooms = office?.rooms || [];
+  const details = { label: "Details", run: () => dispatchEvent(new CustomEvent("office:select", { detail: { kind, id } })) };
+  const forTeam = (room) => (typeof room?.id === "number"
+    ? [
+        { label: `New request for ${room.name}`, run: () => open("request", { team: room.id }) },
+        { label: room.paused ? "Resume this team" : "Pause this team", run: () => ACTIONS[room.paused ? "resume" : "pause"]({ id: room.id }) },
+        { label: "Remove this team", run: () => ACTIONS.retire({ id: room.id, name: room.name }) },
+      ]
+    : [{ label: "New request to the Captain", run: () => open("request") }]);
+  if (kind === "agent") {
+    const room = rooms.find((candidate) => candidate.agents.some((agent) => agent.id === id));
+    return [...forTeam(room), { label: "Roles and limits", run: () => open("roles") }, details];
+  }
+  if (kind === "room" || kind === "board") {
+    const room = rooms.find((candidate) => candidate.id === id);
+    return [...forTeam(room), { label: "Waiting on you", run: () => open("waiting") }, details];
+  }
+  if (kind === "run") {
+    const waiting = (office?.factory?.queued || []).some((job) => job.id === id);
+    return [
+      ...(waiting
+        ? [{ label: "Move to the front", run: () => ACTIONS["run-first"]({ id }) },
+           { label: "Cancel this run", run: () => ACTIONS["run-cancel"]({ id }) }]
+        : []),
+      { label: "All runs", run: () => open("runs") },
+      details,
+    ];
+  }
+  return [
+    { label: "Machine share", run: () => open("machine") },
+    { label: "All runs", run: () => open("runs") },
+    details,
+  ];
+}
+
+let items = [];
+addEventListener("office:menu", (event) => {
+  items = menuFor(event.detail);
+  menu.innerHTML = items.map((item, index) => `<button type="button" role="menuitem" data-item="${index}">${escapeHtml(item.label)}</button>`).join("");
+  menu.hidden = false;
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(event.detail.x, innerWidth - width - 8)}px`;
+  menu.style.top = `${Math.min(event.detail.y, innerHeight - height - 8)}px`;
+  menu.querySelector("button").focus();
+});
+menu.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-item]");
+  if (!button) return;
+  const item = items[Number(button.dataset.item)];
+  closeMenu();
+  view = { name: "home" };
+  item.run();
+});
+addEventListener("pointerdown", (event) => !menu.contains(event.target) && closeMenu());
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  closeMenu();
+  sheet.hidden = true;
+});
