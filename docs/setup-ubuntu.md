@@ -641,6 +641,26 @@ A Python project works the same way as a JavaScript one, with these differences:
 After changing the seed file: `docker compose build`, seed again, then
 `docker compose run --rm sandbox-setup <project name>`.
 
+## WorkForce working on itself
+
+The agents can work on this repository like any other Python project.
+
+1. In `config/seed.toml`, uncomment the WorkForce project from the example file and add a
+   team for it (or copy a team in the office and choose WorkForce as its project).
+2. In the GitHub App's settings, give it access to the WorkForce repository.
+3. `docker compose run --rm api workforce seed /config/seed.toml`
+4. `docker compose run --rm sandbox-setup WorkForce` (about 650 MB, a few minutes).
+
+What to know:
+
+- **Nothing changes under you.** Agents open pull requests against the repository. The
+  running system only changes when you merge, `git pull` and rebuild.
+- **The guard rails are protected.** The files that decide what agents may do (the tool
+  policy, the sandbox, the package and Docker files) are on the protected list, so only
+  the Configurator can change them. Read any pull request that touches them with care:
+  it is the one place an agent could loosen its own limits.
+- **Checks:** the tests take about a minute and run in the sandbox like any other check.
+
 ## Training: learning from failures
 
 Needs a Coach in `seed.toml` (see `config/seed.example.toml`: the `Coach` role and the

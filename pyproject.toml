@@ -33,6 +33,7 @@ packages = ["src/workforce"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src", "."]  # so the tests run without installing the package
 
 [tool.ruff]
 line-length = 100
