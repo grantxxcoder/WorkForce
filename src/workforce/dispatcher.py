@@ -7,7 +7,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Protocol
 
 from sqlalchemy import Engine
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, or_, select
 
 from workforce.board.service import Board
 from workforce.db import session_scope
@@ -70,7 +70,7 @@ class Dispatcher:
                 session.exec(
                     select(Agent.id)
                     .join(Team, col(Team.id) == col(Agent.team_id))
-                    .where(col(Team.paused).is_(True))
+                    .where(or_(col(Team.paused).is_(True), col(Team.retired).is_(True)))
                 )
             )
         started = 0
@@ -78,7 +78,7 @@ class Dispatcher:
             if len(self._running) >= self._max_running:
                 break
             if job.agent_id in paused:
-                continue  # the owner paused this agent's team
+                continue  # the owner paused or retired this agent's team
             active = self._running.values()
             if any(job.key == other.key for other in active):
                 continue

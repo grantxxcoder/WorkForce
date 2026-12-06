@@ -80,6 +80,7 @@ class Team(SQLModel, table=True):
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5
     paused: bool = False  # a paused team starts no new work; running jobs finish
+    retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view
 
 

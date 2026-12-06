@@ -13,6 +13,7 @@ from workforce.chat.commands import HELP, OwnerCommands
 from workforce.github.auth import StaticTokenProvider
 from workforce.github.client import GitHubClient, GitHubError
 from workforce.models import (
+    Activity,
     Agent,
     Brief,
     ChatMessage,
@@ -26,6 +27,8 @@ from workforce.models import (
 )
 from workforce.models import TaskStatus as S
 from workforce.notifications import Notifier
+from workforce.office import office_state
+from workforce.workflows.planning import _describe_teams
 
 PR = "https://github.com/acme/demo/pull/7"
 
@@ -212,6 +215,63 @@ def test_a_paused_team_starts_no_new_work(harness, ids, say):
     assert harness.runner.calls == [] and harness.task(1).status is S.READY
 
     say("/resume Alpha")
+    harness.drain()
+    assert harness.task(1).status is S.AWAITING_SIGNOFF
+
+
+def test_a_retired_team_leaves_the_office_status_and_the_captains_list(engine, ids, say):
+    reply = say("/retire beta")
+    assert reply.startswith("Retired Beta: it gets no more work and has left the office.")
+    with Session(engine) as session:
+        assert session.get_one(Team, ids.beta).retired
+        rooms = [room["name"] for room in office_state(session)["rooms"]]
+        assert "Alpha" in rooms and "Beta" not in rooms
+        assert "Beta" not in _describe_teams(session)
+    assert "Team Beta" not in say("/status")
+    assert say("/brief Beta: Do it").startswith("Not done: There is no team called 'Beta'")
+    assert say("/pause all").startswith("Paused: Alpha.")
+
+
+def test_retiring_cancels_unfinished_work_and_keeps_what_was_done(engine, ids, say):
+    say("/task Cy: Half done")
+    say("/task Cy: Finished")
+    with Session(engine) as session:
+        finished = session.get_one(Task, 2)
+        finished.status = S.DONE
+        session.add(finished)
+        session.commit()
+    assert "1 unfinished task(s) were cancelled" in say("/retire Beta")
+    with Session(engine) as session:
+        assert session.get_one(Task, 1).status is S.CANCELLED
+        assert session.get_one(Task, 2).status is S.DONE
+
+
+def test_a_team_with_someone_working_cannot_be_retired(engine, ids, say):
+    with Session(engine) as session:
+        session.add(Activity(agent_id=ids.cy, about="task:1"))
+        session.commit()
+    assert say("/retire Beta").startswith("Not done: Someone on Beta is working right now.")
+    with Session(engine) as session:
+        assert not session.get_one(Team, ids.beta).retired
+
+
+def test_a_retired_team_starts_no_work_until_it_is_restored(harness, engine, ids, say):
+    harness.runner.script("Ada", writes("src/a.py"))
+    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Lena", "APPROVE")
+    say("/retire Alpha")
+    assert say("/retire Alpha") == "Not done: Alpha is already retired"
+    assert say("/restore Alpha") == "Alpha is back."
+    assert say("/restore Alpha") == "Not done: Alpha is not retired"
+    say("/task Ada: Do it")
+    with Session(engine) as session:
+        team = session.get_one(Team, ids.alpha)
+        team.retired = True  # as if retired the moment after the task was given
+        session.add(team)
+        session.commit()
+    harness.drain()
+    assert harness.runner.calls == [] and harness.task(1).status is S.READY
+    say("/restore Alpha")
     harness.drain()
     assert harness.task(1).status is S.AWAITING_SIGNOFF
 

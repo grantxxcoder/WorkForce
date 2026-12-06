@@ -4,8 +4,9 @@ from sqlmodel import Session, col, select
 
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label, format_label
-from workforce.models import Agent, Project, Role, Task, TaskStatus, Team
+from workforce.models import Agent, Project, Role, Task, TaskStatus
 from workforce.owner import OwnerDesk
+from workforce.teams import active_teams
 
 _ACTIVE = [
     TaskStatus.IN_PROGRESS,
@@ -25,7 +26,7 @@ def status_report(session: Session) -> str:
     captain = chain.captain()
     if captain is not None:
         lines.append(f"Captain: {agent_label(session, captain.id)}")
-    for team in session.exec(select(Team).order_by(col(Team.id))):
+    for team in active_teams(session):
         project = session.get_one(Project, team.project_id)
         state = " [PAUSED]" if team.paused else ""
         lines.append(f"\nTeam {team.name}{state} ({team.type.value}, project {project.name})")

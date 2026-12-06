@@ -26,6 +26,7 @@ from workforce.models import (
     Team,
     pk,
 )
+from workforce.teams import active_teams
 from workforce.training import admin
 from workforce.workflows.base import Job, Staff, load_actor
 
@@ -117,7 +118,7 @@ class Planning:
             else:
                 for assignment in plan.assignments:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
-                    if team is None or team.id is None:
+                    if team is None or team.id is None or team.retired:
                         raise PlanningError(f"The Captain named an unknown team: {assignment.team}")
                     session.add(
                         Brief(
@@ -225,7 +226,7 @@ def _worker_named(session: Session, team_id: int, name: str) -> Agent:
 def _describe_teams(session: Session) -> str:
     chain = ChainOfCommand(session)
     lines = []
-    for team in session.exec(select(Team).order_by(col(Team.id))):
+    for team in active_teams(session):
         assert team.id is not None
         project = session.get_one(Project, team.project_id)
         lead = chain.lead_of(team.id)

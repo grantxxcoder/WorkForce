@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from sqlmodel import Session, col, select
 
+from workforce import teams
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -17,6 +18,7 @@ from workforce.packages import service as packages
 from workforce.reports import signoff_reports, task_report
 from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
+from workforce.teams import active_teams
 from workforce.training import admin
 
 HELP = """\
@@ -47,7 +49,9 @@ Reply to a question to answer it.
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
 /brief <team name>: <what to deliver> - brief a Team Lead directly
-/pause <team name|all> and /resume <team name|all>"""
+/pause <team name|all> and /resume <team name|all>
+/retire <team name> - a team you no longer need: no more work, gone from the office,
+  history kept; /restore <team name> brings it back"""
 
 
 class CommandError(ValueError):
@@ -119,6 +123,8 @@ class OwnerCommands:
             "/brief": self._brief,
             "/pause": lambda argument: self._set_paused(argument, True),
             "/resume": lambda argument: self._set_paused(argument, False),
+            "/retire": self._retire,
+            "/restore": self._restore,
         }
 
     def _inbox(self) -> str:
@@ -269,7 +275,7 @@ class OwnerCommands:
         if not argument:
             raise CommandError("Name a team, or say all")
         teams = (
-            list(self._session.exec(select(Team)))
+            active_teams(self._session)
             if argument.lower() == "all"
             else [self._team_named(argument)]
         )
@@ -281,6 +287,21 @@ class OwnerCommands:
             return f"Paused: {names}. Jobs already running will finish; nothing new starts."
         return f"Resumed: {names}."
 
+    def _retire(self, argument: str) -> str:
+        if not argument:
+            raise CommandError("/retire <team name>")
+        team, cancelled = teams.retire(self._session, argument)
+        dropped = f" {cancelled} unfinished task(s) were cancelled." if cancelled else ""
+        return (
+            f"Retired {team.name}: it gets no more work and has left the office.{dropped} "
+            f"Its history is kept; /restore {team.name} brings it back."
+        )
+
+    def _restore(self, argument: str) -> str:
+        if not argument:
+            raise CommandError("/restore <team name>")
+        return f"{teams.restore(self._session, argument).name} is back."
+
     def _agent_named(self, name: str) -> Agent:
         agent = self._session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()
         if agent is None:
@@ -289,8 +310,8 @@ class OwnerCommands:
 
     def _team_named(self, name: str) -> Team:
         team = self._session.exec(select(Team).where(col(Team.name).ilike(name.strip()))).first()
-        if team is None:
-            known = ", ".join(t.name for t in self._session.exec(select(Team)))
+        if team is None or team.retired:
+            known = ", ".join(t.name for t in active_teams(self._session))
             raise CommandError(f"There is no team called {name.strip()!r}. Teams: {known}")
         return team
 

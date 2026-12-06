@@ -44,6 +44,7 @@ from workforce.models import (
     TeamReview,
     pk,
 )
+from workforce.teams import retired_team_ids
 from workforce.training.incidents import STANDARD, add_lesson, lessons_for
 from workforce.training.rules import RuleError, check_rules, fits, target_of, to_drill
 from workforce.workflows.base import Actor, Job, Staff, load_actor, slug
@@ -170,9 +171,10 @@ class Training:
             people = session.exec(
                 select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
             ).all()
+            gone = retired_team_ids(session)
             for agent, role in people:
                 for drill in drills:
-                    if role in roles and fits(drill, agent, role):
+                    if role in roles and fits(drill, agent, role) and agent.team_id not in gone:
                         enrol(session, pk(drill), pk(agent), ordered_by=OWNER_STANDARD)
             incident.status = IncidentStatus.DRILLED
             incident.outcome = f"Added to {', '.join(role.name for role in roles)}: {plan.lesson}"
@@ -366,7 +368,8 @@ def _enrol_those_who_must(session: Session, drill: CoachDrill, incident: Inciden
 def _doing(session: Session, drill: CoachDrill) -> list[Agent]:
     query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
     rows = session.exec(query.order_by(col(Agent.id)))
-    return [agent for agent, role in rows if fits(drill, agent, role)]
+    gone = retired_team_ids(session)  # a retired team trains for nothing
+    return [a for a, role in rows if fits(drill, a, role) and a.team_id not in gone]
 
 
 def _candidates(session: Session, drill: CoachDrill, team_id: int) -> list[tuple[Agent, str]]:

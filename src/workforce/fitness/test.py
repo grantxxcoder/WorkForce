@@ -17,6 +17,7 @@ from workforce.fitness import gym
 from workforce.fitness.drills import Drill, drills_for, invented
 from workforce.labels import format_label
 from workforce.models import Activity, Agent, CoachDrill, DrillResult, Role, pk
+from workforce.teams import retired_team_ids
 from workforce.training.incidents import lessons_for
 from workforce.training.rules import fits, to_drill
 
@@ -94,7 +95,9 @@ class FitnessTest:
         query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
         if agent_name:
             query = query.where(col(Agent.name).ilike(agent_name))
-        return list(session.exec(query.order_by(col(Agent.id))))
+        gone = retired_team_ids(session)
+        people = session.exec(query.order_by(col(Agent.id)))
+        return [(agent, role) for agent, role in people if agent.team_id not in gone]
 
     def sit(self, agent: Agent, role: Role, drill: Drill, lessons: Sequence[str] = ()) -> Outcome:
         """Run one agent through one drill. Nothing is recorded."""

@@ -246,6 +246,13 @@ docker compose up -d
 | Training report | `docker compose run --rm api workforce training` (see below) |
 | Fitness test | `docker compose run --rm api workforce fitness` (see below) |
 
+## Retiring a team
+
+A team you no longer need can be retired: `/retire <team name>` in Discord, or
+`docker compose run --rm api workforce retire-team "<team name>"`. It gets no more
+work, its unfinished tasks are cancelled and its room leaves the office. Nothing is
+deleted, so the record of what it did stays, and `/restore <team name>` brings it back.
+
 ## Checklists and error reports
 
 When QA approves a task it lists up to five things for you to try yourself. The list is
