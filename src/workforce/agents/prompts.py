@@ -342,12 +342,15 @@ def chat_prompt(
     is_captain: bool = True,
     earlier: Sequence[tuple[str, str]] = (),
     waiting: Sequence[tuple[int, str]] = (),
+    stuck: Sequence[tuple[int, str]] = (),
 ) -> str:
     """One turn of conversation with the owner. ``earlier`` holds recent exchanges as
-    (what he said, what you said); ``waiting`` the questions waiting for his answer."""
+    (what he said, what you said); ``waiting`` the questions waiting for his answer;
+    ``stuck`` the tasks that are blocked or waiting for his sign-off."""
     him = owner or "the owner"
     talk = "\n".join(f"{him}: {said}\nYou: {replied}" for said, replied in earlier)
     asked = "\n".join(f"- Question {number}: {text}" for number, text in waiting)
+    held = "\n".join(f"- Task {number}: {title}" for number, title in stuck)
     return _join(
         f"{him} is talking to you in chat. This is a conversation between two people, not a "
         f"report. {_CAPTAIN_VOICE if is_captain else _LEAD_VOICE} Call him {him}."
@@ -357,6 +360,7 @@ def chat_prompt(
         f"{him} now says:\n{message}",
         f"How things stand (this is everything you know):\n{status_report}",
         f"Questions waiting for his answer:\n{asked}" if asked else "",
+        f"Tasks that are blocked or waiting for him:\n{held}" if held else "",
         "Reply in one to three sentences of ordinary speech. No lists, no headings, no "
         "technical detail, error text or file names unless he asks for them: say what it "
         f"means instead. {NEED_TO_KNOW} Use only the facts above; if you do not know, say so.",
@@ -367,6 +371,9 @@ def chat_prompt(
         "ask him to confirm first; start once he says yes.\n"
         '- "answer": what he said answers one of the questions waiting for him.\n'
         '- "machine": he says how much of the machine may be used.\n'
+        '- "cancel": he says to drop, cancel or forget one task. Give its number. It is '
+        "cancelled the moment you reply, by the system, so say it is done, not that you "
+        "will tell someone. If you cannot tell which task he means, ask.\n"
         '- "none": anything else. If you are not sure what he means, ask him; never guess.',
     )
 

@@ -19,8 +19,11 @@ from workforce.models import (
     Notification,
     Question,
     QuestionStatus,
+    Task,
+    TaskStatus,
 )
 from workforce.notifications import Notifier
+from workforce.owner import OwnerDesk
 
 
 @pytest.fixture
@@ -188,3 +191,34 @@ def test_something_worth_knowing_from_real_work_is_kept_for_the_brief(harness, t
     with Session(harness.engine) as session:
         (kept,) = session.exec(select(Highlight)).all()
     assert (kept.text, kept.about) == (finding, "task:1"), "conversation raises no highlights"
+
+
+def test_telling_the_captain_to_drop_a_task_cancels_it(harness, engine, ids, talk):
+    with Session(engine) as session:
+        task = Task(
+            project_id=ids.project,
+            team_id=ids.alpha,
+            title="Tidy the comments",
+            description="d",
+            created_by="Lena (Lead)",
+            status=TaskStatus.BLOCKED,
+        )
+        session.add(task)
+        session.commit()
+        task_id = task.id
+    done = said("Done, Grant. It's dropped.", action="cancel", task_id=task_id)
+    harness.runner.script("Cap", done)
+
+    talk("you can disregard the comments task entirely. just drop it")
+
+    assert f"- Task {task_id}: Tidy the comments" in harness.runner.requests_for("Cap")[0].prompt
+    with Session(engine) as session:
+        assert session.get_one(Task, task_id).status is TaskStatus.CANCELLED
+        assert OwnerDesk(session).inbox().blocked == []
+    assert "dropped" in replies(harness)[0]
+
+
+def test_dropping_a_task_that_does_not_exist_says_so(harness, talk):
+    harness.runner.script("Cap", said("Dropped.", action="cancel", task_id=999))
+    talk("drop task 999")
+    assert "did not go through" in replies(harness)[0]

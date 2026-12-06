@@ -66,7 +66,9 @@ class Briefing:
             if speaker_id is None:
                 raise RuntimeError("There is no Captain")
             actor = load_actor(session, speaker_id)
-            waiting = [(pk(q), q.text) for q in OwnerDesk(session).inbox().questions]
+            inbox = OwnerDesk(session).inbox()
+            waiting = [(pk(q), q.text) for q in inbox.questions]
+            stuck = [(pk(t), t.title) for t in [*inbox.blocked, *inbox.awaiting_signoff]]
             prompt = chat_prompt(
                 chat.text,
                 status_report(session),
@@ -74,6 +76,7 @@ class Briefing:
                 is_captain=actor.agent.kind is AgentKind.CAPTAIN,
                 earlier=_earlier(session, chat),
                 waiting=waiting,
+                stuck=stuck,
             )
         run = self._staff.consult(
             actor, prompt, ChatReply, about=f"chat:{chat_id}", model=self._staff.deps.chat_model
@@ -94,6 +97,8 @@ class Briefing:
                 desk.brief_team(pk(actor.team), reply.request.strip())
             elif reply.action == "answer":
                 desk.answer(reply.question_id, reply.answer.strip())
+            elif reply.action == "cancel":
+                desk.cancel(reply.task_id, "Dropped by the owner in conversation")
             elif reply.action == "machine":
                 machine.set_share(session, f"{reply.machine_percent}%")
         except (BoardError, ValueError) as exc:
