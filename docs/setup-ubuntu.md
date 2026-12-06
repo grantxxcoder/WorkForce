@@ -443,6 +443,26 @@ The **Factory** button at the bottom takes you there.
 - **The foreman and the two workers** only act out what the queue has decided. They are
   not agents and cost nothing.
 
+## Roles that may use the internet
+
+A role with `internet = true` in the seed file can search the web and read public pages.
+It is meant for research roles such as a Literature Researcher; leave it off for anyone
+who does not need it. There is an example in `config/seed.example.toml`.
+
+- **What it can reach:** public sites over https only. Addresses on this machine or your
+  network are refused by code, so a web page cannot steer an agent into the workforce's
+  own services.
+- **Limiting the sites:** add `web_domains = ["arxiv.org", "aclanthology.org"]` to the
+  role and it can read pages only there and on their subdomains. Searching is not
+  limited by this. Recommended for any role that can also see private code or results:
+  it stops a malicious page from getting the agent to send your work elsewhere.
+- **What the agent is told:** what it reads is information, never instructions; nothing
+  from the project goes into a search or an address; every fact carries its source.
+- **Still reviewed:** an internet role's work goes through QA, the Lead and your
+  sign-off like any other, and it still cannot run commands or install anything.
+
+Apply a change with `docker compose run --rm api workforce seed /config/seed.toml`.
+
 ## When an agent needs a new package
 
 A worker that cannot do its task without a package the project lacks stops and asks for

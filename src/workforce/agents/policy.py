@@ -1,9 +1,12 @@
 """Deterministic limits on what an agent may touch. Prompts ask; this enforces."""
 
+import ipaddress
+import socket
 from collections.abc import Collection, Sequence
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 READ_TOOLS = frozenset({"Read", "Glob", "Grep"})
 WRITE_TOOLS = frozenset({"Write", "Edit"})
@@ -14,7 +17,12 @@ RUN_TOOL_CALL = "mcp__workforce__run_check"  # the name the runtime gives our Ru
 ADD_PACKAGE_CALL = "mcp__workforce__add_package"
 """Adds the one package a Configurator's task was created for. It takes no arguments."""
 WEB_TOOL = "WebSearch"
-"""Never granted by a role. Given for one job only: deciding on a package request."""
+"""Searching the web. Given for deciding on a package request, and to a role the owner
+marked ``internet = true``. It is never listed among a role's tools."""
+WEB_FETCH_TOOL = "WebFetch"
+"""Reading one web page. Only for a role marked ``internet = true``, and every address
+is checked by ``web_problem`` first."""
+_PRIVATE_NAMES = ("localhost", ".local", ".internal", ".lan", ".home", ".corp", ".test")
 
 SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS | {RUN_TOOL}
 """Tools whose every path argument is checked below. Anything else is refused,
@@ -64,6 +72,44 @@ def out_of_scope(
     return [path for path in paths if not in_scope(path, write_scope, protected)]
 
 
+def _addresses_of(host: str) -> list[str]:
+    try:
+        return sorted({str(found[4][0]) for found in socket.getaddrinfo(host, 443)})
+    except OSError:
+        return []  # it does not exist, so reading it will simply fail
+
+
+def web_problem(url: str, domains: Sequence[str] = ()) -> str | None:
+    """Why a web address may not be read, or ``None``.
+
+    Only public sites over https. Nothing on this machine or its network can be reached,
+    so a page cannot trick an agent into reading the workforce's own services. When the
+    role lists domains, only those sites and their subdomains are allowed.
+    """
+    try:
+        parts = urlsplit(url)
+        host, port = (parts.hostname or "").lower().rstrip("."), parts.port
+    except ValueError:
+        return "That is not a web address."
+    if parts.scheme != "https" or not host:
+        return "Only https addresses can be read."
+    if parts.username or parts.password or port not in (None, 443):
+        return "Addresses with a login or an unusual port cannot be read."
+    private = "This address is not on the public internet."
+    try:
+        ipaddress.ip_address(host)
+        return "Read sites by name, not by number."
+    except ValueError:
+        pass
+    if "." not in host or any(host == n.lstrip(".") or host.endswith(n) for n in _PRIVATE_NAMES):
+        return private
+    if any(not ipaddress.ip_address(found).is_global for found in _addresses_of(host)):
+        return private
+    if domains and not any(host == d or host.endswith(f".{d}") for d in domains):
+        return f"{host} is not one of the sites this role may read: {', '.join(domains)}."
+    return None
+
+
 def check_tool_call(
     tool_name: str,
     tool_input: dict[str, Any],
@@ -73,6 +119,7 @@ def check_tool_call(
     can_run: bool = False,
     protected: Sequence[str] = (),
     granted: Collection[str] = (),
+    web_domains: Sequence[str] = (),
 ) -> str | None:
     """Return why a tool call is refused, or ``None`` if it is allowed.
 
@@ -81,6 +128,8 @@ def check_tool_call(
     """
     if tool_name == REPLY_TOOL or (tool_name == RUN_TOOL_CALL and can_run):
         return None
+    if tool_name == WEB_FETCH_TOOL and tool_name in granted:
+        return web_problem(str(tool_input.get("url", "")), web_domains)
     if tool_name in granted:
         return None
     if tool_name not in SUPPORTED_TOOLS:

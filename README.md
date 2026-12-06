@@ -13,7 +13,7 @@ First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 |---|---|---|
 | 1 | Board, data model, one worker from task to pull request | done |
 | 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
-| 2b | Sandbox, package approval, Python projects, machine profile, run queue, factory | done except internet for research roles |
+| 2b | Sandbox, package approval, Python projects, machine profile, run queue, factory, internet for research roles | done |
 | 3 | Discord: Captain chat, escalation, approvals, quiet hours | done |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
 | 5 | 3D office view | done |
