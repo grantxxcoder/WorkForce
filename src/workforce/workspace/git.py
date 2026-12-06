@@ -68,13 +68,6 @@ class GitWorkspace:
             return False
         return True
 
-    def files_at(self, clone: Path, ref: str) -> list[str]:
-        """Every file in the repository as it stands at ``ref``."""
-        return self._git(clone, "ls-tree", "-r", "--name-only", ref).splitlines()
-
-    def read_at(self, clone: Path, ref: str, path: str) -> str:
-        return self._git(clone, "show", f"{ref}:{path}")
-
     def diff(self, clone: Path, *, base: str, head: str) -> str:
         """What ``head`` changed since it branched from ``base``."""
         return self._git(clone, "diff", f"{base}...{head}")
