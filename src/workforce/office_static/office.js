@@ -11,7 +11,11 @@ const POLL_MS = 2000;
 const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
 const PITCH = { x: ROOM.width + ROOM.gap, z: ROOM.depth + ROOM.corridor + 0.6 };
 const BOARD_AT = { x: -2.4, y: 2.75 }; // high on the back wall, clear of monitors and heads
-const WALK_SPEED = 2.6; // units per second
+const WALK_SPEED = 2.6; // units per second, for an agent with nowhere it has to be
+// An agent who is called to work runs, and no run is allowed to take longer than this:
+// work can be over in seconds, and the desk must be reached while the agent is online.
+const RUN_SPEED = 6.5;
+const LONGEST_RUN_SECONDS = 4;
 // The rooms form two wings either side of an open atrium, with the Captain's office at
 // its head. The shape is the same in a tall window; only the camera stands further back.
 const ATRIUM_HALF = 10; // half the width of the open space between the wings
@@ -603,6 +607,8 @@ function buildDesk(room, agent, theme, seat, count) {
   // The agent. `person` walks about the room; `body` rises when standing.
   const person = new THREE.Group();
   const home = { x, z: z + 0.95, face: 0, pose: "sit" };
+  // Where a visitor stands to talk to whoever sits here: beside the chair, facing it.
+  const guest = { x: x + 1.5, z: z + 0.95, face: Math.PI / 2, pose: "stand" };
   person.position.set(home.x, 0, home.z);
   const clothes = flat(agentColour(agent.id));
   const torso = cylinder(0.26, 0.32, 0.75, clothes, 0, 1.0, 0, 6);
@@ -647,7 +653,7 @@ function buildDesk(room, agent, theme, seat, count) {
   }
   return {
     person, body, legs, head, torso, arms, screens, lamp, papers, phones, alert, label, home,
-    idleSpot: null, placed: false, phase: Math.random() * Math.PI * 2, state: null, online: null,
+    guest, visits: new Map(), visiting: null, idleSpot: null, placed: false, phase: Math.random() * Math.PI * 2, state: null, online: null,
   };
 }
 
@@ -667,10 +673,13 @@ function applyAgent(figure, agent) {
   for (const screen of figure.screens) screen.material.emissiveIntensity = working ? 1.1 : 0.05;
 }
 
-/** Where a figure should be: at its desk unless it is idle and has somewhere to relax. */
+/** Where a figure should be. Whoever is online is at their desk, with one exception: an
+ * agent taking a drill does it in the Training Room. Only an agent who is not running
+ * goes anywhere else: to a meeting, or somewhere to relax. */
 const destination = (figure) => {
-  if (figure.meeting && figure.meetSpot) return figure.meetSpot;
   if (figure.training && figure.gymSpot) return figure.gymSpot;
+  if (figure.state === "working") return figure.home;
+  if (figure.visiting) return figure.visiting;
   if (figure.state !== "idle") return figure.home;
   // Now and then an idle agent wanders off to the kitchen or the terrace for a while.
   const mingling = figure.socialSpot && (figure.seat * 7 + Math.floor(time / 50)) % 3 === 0;
@@ -726,6 +735,7 @@ function moveFigure(figure, dt, time) {
   const settle = () => {
     person.position.set(target.x, target.y || 0, target.z);
     person.rotation.y = target.face;
+    figure.body.rotation.x = 0;
     setPose(figure, target.pose);
     figure.placed = true;
     figure.walking = false;
@@ -740,7 +750,16 @@ function moveFigure(figure, dt, time) {
     const from = toWorld(home, { x: person.position.x, z: person.position.z });
     const to = toWorld(home, target);
     figure.route = wayAcrossOffice(from, to).map((stop) => toLocal(home, stop));
+    figure.trip = 0;
+    let last = person.position;
+    for (const stop of [...figure.route, target]) {
+      figure.trip += Math.hypot(stop.x - last.x, stop.z - last.z);
+      last = stop;
+    }
   }
+  // Called to work, or to a meeting: run, fast enough to be there in a few seconds.
+  const running = figure.state === "working" || target === figure.visiting;
+  const speed = running ? Math.max(RUN_SPEED, figure.trip / LONGEST_RUN_SECONDS) : WALK_SPEED;
   const next = figure.route[0] || target;
   const dx = next.x - person.position.x;
   const dz = next.z - person.position.z;
@@ -752,14 +771,17 @@ function moveFigure(figure, dt, time) {
     }
     return settle();
   }
-  const step = Math.min(distance, WALK_SPEED * dt);
+  const step = Math.min(distance, speed * dt);
   person.position.x += (dx / distance) * step;
   person.position.z += (dz / distance) * step;
   // Climb onto a raised place (the terrace) over the last couple of steps, and come down
   // from one as soon as the walk starts.
   const climbing = !figure.route.length && target.y ? target.y * Math.max(0, 1 - distance / 2.2) : 0;
-  person.position.y = climbing + Math.abs(Math.sin(time * 9 + figure.phase)) * 0.06;
+  const stride = running ? Math.abs(Math.sin(time * 15 + figure.phase)) * 0.11
+    : Math.abs(Math.sin(time * 9 + figure.phase)) * 0.06;
+  person.position.y = climbing + stride;
   person.rotation.y = Math.atan2(-dx, -dz);
+  figure.body.rotation.x = running ? -0.2 : 0; // a runner leans into it
   setPose(figure, "stand");
   figure.walking = true;
 }
@@ -795,9 +817,9 @@ function rebuild(data) {
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
 }
 
-// The shared spaces: atrium, meeting table, kitchen and terrace.
+// The shared spaces: atrium, kitchen and terrace.
 let commons = null;
-let meetingBubble = null;
+let meetingBubble = null; // floats over the desk where a meeting is being held
 
 function buildCommons(data) {
   const count = data.rooms.length;
@@ -805,21 +827,38 @@ function buildCommons(data) {
   commons = campus.buildCommons(theme, wingLength(count), data.clock?.month);
   office.add(commons);
   meetingBubble = makeLabel([{ text: " ", font: `700 30px ${MONO}`, color: "#ffffff" }], { scale: 1.2 });
-  meetingBubble.position.copy(commons.userData.table).add(new THREE.Vector3(0, 3.6, 0));
   meetingBubble.visible = false;
-  commons.add(meetingBubble);
+  office.add(meetingBubble);
 
-  // Each agent gets a place at the meeting table and one in the kitchen or on the terrace,
-  // expressed in its own room's coordinates.
-  const { meetSpots, socialSpots } = commons.userData;
-  let guest = 1;
+  // Each agent gets a place in the kitchen or on the terrace, expressed in its own room's
+  // coordinates.
+  const { socialSpots } = commons.userData;
   let mingler = 0;
   office.updateMatrixWorld(true);
   for (const figure of figures.values()) {
     const local = (spot) => toLocal(figure.person.parent, toWorld(commons, spot));
-    const isCaptain = figure.person.parent === rooms.get("captain")?.group;
-    figure.meetSpot = local(isCaptain ? meetSpots[0] : meetSpots[1 + (guest++ % (meetSpots.length - 1))]);
     figure.socialSpot = local(socialSpots[mingler++ % socialSpots.length]);
+  }
+}
+
+/** A Team Lead who is planning a brief stays at their desk, being online, and the Captain
+ * comes over to stand beside it. A Captain who is running stays at their own desk. */
+function holdMeeting(meeting) {
+  const host = figures.get(meeting.find((agent) => agent.kind === "lead")?.id);
+  for (const agent of state.rooms.flatMap((room) => room.agents)) {
+    const figure = figures.get(agent.id);
+    if (!figure) continue;
+    figure.visiting = null;
+    if (!host || agent.kind !== "captain" || !agent.meeting) continue;
+    if (!figure.visits.has(host)) {
+      figure.visits.set(host, toLocal(figure.person.parent, toWorld(host.person.parent, host.guest)));
+    }
+    figure.visiting = figure.visits.get(host);
+  }
+  meetingBubble.visible = Boolean(host);
+  if (host) {
+    const desk = toWorld(host.person.parent, host.home);
+    meetingBubble.position.set(desk.x, 4.7, desk.z);
   }
 }
 
@@ -1030,7 +1069,7 @@ function render(data) {
   applySky(data);
   const meeting = data.rooms.flatMap((room) => room.agents).filter((agent) => agent.meeting);
   if (meetingBubble) {
-    meetingBubble.visible = meeting.length > 0;
+    holdMeeting(meeting);
     const key = meeting.map((agent) => agent.id + agent.meeting).join("|");
     if (meeting.length && meetingBubble.userData.key !== key) {
       meetingBubble.userData.key = key;
@@ -1451,6 +1490,13 @@ window.workforceOffice = {
   sendBadgerTo,
   world: () => world.current(),
   roomAt: (id) => rooms.get(id)?.group.position.toArray(),
+  deskOf: (id) => {
+    const figure = figures.get(id);
+    if (!figure) return null;
+    const desk = toWorld(figure.person.parent, figure.home);
+    return [desk.x, 0, desk.z];
+  },
+  meetingAt: () => (meetingBubble?.visible ? meetingBubble.position.toArray() : null),
   cameraPosition: () => camera.position.toArray(),
   gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
     const home = f.person.parent.position;

@@ -1,4 +1,4 @@
-// The shared spaces between the rooms: the atrium with its meeting table, the kitchen,
+// The shared spaces between the rooms: the atrium with its round table, the kitchen,
 // the roof terrace, the wall of fame, level trophies and seasonal decorations.
 import * as THREE from "three";
 import { blob, box, canvasPanel, css, cylinder, flat, glow } from "./kit.js";
@@ -42,7 +42,7 @@ function bench(x, z, turn) {
   return at(made, x, 0, z, turn);
 }
 
-/** A round table where the Captain and a Team Lead meet, with places to stand around it. */
+/** A round table in the middle of the atrium. */
 function meetingTable(theme) {
   const made = new THREE.Group();
   made.add(
@@ -172,17 +172,10 @@ export function buildCommons(theme, length, month) {
 
   const world = (object, spot) => ({ ...spot, x: object.position.x + spot.x, z: object.position.z + spot.z });
   made.userData = {
-    meetSpots: [
-      { x: 0, z: -4.5, face: 0, pose: "stand" }, // the Captain, at the head
-      { x: 0, z: -0.7, face: Math.PI, pose: "stand" },
-      { x: -1.9, z: -2.6, face: -Math.PI / 2, pose: "stand" },
-      { x: 1.9, z: -2.6, face: Math.PI / 2, pose: "stand" },
-    ],
     socialSpots: [
       ...cook.userData.spots.map((spot) => world(cook, spot)),
       ...deck.userData.spots.map((spot) => world(deck, spot)),
     ],
-    table: new THREE.Vector3(0, 0, -2.6),
     tick(time, night, still) {
       for (const lamp of lamps) lamp.material.emissiveIntensity = night ? 2.2 : 0.15;
       if (winter && !still) winter.userData.twinkle(time);
