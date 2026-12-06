@@ -107,8 +107,8 @@ def test_status_lists_teams_members_and_unfinished_tasks(engine, ids, say):
     say("/pause Beta")
     report = say("/status")
     assert "Team Alpha (code, project Demo)" in report
-    assert "Members: Ada (Engineer), Bo (Engineer), Lena (Lead), Quinn (QA)" in report
-    assert "#1 [in_qa] Add greeting (Ada (Engineer))" in report
+    assert "Members: Engineer 1, Engineer 2, Lena (Lead), QA" in report
+    assert "#1 [in_qa] Add greeting (Engineer 1)" in report
     assert "Team Beta [PAUSED]" in report and "No unfinished tasks." in report
     assert report.endswith("Waiting on the owner: 0 item(s).")
 
@@ -176,11 +176,11 @@ def test_reject_retry_and_cancel(engine, ids, say):
 
 def test_reassign_and_create_task(engine, ids, say):
     task_id = make_task(engine, ids, status=S.READY)
-    assert say(f"/reassign {task_id} bo") == "Task 1 is now assigned to Bo (Engineer)."
+    assert say(f"/reassign {task_id} bo") == "Task 1 is now assigned to Engineer 2."
     assert say(f"/reassign {task_id} Cy") == "Not done: Cy is not on the team that owns task 1"
-    assert say(f"/reassign {task_id} Zed") == "Not done: There is no agent called 'Zed'"
+    assert say(f"/reassign {task_id} Zed") == "Not done: There is nobody called 'Zed'"
 
-    assert say("/task Ada: Fix the typo") == "Created task 2 for Ada (Engineer)."
+    assert say("/task Ada: Fix the typo") == "Created task 2 for Engineer 1."
     created = get(engine, Task, 2)
     assert (created.title, created.status, created.assignee_id) == (
         "Fix the typo",
@@ -285,7 +285,7 @@ def test_ask_gets_a_reply_from_the_captain_based_on_the_status_report(harness, e
 
     prompt = harness.runner.requests_for("Cap")[0].prompt
     assert "the owner now says:\nWhat is everyone doing?" in prompt
-    assert "#1 [awaiting_signoff] Add greeting (Ada (Engineer))" in prompt
+    assert "#1 [awaiting_signoff] Add greeting (Engineer 1)" in prompt
     assert get(engine, ChatMessage, 1).reply == "One task is waiting for your sign-off."
     with Session(engine) as session:
         notifier = notifier_for(session)
@@ -404,7 +404,7 @@ def test_standards_and_retraining_from_chat(engine, ids, say):
     assert say("/standard Keep reports short") == (
         "Standard 1 passed to the Coach. /training shows how it goes."
     )
-    assert say("/retrain Ada") == "Not done: Use: /retrain <agent name> <drill> [condition]"
+    assert say("/retrain Ada") == "Not done: Use: /retrain <agent name or role> <drill> [condition]"
     assert say("/retrain Ada nothing").startswith("Not done: There is no Coach drill")
     with Session(engine) as session:
         standard = session.exec(select(Incident)).one()
@@ -475,3 +475,21 @@ def test_the_captain_and_a_lead_can_say_there_is_nothing_to_do(harness, engine, 
     assert get(engine, Directive, 1).detail == "Nothing to do: The owner withdrew it."
     assert get(engine, Brief, 1).detail == "Nothing to do: The footer already exists."
     assert say("/inbox") == "Nothing needs you right now."
+
+
+def test_workers_are_known_by_role_and_can_be_addressed_that_way(engine, ids):
+    with Session(engine) as session:
+        task = Board(session).create_task(team_id=ids.alpha, title="T", created_by="owner")
+        session.commit()
+        commands = OwnerCommands(session, GitHubClient.__new__(GitHubClient))
+        # Alpha has two Engineers, so they are numbered; within the task's team that is exact.
+        assert commands.handle(f"/reassign {task.id} Engineer 2") == (
+            f"Task {task.id} is now assigned to Engineer 2."
+        )
+        assert session.get_one(Task, task.id).assignee_id == ids.bo
+        assert commands.handle(f"/reassign {task.id} ada").endswith("assigned to Engineer 1.")
+        unclear = commands.handle(f"/reassign {task.id} Engineer")
+        assert "could be several people (Engineer 1, Engineer 2)" in unclear
+        assert commands.handle("/task QA: Check the docs") == "Created task 2 for QA."
+        assert "Lena (Lead)" in commands.handle("/status")  # Leads keep their names
+        assert "Ada" not in commands.handle("/status")

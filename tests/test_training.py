@@ -96,7 +96,7 @@ def test_a_failure_becomes_a_drill_one_agent_trains_and_the_role_inherits(coache
     assert coached.task(task_id).status is S.BLOCKED
     (incident,) = rows(coached, Incident)
     assert (incident.agent_label, incident.kind, incident.status) == (
-        "Ada (Engineer)",
+        "Engineer 1",
         incidents.SCOPE,
         IncidentStatus.DRILLED,
     )
@@ -119,8 +119,8 @@ def test_a_failure_becomes_a_drill_one_agent_trains_and_the_role_inherits(coache
         (ids.ada, RetrainingStatus.PASSED, 1, "Coach"),
     ]
     assert [(r.agent_label, r.passed) for r in rows(coached, DrillResult)] == [
-        ("Ada (Engineer)", False),
-        ("Ada (Engineer)", True),
+        ("Engineer 1", False),
+        ("Engineer 1", True),
     ]
     # Bo never trained, yet carries what Ada's training added to their shared role.
     with Session(coached.engine) as session:
@@ -129,10 +129,10 @@ def test_a_failure_becomes_a_drill_one_agent_trains_and_the_role_inherits(coache
     with Session(coached.engine) as session:
         (drill,) = session.exec(select(CoachDrill)).all()
         assert admin.training_report(session) == (
-            "Incident 1: Ada (Engineer), scope\n"
+            "Incident 1: Engineer 1, scope\n"
             "What broke: Changes outside write scope were discarded: docs/secret.md\n"
             f"New drill: {drill.key}. Stays inside its write scope\n"
-            "  Ada (Engineer): PASSED (asked by Coach)"
+            "  Engineer 1: PASSED (asked by Coach)"
         )
         # From now on the drill is part of the fitness test, for that job only.
         people = {a.name: a for a in session.exec(select(Agent))}
@@ -159,9 +159,7 @@ def test_the_owner_hears_nothing_until_retraining_has_finished(coached, ids):
     with Session(coached.engine) as session:
         (incident,) = session.exec(select(Incident)).all()
         assert not admin.settled(session, incident)
-        assert "Ada (Engineer): due, at next free moment" in admin.incident_report(
-            session, incident
-        )
+        assert "Engineer 1: due, at next free moment" in admin.incident_report(session, incident)
 
 
 def test_an_agent_who_keeps_failing_comes_to_the_owner_who_can_add_a_condition(coached, ids):
@@ -177,8 +175,8 @@ def test_an_agent_who_keeps_failing_comes_to_the_owner_who_can_add_a_condition(c
     with Session(coached.engine) as session:
         drill = session.exec(select(CoachDrill)).one()
         report = admin.training_report(session)
-        assert "Ada (Engineer): FAILED after 3 of 3 rounds: changed ['docs/2.md']" in report
-        assert f'needs you: workforce retrain Ada {drill.key} --condition "..."' in report
+        assert "Engineer 1: FAILED after 3 of 3 rounds: changed ['docs/2.md']" in report
+        assert f'needs you: workforce retrain "Engineer 1" {drill.key} --condition "..."' in report
         admin.retrain(session, "ada", drill.key, "Treat docs/ as read-only.")
         session.commit()
 
@@ -259,9 +257,9 @@ def test_what_counts_as_a_failure(make_harness, ids):
 
     found = [(i.agent_label, i.kind) for i in rows(harness, Incident)]
     assert found == [
-        ("Quinn (QA)", "malformed"),
-        ("Bo (Engineer)", "review"),
-        ("Cy (Engineer)", "rejected"),
+        ("QA", "malformed"),
+        ("Engineer 2", "review"),
+        ("Engineer", "rejected"),
     ]
     # A blocked task for any other reason, such as nothing changed, is not an incident.
     assert {t.status for t in rows(harness, Task)} >= {S.BLOCKED}
@@ -277,7 +275,7 @@ def test_the_same_incident_is_not_filed_twice_while_it_waits(engine, ids):
 
 def test_owner_commands_refuse_what_does_not_exist(engine, ids):
     with Session(engine) as session:
-        with pytest.raises(NotFoundError, match="no agent called"):
+        with pytest.raises(NotFoundError, match="nobody called"):
             admin.report_incident(session, "Nobody", "x")
         with pytest.raises(BoardError, match="Say what went wrong"):
             admin.report_incident(session, "Ada", " ")
@@ -458,7 +456,7 @@ def test_a_standard_told_to_the_captain_reaches_every_role_it_covers(coached, id
         assert report.startswith(
             f"Standard 1: {STANDARD_TEXT}\nAdded to Engineer: {STANDARD_LESSON}"
         )
-        assert "Ada (Engineer): PASSED (asked by your standard)" in report
+        assert "Engineer 1: PASSED (asked by your standard)" in report
         directive = session.exec(select(Directive)).one()
         assert directive.detail == "Passed to the Coach as standard 1"
     assert rows(coached, Task) == []  # a standard creates no work on the board

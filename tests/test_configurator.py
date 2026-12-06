@@ -85,7 +85,7 @@ def test_a_lead_is_told_who_may_change_protected_files(guarded, ids):
     guarded.dispatcher.tick()
     guarded.dispatcher.wait_idle()
     lead = guarded.runner.requests_for("Lena")[0]
-    assert "- Bo (Configurator): Be the Configurator. The only one who may change protected" in (
+    assert "- Configurator: Be the Configurator. The only one who may change protected" in (
         lead.prompt
     )
     assert "Planners: give such changes to the team's Configurator" in lead.system_prompt

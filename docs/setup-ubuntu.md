@@ -270,6 +270,18 @@ docker compose up -d
 | Training report | `docker compose run --rm api workforce training` (see below) |
 | Fitness test | `docker compose run --rm api workforce fitness` (see below) |
 
+## Who has a name
+
+Only the Captain and the Leads have names. Everyone else is known by their role, in the
+office, in messages, in commits and to each other: "Software Engineer", or "Software
+Engineer 2" when a team has several. In commands, use the role: `/reassign 14 Software
+Engineer 2`, `/task QA Reviewer: check the docs`, `/incident Documenter: ...`,
+`workforce fitness --agent "Software Engineer"` (which runs everyone with that role). If
+a role could mean people on several teams you are told the choices.
+
+The `name` each agent has in the seed file is still needed: it is the unique handle for
+its memory and branches, and still works in commands. It is just never shown.
+
 ## Retiring a team
 
 A team you no longer need can be retired: `/retire <team name>` in Discord, or

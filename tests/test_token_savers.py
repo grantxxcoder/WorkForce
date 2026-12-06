@@ -156,7 +156,7 @@ def test_qa_asking_for_changes_is_never_overridden(checked):
     checked.runner.script("Quinn", "CHANGES: it ignores empty input", "APPROVE: now it does")
     say(checked, "/task Ada: Add the thing")
     checked.drain()
-    assert events(checked, 1, "feedback")[0] == ("Quinn (QA)", "it ignores empty input")
+    assert events(checked, 1, "feedback")[0] == ("QA", "it ignores empty input")
     assert checked.task(1).status is S.AWAITING_SIGNOFF and checked.task(1).review_rounds == 1
 
 

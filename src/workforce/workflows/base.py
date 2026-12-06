@@ -71,11 +71,12 @@ class Actor:
     role: Role
     team: Team | None
     project: Project | None
+    known_as: str = ""  # worked out while the database was open; see ``labels``
 
     @property
     def label(self) -> str:
-        """Name with role, as recorded in the audit trail: ``Atlas (Captain)``."""
-        return format_label(self.agent, self.role)
+        """As recorded in the audit trail: ``Atlas (Captain)``, or a role for the rest."""
+        return self.known_as or format_label(self.agent, self.role)
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ def load_actor(session: Session, agent_id: int) -> Actor:
     role = session.get_one(Role, agent.role_id)
     team = session.get(Team, agent.team_id) if agent.team_id is not None else None
     project = session.get(Project, team.project_id) if team is not None else None
-    return Actor(agent, role, team, project)
+    return Actor(agent, role, team, project, format_label(agent, role))
 
 
 def slug(text: str) -> str:
@@ -255,6 +256,7 @@ class Staff:
             return self.run(
                 actor,
                 AgentRequest(
+                    agent=actor.agent.name,
                     system_prompt=self.system_prompt(actor),
                     prompt=prompt,
                     worktree=directory,

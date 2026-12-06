@@ -50,6 +50,7 @@ class AgentRequest:
     web_search: bool = False  # for deciding on a package request only
     web: bool = False  # the role may search the web and read pages
     web_domains: tuple[str, ...] = ()  # if any: the only sites whose pages it may read
+    agent: str = ""  # the agent's internal name, for logs; never shown to the model
 
 
 @dataclass(frozen=True)
