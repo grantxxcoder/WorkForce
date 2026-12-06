@@ -402,30 +402,6 @@ container with internet access that touches packages, so it holds no secrets and
 see agents' checkouts. It needs a Configurator on the project whose write scope includes
 `package.json` and `package-lock.json`. Only npm packages are supported so far.
 
-## Presentations by email
-
-A team can write a presentation instead of code. Its members write slides and speaker
-notes as plain text; the system, not an agent, builds the PowerPoint file and emails it.
-
-1. Create a private GitHub repository for the slides, with a README, and give your
-   GitHub App access to it.
-2. Copy `config/governance-demo.example.toml` to `config/governance-demo.toml`, set
-   `email_to`, and load it:
-   `docker compose run --rm api workforce seed /config/governance-demo.toml`
-3. Add `WORKFORCE_SMTP_USER` and `WORKFORCE_SMTP_PASSWORD` to
-   `~/.config/workforce/workforce.env` (see `secrets.env.example`), then
-   `docker compose up -d --build`.
-
-Ask the Captain for a presentation. The Lead splits it between the experts, the reviewer
-and the Lead check each part, and you sign each part off. When the last part is signed
-off, the presentation is built and sent, and you are told: how many slides, where it was
-sent, how many agent runs it took and what it cost. The file is also kept in
-`data/deliveries/`. Without a mail account it is only saved there. `/deliver <brief
-number>` builds and sends it again.
-
-The experts work from what the model knows. For anything that must be exact, put the
-source text in the repository and tell them to use it.
-
 ## Training: learning from failures
 
 Needs a Coach in `seed.toml` (see `config/seed.example.toml`: the `Coach` role and the

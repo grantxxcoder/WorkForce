@@ -71,9 +71,6 @@ class Project(SQLModel, table=True):
     deps: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     # Files only a role marked ``config_editor`` may change, as shell-style patterns.
     protected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
-    # Optional. When a brief's work is all signed off, build the slide files into a
-    # presentation and email it: {"slides": "deck/*.md", "email_to": "someone@example.com"}.
-    deliver: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
 
 
 class Team(SQLModel, table=True):
@@ -383,20 +380,4 @@ class PackageRequest(SQLModel, table=True):
     decided_by: str = ""
     note: str = ""
     install_task_id: int | None = Field(default=None, foreign_key="task.id")
-    created_at: datetime = Field(default_factory=utcnow)
-
-
-class Delivery(SQLModel, table=True):
-    """A finished brief built into a presentation and sent. One per brief."""
-
-    id: int | None = Field(default=None, primary_key=True)
-    brief_id: int = Field(foreign_key="brief.id", unique=True, index=True)
-    sent: bool = False
-    title: str = ""
-    slides: int = 0
-    sent_to: str = ""
-    cost_usd: float = 0.0
-    runs: int = 0  # how many agent runs the work took
-    file: str = ""  # where the presentation was saved
-    detail: str = ""  # anything the owner should know, or why it could not be sent
     created_at: datetime = Field(default_factory=utcnow)

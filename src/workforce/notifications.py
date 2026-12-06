@@ -7,12 +7,10 @@ from zoneinfo import ZoneInfo
 from sqlmodel import Session, col, select
 
 from workforce.chain import ChainOfCommand
-from workforce.delivery.report import announcement
 from workforce.labels import agent_label
 from workforce.models import (
     ChatMessage,
     ChatStatus,
-    Delivery,
     Incident,
     Notification,
     NotificationStatus,
@@ -54,10 +52,6 @@ class Notifier:
                 f"{question.text}\n\n{how}",
                 question_id=question.id,
             )
-        for delivery in self._session.exec(select(Delivery)):
-            # A second attempt at the same brief is news too, so the outcome is in the key.
-            key = f"delivery:{delivery.brief_id}:{delivery.created_at.isoformat()}"
-            created += self._queue(key, announcement(delivery), urgent=True)
         for request in packages.unfinished(self._session):
             if request.status is PackageStatus.FAILED:
                 created += self._queue(

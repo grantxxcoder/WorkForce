@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -59,7 +59,10 @@ MIGRATIONS: dict[int, list[str]] = {
         "CREATE INDEX ix_lesson_role_id ON lesson (role_id)",
     ],
     13: [],  # only a new table: package requests
-    14: ["ALTER TABLE project ADD COLUMN deliver JSON NOT NULL DEFAULT '{}'"],  # and deliveries
+    # Versions 15 and 16 added and then took away presentations by email. A database that
+    # went through 15 loses the column and table it gained; an older one passes straight by.
+    14: ["ALTER TABLE project ADD COLUMN deliver JSON NOT NULL DEFAULT '{}'"],
+    15: ["ALTER TABLE project DROP COLUMN deliver", "DROP TABLE IF EXISTS delivery"],
 }
 _REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists
 _OLDEST_MIGRATABLE = min(MIGRATIONS)

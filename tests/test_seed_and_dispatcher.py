@@ -88,7 +88,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN config_editor")
         connection.exec_driver_sql("ALTER TABLE coachdrill DROP COLUMN roles")
-        for column in ("checks", "setup_command", "deps", "protected", "deliver"):
+        for column in ("checks", "setup_command", "deps", "protected"):
             connection.exec_driver_sql(f"ALTER TABLE project DROP COLUMN {column}")
         for table in ("notification", "chatmessage", "activity"):
             connection.exec_driver_sql(f"DROP TABLE {table}")
@@ -133,6 +133,31 @@ def finish(dispatcher: Dispatcher, workflow: FakeWorkflow) -> None:
     workflow.release.set()
     dispatcher.wait_idle()
     workflow.release.clear()
+
+
+def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids):
+    """Version 15 had a column and a table for a feature since taken out."""
+    with engine.connect() as connection:
+        connection.exec_driver_sql(
+            "ALTER TABLE project ADD COLUMN deliver JSON NOT NULL DEFAULT '{}'"
+        )
+        connection.exec_driver_sql(
+            "CREATE TABLE delivery (id INTEGER NOT NULL PRIMARY KEY, "
+            "brief_id INTEGER NOT NULL REFERENCES brief (id))"
+        )
+        connection.exec_driver_sql("PRAGMA user_version = 15")
+        connection.commit()
+
+    init_db(engine)
+
+    with engine.connect() as connection:
+        columns = [row[1] for row in connection.exec_driver_sql("PRAGMA table_info(project)")]
+        tables = [row[0] for row in connection.exec_driver_sql("SELECT name FROM sqlite_master")]
+        assert connection.exec_driver_sql("PRAGMA user_version").scalar_one() == SCHEMA_VERSION
+    assert "deliver" not in columns
+    assert "delivery" not in tables
+    with Session(engine) as session:
+        assert session.get(Team, ids.alpha) is not None  # everything else is still there
 
 
 def test_dispatcher_respects_the_running_agent_cap(engine):
@@ -228,7 +253,6 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
             "INSERT INTO coachdrill (id, key, incident_id, target, title, lesson, situation, "
             f"files, rules, roles, active, created_at) VALUES ({blank_drill})"
         )
-        run("ALTER TABLE project DROP COLUMN deliver")  # added after version 12
         run("DROP TABLE lesson")
         run(
             "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "

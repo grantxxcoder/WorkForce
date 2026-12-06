@@ -11,7 +11,7 @@ from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
 from workforce.labels import agent_label
-from workforce.models import Agent, AgentKind, ChatMessage, Delivery, Task, TaskStatus, Team
+from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Team
 from workforce.owner import OwnerDesk
 from workforce.packages import service as packages
 from workforce.reports import signoff_reports, task_report
@@ -38,7 +38,6 @@ Reply to a question to answer it.
 /lessons - every rule added to a role; /lesson-remove <number> takes one out
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
-/deliver <brief number> - build and email a brief's presentation again
 /packages - packages agents asked for and where each request stands
 /package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
@@ -110,7 +109,6 @@ class OwnerCommands:
             "/lesson-add": self._lesson_add,
             "/packages": lambda _: packages.report(self._session),
             "/package": self._package,
-            "/deliver": self._deliver,
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
@@ -200,17 +198,6 @@ class OwnerCommands:
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         return "Done. Every agent follows it from their next piece of work."
-
-    def _deliver(self, argument: str) -> str:
-        brief_id = _id_only(argument.strip().lstrip("#"), "/deliver <brief number>")
-        earlier = self._session.exec(select(Delivery).where(Delivery.brief_id == brief_id)).first()
-        if earlier is None:
-            raise CommandError(
-                f"Brief {brief_id} has not been delivered. That happens by itself once "
-                "every task of the brief is signed off."
-            )
-        self._session.delete(earlier)
-        return f"Building and sending the presentation for brief {brief_id} again."
 
     def _package(self, argument: str) -> str:
         usage = "/package approve|reject|retry <number> [reason]"
