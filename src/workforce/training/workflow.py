@@ -17,14 +17,12 @@ from workforce.agents.prompts import (
     coaching_prompt,
     drill_design_prompt,
     standard_prompt,
-    team_retraining_prompt,
 )
 from workforce.agents.protocol import (
     Coaching,
     DrillDesign,
     DrillSpec,
     StandardPlan,
-    TeamRetraining,
 )
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
@@ -41,7 +39,6 @@ from workforce.models import (
     Retraining,
     RetrainingStatus,
     Role,
-    TeamReview,
     pk,
 )
 from workforce.teams import retired_team_ids
@@ -76,11 +73,6 @@ class Training:
         for retraining in _retraining(session, RetrainingStatus.DUE):
             run = partial(self.sit, pk(retraining))
             jobs.append(Job(f"retrain:{retraining.id}", retraining.agent_id, run))
-        for review in session.exec(select(TeamReview).where(col(TeamReview.done).is_(False))):
-            lead = ChainOfCommand(session).lead_of(review.team_id)
-            if lead is None:
-                continue
-            jobs.append(Job(f"team-review:{review.id}", lead.id, partial(self.decide, pk(review))))
         return jobs
 
     # --- Coach: incident -> drill -----------------------------------------------------
@@ -141,7 +133,7 @@ class Training:
                 session.add(drill)
             incident.status = IncidentStatus.DRILLED
             session.add(incident)
-            _enrol_those_who_must(session, drill, incident)
+            _enrol_the_one_who_failed(session, drill, incident)
 
     def _apply_standard(self, incident_id: int, actor: Actor, prompt: str) -> None:
         """Add the owner's standard to the roles it covers and drill everyone in them."""
@@ -172,9 +164,15 @@ class Training:
                 select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
             ).all()
             gone = retired_team_ids(session)
-            for agent, role in people:
+            # The standard is now in each role's instructions. One agent per role takes
+            # each drill to show the wording works; the rest inherit it.
+            shown: set[tuple[int, int]] = set()
+            for agent, role in sorted(people, key=lambda pair: pk(pair[0])):
                 for drill in drills:
-                    if role in roles and fits(drill, agent, role) and agent.team_id not in gone:
+                    proof = (pk(drill), pk(role))
+                    fitting = role in roles and fits(drill, agent, role)
+                    if fitting and agent.team_id not in gone and proof not in shown:
+                        shown.add(proof)
                         enrol(session, pk(drill), pk(agent), ordered_by=OWNER_STANDARD)
             incident.status = IncidentStatus.DRILLED
             incident.outcome = f"Added to {', '.join(role.name for role in roles)}: {plan.lesson}"
@@ -252,52 +250,6 @@ class Training:
             retraining.status = RetrainingStatus.DUE
             session.add(retraining)
 
-    # --- Lead: who else on the team takes the drill -----------------------------------
-
-    def decide(self, review_id: int) -> None:
-        """Never raises: if the Lead gives no usable answer, nobody extra is retrained."""
-        try:
-            self._decide(review_id)
-        except Exception as exc:
-            log.exception("Team review %s failed", review_id)
-            with session_scope(self._engine) as session:
-                review = session.get_one(TeamReview, review_id)
-                review.done, review.decision = True, f"No decision: {exc}"[:300]
-                session.add(review)
-
-    def _decide(self, review_id: int) -> None:
-        with session_scope(self._engine) as session:
-            review = session.get_one(TeamReview, review_id)
-            lead = ChainOfCommand(session).lead_of(review.team_id)
-            if review.done or lead is None:
-                return
-            actor = load_actor(session, pk(lead))
-            drill = session.get_one(CoachDrill, review.drill_id)
-            incident = session.get_one(Incident, drill.incident_id)
-            candidates = _candidates(session, drill, review.team_id)
-            prompt = team_retraining_prompt(
-                who=incident.agent_label,
-                detail=incident.detail,
-                drill=drill.title,
-                lesson=drill.lesson,
-                roster="\n".join(f"- {label}" for _, label in candidates),
-            )
-        if not candidates:
-            choice = TeamRetraining(notes=[], team_notes=[], agents=[], reason="Nobody left")
-        else:
-            choice = self._staff.consult(
-                actor, prompt, TeamRetraining, about=f"team-review:{review_id}"
-            ).require()
-        wanted = {name.strip().lower() for name in choice.agents}
-        with session_scope(self._engine) as session:
-            review = session.get_one(TeamReview, review_id)
-            chosen = [(agent, label) for agent, label in candidates if agent.name.lower() in wanted]
-            for agent, _ in chosen:
-                enrol(session, review.drill_id, pk(agent), ordered_by=actor.label)
-            names = ", ".join(label for _, label in chosen) or "nobody"
-            review.done, review.decision = True, f"{actor.label} chose {names}: {choice.reason}"
-            session.add(review)
-
 
 def _add_drill(session: Session, incident_id: int, spec: DrillDesign | DrillSpec) -> CoachDrill:
     target = DrillTarget(spec.target)
@@ -349,20 +301,14 @@ def enrol(session: Session, drill_id: int, agent_id: int, *, ordered_by: str) ->
     return retraining
 
 
-def _enrol_those_who_must(session: Session, drill: CoachDrill, incident: Incident) -> None:
-    """The agent who failed, and everyone at Captain or Lead level the drill is for.
+def _enrol_the_one_who_failed(session: Session, drill: CoachDrill, incident: Incident) -> None:
+    """One agent trains for the whole role.
 
-    For worker and QA drills the rest of each team is left to its Lead to decide.
+    Whatever the Coach has to add to get that agent through is written into the role, so
+    everyone else in the role inherits it without sitting the drill and spending tokens.
+    The drill also joins the fitness test, where the rest meet it in the normal course.
     """
-    people = _doing(session, drill)
-    must = [a for a in people if a.id == incident.agent_id or a.kind is not AgentKind.WORKER]
-    for agent in must:
-        enrol(session, pk(drill), pk(agent), ordered_by=COACH)
-    chain = ChainOfCommand(session)
-    others = {a.team_id for a in people if a not in must and a.team_id is not None}
-    for team_id in sorted(others):
-        if chain.lead_of(team_id) is not None:  # a team without a Lead has nobody to decide
-            session.add(TeamReview(drill_id=pk(drill), team_id=team_id))
+    enrol(session, pk(drill), incident.agent_id, ordered_by=COACH)
 
 
 def _doing(session: Session, drill: CoachDrill) -> list[Agent]:
@@ -370,16 +316,6 @@ def _doing(session: Session, drill: CoachDrill) -> list[Agent]:
     rows = session.exec(query.order_by(col(Agent.id)))
     gone = retired_team_ids(session)  # a retired team trains for nothing
     return [a for a, role in rows if fits(drill, a, role) and a.team_id not in gone]
-
-
-def _candidates(session: Session, drill: CoachDrill, team_id: int) -> list[tuple[Agent, str]]:
-    """Team members the drill is for who do not already owe it or have not passed it."""
-    enrolled = set(session.exec(select(Retraining.agent_id).where(Retraining.drill_id == drill.id)))
-    return [
-        (agent, agent_label(session, agent.id))
-        for agent in _doing(session, drill)
-        if agent.team_id == team_id and agent.id not in enrolled
-    ]
 
 
 def _retraining(session: Session, status: RetrainingStatus) -> list[Retraining]:

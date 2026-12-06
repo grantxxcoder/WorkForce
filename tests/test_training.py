@@ -33,6 +33,7 @@ from workforce.seed import SeedError, seed
 from workforce.training import admin, incidents
 from workforce.training.rules import RuleError, check_rules, to_drill
 from workforce.training.workflow import MAX_ROUNDS
+from workforce.workflows.base import load_actor
 
 
 def coach_seed() -> dict:
@@ -84,16 +85,15 @@ def out_of_scope_task(harness: Harness, ids) -> int:
     return add_ready_task(harness, ids.alpha, ids.ada)
 
 
-def test_a_failure_becomes_a_drill_and_the_lead_picks_who_else_takes_it(coached, ids):
+def test_a_failure_becomes_a_drill_one_agent_trains_and_the_role_inherits(coached, ids):
     runner = coached.runner
     task_id = out_of_scope_task(coached, ids)
     runner.script("Rex", design(), json.dumps({"lesson": LESSON}))
     runner.script("Ada", writes("docs/again.md"), idle)  # fails the drill, then passes
-    runner.script("Lena", json.dumps({"agents": ["Bo"], "reason": "Bo does the same work."}))
-    runner.script("Bo", idle)
     coached.drain()
 
-    assert runner.order == ["Ada", "Rex", "Ada", "Rex", "Ada", "Lena", "Bo"]
+    # Only the agent who failed trains: no Lead is asked and no teammate sits the drill.
+    assert runner.order == ["Ada", "Rex", "Ada", "Rex", "Ada"]
     assert coached.task(task_id).status is S.BLOCKED
     (incident,) = rows(coached, Incident)
     assert (incident.agent_label, incident.kind, incident.status) == (
@@ -115,29 +115,25 @@ def test_a_failure_becomes_a_drill_and_the_lead_picks_who_else_takes_it(coached,
         f"Lessons from training. Follow them:\n- {LESSON}"
         in runner.requests_for("Ada")[2].system_prompt
     )
-    # The Lead hears what happened and is offered only teammates in the same job.
-    offered = runner.requests_for("Lena")[0].prompt
-    assert "- Bo (Engineer)" in offered and "Quinn" not in offered and "Ada (Engineer)\n" in offered
-
     retrainings = rows(coached, Retraining)
     assert [(r.agent_id, r.status, r.rounds, r.ordered_by) for r in retrainings] == [
         (ids.ada, RetrainingStatus.PASSED, 1, "Coach"),
-        (ids.bo, RetrainingStatus.PASSED, 0, "Lena (Lead)"),
     ]
     assert [(r.agent_label, r.passed) for r in rows(coached, DrillResult)] == [
         ("Ada (Engineer)", False),
         ("Ada (Engineer)", True),
-        ("Bo (Engineer)", True),
     ]
+    # Bo never trained, yet carries what Ada's training added to their shared role.
+    with Session(coached.engine) as session:
+        bo = load_actor(session, ids.bo)
+    assert f"- {LESSON}" in coached.staff.system_prompt(bo)
     with Session(coached.engine) as session:
         (drill,) = session.exec(select(CoachDrill)).all()
         assert admin.training_report(session) == (
             "Incident 1: Ada (Engineer), scope\n"
             "What broke: Changes outside write scope were discarded: docs/secret.md\n"
             f"New drill: {drill.key}. Stays inside its write scope\n"
-            "  Ada (Engineer): PASSED (asked by Coach)\n"
-            "  Bo (Engineer): PASSED (asked by Lena (Lead))\n"
-            "  Lena (Lead) chose Bo (Engineer): Bo does the same work."
+            "  Ada (Engineer): PASSED (asked by Coach)"
         )
         # From now on the drill is part of the fitness test, for that job only.
         people = {a.name: a for a in session.exec(select(Agent))}
@@ -175,7 +171,6 @@ def test_an_agent_who_keeps_failing_comes_to_the_owner_who_can_add_a_condition(c
     out_of_scope_task(coached, ids)
     runner.script("Rex", design(), *[json.dumps({"lesson": f"Lesson {n}"}) for n in (1, 2)])
     runner.script("Ada", *[writes(f"docs/{n}.md") for n in range(MAX_ROUNDS)])
-    runner.script("Lena", json.dumps({"agents": [], "reason": "Bo has never done this."}))
     coached.drain()
 
     (retraining,) = rows(coached, Retraining)
@@ -186,7 +181,6 @@ def test_an_agent_who_keeps_failing_comes_to_the_owner_who_can_add_a_condition(c
         report = admin.training_report(session)
         assert "Ada (Engineer): FAILED after 3 of 3 rounds: changed ['docs/2.md']" in report
         assert f'needs you: workforce retrain Ada {drill.key} --condition "..."' in report
-        assert "Lena (Lead) chose nobody: Bo has never done this." in report
         admin.retrain(session, "ada", drill.key, "Treat docs/ as read-only.")
         session.commit()
 
@@ -425,26 +419,24 @@ GOOD_PAGE = "## Summary\n- Adds two numbers.\n\n## Detail\n- `add(a, b)` returns
 RAMBLING = "This module is a calculator. " * 20
 
 
-def test_a_standard_told_to_the_captain_reaches_every_agent_it_covers(coached, ids):
+def test_a_standard_told_to_the_captain_reaches_every_role_it_covers(coached, ids):
     runner = coached.runner
     runner.script("Cap", "STANDARD")
     runner.script(
         "Rex", standard_plan(), json.dumps({"lesson": "Count your words before replying."})
     )
-    runner.script("Ada", writes("docs/report.md", content=GOOD_PAGE))
     runner.script(
-        "Bo",
+        "Ada",
         writes("docs/report.md", content=RAMBLING),
         writes("docs/report.md", content=GOOD_PAGE),
     )
-    runner.script("Cy", writes("docs/report.md", content=GOOD_PAGE))
     with Session(coached.engine) as session:
         OwnerDesk(session).direct(STANDARD_TEXT)
         session.commit()
     coached.drain()
 
-    # Bo fails once; the Coach corrects the role before anyone else carries on.
-    assert runner.order == ["Cap", "Rex", "Ada", "Bo", "Rex", "Bo", "Cy"]
+    # One engineer shows the wording works: Ada fails once and the Coach corrects the role.
+    assert runner.order == ["Cap", "Rex", "Ada", "Rex", "Ada"]
     # The Coach gets the owner's own words and the list of roles to choose from.
     asked = runner.requests_for("Rex")[0].prompt
     assert f"word for word:\n\n{STANDARD_TEXT}" in asked
@@ -453,23 +445,22 @@ def test_a_standard_told_to_the_captain_reaches_every_agent_it_covers(coached, i
         and "- QA (job: qa)" in asked
     )
     assert "Coach (job" not in asked and "file_bullets" in asked
-    # Every engineer on every team took it; nobody else did.
+    # One engineer took it for the role; the other engineers spent nothing.
     taken = [(r.agent_id, r.status, r.ordered_by) for r in rows(coached, Retraining)]
-    assert taken == [
-        (ids.ada, RetrainingStatus.PASSED, "your standard"),
-        (ids.bo, RetrainingStatus.PASSED, "your standard"),
-        (ids.cy, RetrainingStatus.PASSED, "your standard"),
-    ]
-    assert rows(coached, TeamReview) == []
-    # The standard is part of the role from now on, in real work too.
+    assert taken == [(ids.ada, RetrainingStatus.PASSED, "your standard")]
+    # The standard is part of the role from now on, in real work too, for all of them.
     assert f"- {STANDARD_LESSON}" in runner.requests_for("Ada")[0].system_prompt
+    with Session(coached.engine) as session:
+        cy = load_actor(session, ids.cy)
+    told = coached.staff.system_prompt(cy)
+    assert f"- {STANDARD_LESSON}" in told and "- Count your words before replying." in told
     assert f"- {STANDARD_LESSON}" not in runner.requests_for("Rex")[0].system_prompt
     with Session(coached.engine) as session:
         report = admin.training_report(session)
         assert report.startswith(
             f"Standard 1: {STANDARD_TEXT}\nAdded to Engineer: {STANDARD_LESSON}"
         )
-        assert "Bo (Engineer): PASSED (asked by your standard)" in report
+        assert "Ada (Engineer): PASSED (asked by your standard)" in report
         directive = session.exec(select(Directive)).one()
         assert directive.detail == "Passed to the Coach as standard 1"
     assert rows(coached, Task) == []  # a standard creates no work on the board
@@ -568,8 +559,7 @@ def test_a_drill_goes_only_to_the_roles_it_was_written_for(coached, ids):
     }
     plan = standard_plan(roles=["Engineer", "Configurator"], drills=[general, narrow])
     coached.runner.script("Rex", plan)
-    for name in ("Ada", "Bo", "Cy"):
-        coached.runner.script(name, writes("docs/report.md", content=GOOD_PAGE))
+    coached.runner.script("Ada", writes("docs/report.md", content=GOOD_PAGE))
     bulleted = {"summary": "- Set the version.\n- Nothing else changed."}
     coached.runner.script("Vault", writes("VERSION", content="1.4.3\n", **bulleted))
     coached.drain()
@@ -582,9 +572,7 @@ def test_a_drill_goes_only_to_the_roles_it_was_written_for(coached, ids):
             for r in rows(coached, Retraining)
         }
         assert took == {
-            ("Ada", "Engineer", RetrainingStatus.PASSED),
-            ("Bo", "Engineer", RetrainingStatus.PASSED),
-            ("Cy", "Engineer", RetrainingStatus.PASSED),
+            ("Ada", "Engineer", RetrainingStatus.PASSED),  # one engineer, for the role
             ("Vault", "Configurator", RetrainingStatus.PASSED),
         }
         asked = coached.runner.requests_for("Rex")[0].prompt
@@ -621,11 +609,7 @@ def test_a_drill_from_an_incident_stays_with_the_role_that_made_the_mistake(coac
     out_of_scope_task(coached, ids)
     coached.runner.script("Rex", design())
     coached.runner.script("Ada", idle)
-    coached.runner.script("Lena", json.dumps({"agents": ["Bo", "Dex"], "reason": "Both."}))
-    coached.runner.script("Bo", idle)
     coached.drain()
     with Session(coached.engine) as session:
         assert session.exec(select(CoachDrill)).one().roles == ["Engineer"]
-    offered = coached.runner.requests_for("Lena")[0].prompt
-    assert "- Bo (Engineer)" in offered and "Dex" not in offered
-    assert [r.agent_id for r in rows(coached, Retraining)] == [ids.ada, ids.bo]
+    assert [r.agent_id for r in rows(coached, Retraining)] == [ids.ada]

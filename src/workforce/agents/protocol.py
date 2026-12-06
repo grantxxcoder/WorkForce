@@ -425,15 +425,6 @@ class Coaching(Reply):
         return self._require(bool(self.lesson.strip()), "lesson is empty")
 
 
-class TeamRetraining(Reply):
-    """A Team Lead's choice of who else on the team takes a new drill."""
-
-    agents: list[str] = Field(
-        description="Names of team members who should take the drill. Empty if nobody needs it."
-    )
-    reason: str = Field(description="Why, in one sentence.")
-
-
 R = TypeVar("R", bound=Reply)
 
 
