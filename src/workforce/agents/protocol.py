@@ -276,13 +276,13 @@ class ChatReply(Reply):
     message: str = Field(
         description="What you say back to him: one to three sentences, as you would speak."
     )
-    action: Literal["none", "request", "answer", "machine"] = Field(
+    action: Literal["none", "request", "answer", "machine", "cancel"] = Field(
         default="none",
         description='"none" to only talk: small talk, a question about how things stand, '
         'or when you need to ask him something first. "request" when he wants work done '
         'and it is clear enough to start. "answer" when what he said answers one of the '
         'questions waiting for him. "machine" when he says how much of the machine may be '
-        "used.",
+        'used. "cancel" when he says to drop or cancel one task.',
     )
     request: str = Field(
         default="",
@@ -296,6 +296,9 @@ class ChatReply(Reply):
     machine_percent: int = Field(
         default=0, description="When action is machine: the percentage he allowed, 10 to 100."
     )
+    task_id: int = Field(
+        default=0, description="When action is cancel: the number of the task he wants dropped."
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -305,6 +308,8 @@ class ChatReply(Reply):
         if self.action == "answer":
             self._require(self.question_id > 0, "action is answer but question_id is missing")
             self._require(bool(self.answer.strip()), "action is answer but answer is empty")
+        if self.action == "cancel":
+            self._require(self.task_id > 0, "action is cancel but task_id is missing")
         if self.action == "machine":
             self._require(
                 10 <= self.machine_percent <= 100, "machine_percent must be between 10 and 100"

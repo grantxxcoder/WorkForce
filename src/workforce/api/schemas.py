@@ -62,3 +62,14 @@ class InboxView(BaseModel):
     blocked: list[Task]
     failed_directives: list[Directive]
     failed_briefs: list[Brief]
+
+
+class TeamCopies(BaseModel):
+    template_id: int
+    count: int = 1
+    project_id: int
+
+
+class RoleChange(BaseModel):
+    write_scope: list[str]
+    allowed_tools: list[str]

@@ -205,6 +205,30 @@ anywhere without opening anything to the internet.
 The whole API is reachable at that address by any device on your Tailscale account, and
 it has no login of its own. Do not use `tailscale funnel`, which would make it public.
 
+## Doing things from the office
+
+The office can change things as well as show them. Two buttons in the bottom bar:
+**Actions**, and **i**, which lists everything you can do there and in Discord.
+
+- **Password first.** Add `WORKFORCE_OFFICE_PASSWORD=...` to `workforce.env` and run
+  `docker compose up -d`. Without it the office changes nothing. You are asked once per
+  browser tab; **Lock** forgets it. With a password set, the plain `curl -X POST` examples
+  in this guide need `-H "X-Office-Password: ..."` too.
+- **Actions:** send a request to the Captain or a team, answer questions, approve and
+  merge or send back work, retry or drop a blocked task, set the machine share, move or
+  cancel a waiting run.
+- **Teams:** pick a team, say how many copies and which project, and that many new teams
+  appear with the same roles and newly named agents, ready for work. Names come from a
+  list in code, so adding teams costs nothing. Pause, remove (the same as `/retire`,
+  nothing is deleted) or bring back a team here too.
+- **Roles:** change which files a role may edit and which tools it has. This is how you
+  let Documenters edit `CONTRIBUTING.md`, for example. Only tools the system can police
+  are offered; secrets files and protected files stay off limits regardless.
+- **Right-click** an agent, a room, a crate or the factory gauge for what fits it.
+- **Where it is saved.** In the database, and in `data/office.toml`, which
+  `workforce seed` applies after your seed file. A re-seed therefore keeps teams you
+  added and roles you changed here. The `config` folder stays read-only to the containers.
+
 ## Upgrading from an earlier phase
 
 From schema version 3 onward (phase 2a with transcripts), upgrades keep your data:
@@ -420,6 +444,8 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
   `/leads` lists who they are. A Lead can take work for their own team.
 - **The thread is remembered** for a couple of hours, so "and make it blue" makes sense
   after "change the home page".
+- **Dropping a task:** "drop task 15" or "forget the comments task" cancels it there and
+  then, and it leaves your inbox. `/cancel <task id>` does the same.
 - **Answers in passing count.** If a question is waiting for you and what you say settles
   it, it is passed on.
 - **What you are told.** What you need to know: what looks promising and what does not,

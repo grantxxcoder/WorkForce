@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # Conversation runs on a cheaper model than planning; real work keeps each role's own.
     chat_model: str = "claude-sonnet-5-5"
 
+    # Needed to change anything from the office view. Empty: its controls stay shut.
+    office_password: str = ""
+
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3
@@ -59,6 +62,11 @@ class Settings(BaseSettings):
     @property
     def database_path(self) -> Path:
         return self.data_dir / "workforce.db"
+
+    @property
+    def office_changes_path(self) -> Path:
+        """Teams added and roles changed from the office; `workforce seed` re-applies it."""
+        return self.data_dir / "office.toml"
 
     @property
     def memory_dir(self) -> Path:

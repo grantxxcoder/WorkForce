@@ -14,7 +14,7 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
-from workforce import machine, teams
+from workforce import machine, staffing, teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
 from workforce.board.service import Board, BoardError
@@ -68,8 +68,10 @@ def _engine(settings: Settings) -> Engine:
 @app.command()
 def seed(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)]) -> None:
     """Create or update projects, teams, roles and agents from a TOML file."""
-    with session_scope(_engine(get_settings())) as session:
+    settings = get_settings()
+    with session_scope(_engine(settings)) as session:
         seed_from_file(session, path)
+        staffing.apply_overlay(session, staffing.Overlay(settings.office_changes_path))
     typer.echo(f"Seeded from {path}")
 
 
@@ -98,6 +100,10 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
         monthly_cap_usd=settings.monthly_cap_usd,
         timezone=settings.timezone,
         weather=weather,
+        password=settings.office_password,
+        overlay=settings.office_changes_path,
+        github=lambda: _github(settings),
+        max_running_agents=settings.max_running_agents,
     )
     uvicorn.run(app_, host=host, port=port)
 
