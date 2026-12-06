@@ -175,8 +175,7 @@ def test_discord_sends_the_report_as_an_attachment(tmp_path):
     assert b'{"content": "Good morning, Grant."}' in seen["body"]
 
 
-def test_completed_work_is_a_checklist_by_team_with_one_line_summaries(harness, ids, mornings):
-    at, sent = mornings
+def test_completed_work_is_a_checklist_by_team_with_one_line_summaries(harness, ids):
     long_summary = (
         "Added a causal encoder behind a flag. It also needed three helper functions, a "
         "new config entry and changes to the test fixtures, described at length here."

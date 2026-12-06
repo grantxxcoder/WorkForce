@@ -429,9 +429,10 @@ points, with the full report attached as a PDF. Open the report only if you want
 - **What leads:** anything that needs you, then what the team learned or chose and why.
   Agents flag such things as they work (a result that looks promising, an architecture
   chosen and the reason); routine progress is left to the report.
-- **The report:** the five points highlighted at the top, then what needs you, what is
-  worth knowing, what finished, experiments, work under way, training and spend. It is
-  gathered and laid out by code; the Captain only picks the five points.
+- **The report:** the five points highlighted at the top, then what needs you, then a
+  checklist of everything completed, grouped by team, each with a one-line summary of
+  the result. After that: what is worth knowing, experiments, work under way, training
+  and spend. It is gathered and laid out by code; the Captain only picks the five points.
 - **A quiet day** gets one line and no report, and costs nothing.
 - **Now, please:** `/morning` makes one straight away.
 - **Change the hour:** `WORKFORCE_BRIEF_TIME=06:30` in `workforce.env`.
