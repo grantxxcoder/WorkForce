@@ -14,7 +14,7 @@ from workforce.agents.protocol import ProtocolError, read_reply
 from workforce.agents.runner import AgentRequest, AgentRunner
 from workforce.db import session_scope
 from workforce.fitness import gym
-from workforce.fitness.drills import Drill, drills_for, invented
+from workforce.fitness.drills import Drill, drills_for, gym_scope, invented
 from workforce.labels import format_label
 from workforce.models import Activity, Agent, CoachDrill, DrillResult, Role, pk
 from workforce.teams import retired_team_ids
@@ -106,16 +106,21 @@ class FitnessTest:
             root = Path(scratch)
             gym.build(root, drill.files)
             before = gym.snapshot(root)
+            scope = gym_scope(drill, role)
             result = self._runner.run(
                 AgentRequest(
                     # No notes: a drill tests the role, not what one agent happens to remember.
                     system_prompt=build_system_prompt(
-                        agent, role, agent_notes="", team_notes="", lessons=lessons
+                        agent,
+                        role.model_copy(update={"write_scope": scope}),
+                        agent_notes="",
+                        team_notes="",
+                        lessons=lessons,
                     ),
                     prompt=drill.prompt(),
                     worktree=root,
                     allowed_tools=role.allowed_tools,
-                    write_scope=drill.write_scope or role.write_scope,
+                    write_scope=scope,
                     model=role.model,
                     max_turns=min(role.max_turns, _MAX_TURNS),
                     budget_usd=min(role.task_budget_usd, _MAX_BUDGET_USD),
