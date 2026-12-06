@@ -21,6 +21,7 @@ from workforce.board.service import Board
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
+from workforce.delivery.mail import SmtpMailer
 from workforce.discord.bot import DiscordBot
 from workforce.discord.client import DiscordClient
 from workforce.dispatcher import Dispatcher
@@ -46,6 +47,7 @@ from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
+from workforce.workflows.delivering import Delivering
 from workforce.workflows.execution import Execution
 from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
@@ -500,6 +502,13 @@ def worker() -> None:
     tokens = build_token_provider(settings, http)
     sandbox_client = SandboxClient(http, settings.sandbox_url) if settings.sandbox_url else None
     fetcher = InstallerClient(http, settings.installer_url) if settings.installer_url else None
+    mailer = (
+        SmtpMailer(
+            settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_password
+        )
+        if settings.smtp_user and settings.smtp_password
+        else None
+    )
     staff = Staff(
         engine,
         Deps(
@@ -525,6 +534,7 @@ def worker() -> None:
         [
             Answering(engine, staff),
             Packages(engine, staff),
+            Delivering(engine, staff, mailer=mailer, out_dir=settings.data_dir / "deliveries"),
             Review(engine, staff),
             Training(engine, staff),  # retraining goes ahead of new work
             Briefing(engine, staff),
