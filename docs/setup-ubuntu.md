@@ -352,11 +352,24 @@ it to a bigger server and it finds the extra by itself.
 
 Everything agents run is held to these limits by the run queue, described below.
 
+**The sandbox has its own outer limit.** The `sandbox` container is capped at 2 cores and
+2 GB by default, whatever share you choose, and the run queue never promises a run more
+than that. `/machine` says so when this is what holds the allowance down. To raise it,
+create a file called `.env` beside `docker-compose.yml` with, for example:
+
+```bash
+SANDBOX_CPUS=3
+SANDBOX_MEMORY=8g
+```
+
+then `docker compose up -d`. Leave at least one core and a few gigabytes for yourself.
+
 ## Letting agents run checks (the sandbox)
 
 Agents can run a project's own checks, such as its type checker or tests, but only the
 commands you list, by name. They run in a separate `sandbox` container that has no
-internet, no secrets, 2 CPU cores, 2 GB of memory and a 10 minute limit per check.
+internet, no secrets, and 2 CPU cores and 2 GB of memory unless you raise them (see
+"The machine" above).
 
 1. In `config/seed.toml`, add the checks to the project, and `"Run"` to the roles that
    should use them (usually the engineer and QA):

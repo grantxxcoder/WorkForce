@@ -40,6 +40,7 @@ class RunQueue:
         self._pool = ThreadPoolExecutor(max_workers=_MOST_AT_ONCE, thread_name_prefix="run")
 
     def run_forever(self, stop: threading.Event) -> None:
+        self._learn_walls()
         with session_scope(self._engine) as session:
             left = runs.interrupted(session)
         if left:
@@ -52,10 +53,20 @@ class RunQueue:
             stop.wait(self._poll_interval)
         self._pool.shutdown(wait=True)
 
+    def _learn_walls(self) -> None:
+        """Ask the sandbox what it is itself limited to, so no run is promised more."""
+        try:
+            cores, memory = self._sandbox.limits()
+        except SandboxError as exc:
+            log.warning("The sandbox did not report its limits: %s", exc)
+            return
+        with session_scope(self._engine) as session:
+            machine.remember_walls(session, machine.Walls(cores, memory))
+
     def tick(self) -> int:
         """Start every waiting run that fits right now. Returns how many were started."""
         with session_scope(self._engine) as session:
-            allowed = machine.allowance(machine.profile(), machine.share(session))
+            allowed = machine.allowed(session)
             chosen = scheduler.pick(runs.waiting(session), runs.running(session), allowed)
             for job in chosen:
                 # Marked as running here, so the next tick already counts what it holds.
