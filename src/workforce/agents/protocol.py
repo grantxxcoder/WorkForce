@@ -44,7 +44,11 @@ class WorkReport(Reply):
         'without guessing and need an answer first; "package" if the task cannot be done '
         "without a package the project does not have."
     )
-    package_name: str = Field(default="", description="When status is package: its npm name.")
+    package_name: str = Field(
+        default="",
+        description="When status is package: its name on npm (JavaScript projects) or on "
+        "PyPI (Python projects).",
+    )
     package_version: str = Field(
         default="", description="When status is package: one exact version, such as 4.17.21."
     )
@@ -73,7 +77,7 @@ class WorkReport(Reply):
                 bool(self.question.strip()), "status is question but question is empty"
             )
         if self.status == "package":
-            problem = registry.valid(self.package_name, self.package_version)
+            problem = registry.valid_somewhere(self.package_name, self.package_version)
             self._require(problem is None, problem or "")
             return self._require(
                 bool(self.package_reason.strip()), "status is package but the reason is missing"

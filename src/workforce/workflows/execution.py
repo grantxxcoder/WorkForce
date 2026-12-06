@@ -16,6 +16,7 @@ from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
 from workforce.models import Project, Task, TaskStatus, pk
+from workforce.packages import registry
 from workforce.packages import service as packages
 from workforce.packages.installer import PackageSpec
 from workforce.training import incidents
@@ -93,7 +94,9 @@ class Execution:
             project = session.get_one(Project, task.project_id)
             approved = packages.for_install_task(session, task_id)
             package = (
-                PackageSpec(approved.name, approved.version, approved.dev) if approved else None
+                PackageSpec(approved.name, approved.version, approved.dev, approved.ecosystem)
+                if approved
+                else None
             )
             return _Assignment(task, actor, project, prompt, package)
 
@@ -152,13 +155,23 @@ class Execution:
         if report.status == "question":
             return blocked(f"Waiting for an answer: {report.question}", report.question)
         if report.status == "package":
-            wanted = PackageSpec(report.package_name, report.package_version, report.package_dev)
+            name, version = report.package_name, report.package_version
+            # Which registry the name belongs to is read from the project, never guessed.
+            kind = registry.ecosystem_of(worktree) or registry.NPM
+            problem = registry.valid(name, version, kind.key)
+            if problem:
+                return blocked(f"It asked for a package that cannot be considered: {problem}")
+            wanted = PackageSpec(name, version, report.package_dev, kind.key)
             if deps.installer is None:
                 return blocked(
                     f"It asked for the package {wanted}, but packages cannot be added here: "
                     "no installer service is running."
                 )
-            facts = deps.package_facts(wanted.name, wanted.version) if deps.package_facts else ""
+            facts = (
+                deps.package_facts(kind.key, wanted.name, wanted.version)
+                if deps.package_facts
+                else ""
+            )
             ask = _PackageAsk(wanted, report.package_reason, facts or "- Nothing was checked.")
             deps.git.discard_changes(worktree)
             waiting = f"Waiting for a decision on package {wanted}"
@@ -239,6 +252,7 @@ class Execution:
                     name=wanted.name,
                     version=wanted.version,
                     dev=wanted.dev,
+                    ecosystem=wanted.ecosystem,
                     reason=result.package.reason,
                     facts=result.package.facts,
                 )

@@ -5,7 +5,6 @@ import signal
 import sys
 import threading
 import time
-from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -550,7 +549,7 @@ def worker() -> None:
             deps_dir=settings.deps_dir.resolve() if sandbox_client else None,
             check_timeout_seconds=settings.check_timeout_seconds,
             installer=fetcher,
-            package_facts=partial(registry.describe, http),
+            package_facts=lambda kind, name, version: registry.describe(http, name, version, kind),
         ),
     )
     dispatcher = Dispatcher(

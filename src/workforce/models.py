@@ -376,6 +376,7 @@ class PackageRequest(SQLModel, table=True):
     version: str
     reason: str
     dev: bool = False  # needed for building and testing only
+    ecosystem: str = "npm"  # where it comes from: "npm" or "pypi"
     facts: str = ""
     status: PackageStatus = Field(default=PackageStatus.PENDING, index=True)
     decided_by: str = ""

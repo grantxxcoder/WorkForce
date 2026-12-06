@@ -21,6 +21,8 @@ _ENV = {
     "npm_config_cache": "/tmp/.npm",
     "npm_config_update_notifier": "false",
     "PYTHONDONTWRITEBYTECODE": "1",
+    "UV_CACHE_DIR": "/tmp/.uv-cache",
+    "UV_PYTHON_DOWNLOADS": "never",  # Python projects use the Python in this image
 }
 
 

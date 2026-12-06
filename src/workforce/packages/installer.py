@@ -1,9 +1,9 @@
 """The installer: the one place a new package is fetched from the internet.
 
 It runs in its own container with internet access, no secrets and no view of any agent's
-checkout, and does two things only. It works out what package.json and the lock file look
-like with one approved package added (downloading nothing into the project and running
-none of the package's code). And it reinstalls a project's dependencies for the sandbox,
+checkout, and does two things only. It works out what the project's package list and lock
+file look like with one approved package added (downloading nothing into the project and
+running none of the package's code). And it reinstalls a project's dependencies for the sandbox,
 with the owner's own setup command, after the owner has signed the change off.
 """
 
@@ -21,7 +21,6 @@ from workforce.packages import registry
 from workforce.sandbox.server import RunResult, run_command
 from workforce.sandbox.setup import SetupError, install, project_from_seed
 
-_MANIFEST, _LOCK = "package.json", "package-lock.json"
 _ADD_TIMEOUT_SECONDS = 300
 _REFRESH_TIMEOUT_SECONDS = 1800
 
@@ -31,9 +30,10 @@ class PackageSpec:
     name: str
     version: str
     dev: bool = False
+    ecosystem: str = registry.NPM.key
 
     def __str__(self) -> str:
-        return f"{self.name}@{self.version}"
+        return registry.ecosystem(self.ecosystem).spec(self.name, self.version)
 
 
 class InstallerError(RuntimeError):
@@ -50,8 +50,9 @@ class AddRequest(BaseModel):
     name: str
     version: str
     dev: bool = False
-    manifest: str  # the checkout's package.json
-    lock: str | None = None  # its package-lock.json, if it has one
+    ecosystem: str = registry.NPM.key
+    manifest: str  # the checkout's package.json or pyproject.toml
+    lock: str | None = None  # its lock file, if it has one
 
 
 class AddResult(RunResult):
@@ -65,6 +66,10 @@ class RefreshRequest(BaseModel):
 
 def add_command(package: PackageSpec) -> str:
     """Record the package without installing it and without running any of its code."""
+    if package.ecosystem == registry.PYPI.key:
+        # --no-build refuses a package that could only be read by running its build code.
+        words = ["uv", "add", "--no-sync", "--no-build", *(["--dev"] if package.dev else [])]
+        return shlex.join([*words, str(package)])
     words = ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact"]
     words += ["--no-audit", "--no-fund", "--save-dev" if package.dev else "--save-prod"]
     return shlex.join([*words, str(package)])
@@ -79,21 +84,24 @@ def create_installer_app(*, repos_dir: Path, deps_dir: Path, seed_file: Path) ->
 
     @app.post("/add")
     def add(request: AddRequest) -> AddResult:
-        problem = registry.valid(request.name, request.version)
+        if request.ecosystem not in registry.ECOSYSTEMS:
+            raise HTTPException(400, f"Unknown kind of project: {request.ecosystem!r}")
+        problem = registry.valid(request.name, request.version, request.ecosystem)
         if problem:
             raise HTTPException(400, problem)
-        package = PackageSpec(request.name, request.version, request.dev)
+        package = PackageSpec(request.name, request.version, request.dev, request.ecosystem)
+        files = registry.ecosystem(request.ecosystem)
         # Worked out in a scratch folder: this container never sees an agent's checkout.
         with tempfile.TemporaryDirectory() as scratch:
             folder = Path(scratch)
-            (folder / _MANIFEST).write_text(request.manifest)
+            (folder / files.manifest).write_text(request.manifest)
             if request.lock is not None:
-                (folder / _LOCK).write_text(request.lock)
+                (folder / files.lock).write_text(request.lock)
             done = run_command(add_command(package), folder, _ADD_TIMEOUT_SECONDS)
             result = AddResult(**done.model_dump())
             if done.exit_code == 0:
-                result.manifest = (folder / _MANIFEST).read_text()
-                result.lock = (folder / _LOCK).read_text()
+                result.manifest = (folder / files.manifest).read_text()
+                result.lock = (folder / files.lock).read_text()
             return result
 
     @app.post("/refresh")
@@ -115,13 +123,15 @@ class InstallerClient:
 
     def add(self, cwd: Path, package: PackageSpec) -> RunResult:
         """Send the checkout's two files, and write back what the installer made of them."""
-        manifest, lock = cwd / _MANIFEST, cwd / _LOCK
+        files = registry.ecosystem(package.ecosystem)
+        manifest, lock = cwd / files.manifest, cwd / files.lock
         if not manifest.is_file():
-            raise InstallerError("This project has no package.json; only npm is supported")
+            raise InstallerError(f"This project has no {files.manifest}")
         body = {
             "name": package.name,
             "version": package.version,
             "dev": package.dev,
+            "ecosystem": package.ecosystem,
             "manifest": manifest.read_text(),
             "lock": lock.read_text() if lock.is_file() else None,
         }
