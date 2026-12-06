@@ -396,6 +396,31 @@ Agents cannot install packages. One that needs a new package asks for it; see th
 section. After a package is approved and you sign its change off, step 3 is repeated for
 you. Run it yourself only if dependencies changed some other way.
 
+## Talking to the Captain and the Leads
+
+Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
+
+- **The Captain replies** in a sentence or three, in his own voice. He starts work when
+  you ask for it, asks you when he is not sure what you mean, and checks with you before
+  starting anything large.
+- **Talk to a Lead** by starting with their name: "Lena, how is the login page going?".
+  `/leads` lists who they are. A Lead can take work for their own team.
+- **The thread is remembered** for a couple of hours, so "and make it blue" makes sense
+  after "change the home page".
+- **Answers in passing count.** If a question is waiting for you and what you say settles
+  it, it is passed on.
+- **What you are told.** What you need to know: what looks promising and what does not,
+  what was chosen and why, what is at risk, what needs you. A message arrives only when
+  something needs you; the rest waits for the morning brief. Error text is never shown
+  unless you ask for it.
+- **Cost.** Each thing you say is one small model call on the cheaper model
+  (`WORKFORCE_CHAT_MODEL`). Planning real work still uses each role's own model.
+  `/request <text>` skips the conversation and sends a request straight to planning.
+- **Your name** is `WORKFORCE_OWNER_NAME` in `workforce.env`.
+
+The voice comes from each agent's `personality` in the seed file, so that is the place
+to give a Lead a character of their own.
+
 ## Where code decides instead of an agent
 
 Anything that is a matter of fact is settled by code, which costs nothing and always

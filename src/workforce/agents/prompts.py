@@ -322,13 +322,52 @@ def lead_plan_prompt(
     )
 
 
-def chat_prompt(message: str, status_report: str) -> str:
+NEED_TO_KNOW = (
+    "Tell him what he needs to know, not everything that happened: what looks promising "
+    "and what does not, which approach or architecture was chosen and why, what is at "
+    "risk, and what needs him. Leave routine progress out unless he asks."
+)
+_CAPTAIN_VOICE = (
+    "Your voice: think of Jarvis. Composed, courteous, quietly witty, never flustered and "
+    "never long-winded. You are on his side and one step ahead."
+)
+_LEAD_VOICE = "Your voice: your own personality, the way you would talk to him across a desk."
+
+
+def chat_prompt(
+    message: str,
+    status_report: str,
+    *,
+    owner: str = "",
+    is_captain: bool = True,
+    earlier: Sequence[tuple[str, str]] = (),
+    waiting: Sequence[tuple[int, str]] = (),
+) -> str:
+    """One turn of conversation with the owner. ``earlier`` holds recent exchanges as
+    (what he said, what you said); ``waiting`` the questions waiting for his answer."""
+    him = owner or "the owner"
+    talk = "\n".join(f"{him}: {said}\nYou: {replied}" for said, replied in earlier)
+    asked = "\n".join(f"- Question {number}: {text}" for number, text in waiting)
     return _join(
-        f"The owner says to you:\n{message}",
-        f"Current state of the workforce (this is everything you know):\n{status_report}",
-        "Reply to the owner briefly and plainly, using only the facts above. If the answer "
-        "is not in them, say that you do not know. If the owner is asking for new work to "
-        "be done, tell them to send it as a plain message (not with /ask) so you can plan it.",
+        f"{him} is talking to you in chat. This is a conversation between two people, not a "
+        f"report. {_CAPTAIN_VOICE if is_captain else _LEAD_VOICE} Call him {him}."
+        if owner
+        else f"{him} is talking to you in chat. {_CAPTAIN_VOICE if is_captain else _LEAD_VOICE}",
+        f"The conversation so far:\n{talk}" if talk else "",
+        f"{him} now says:\n{message}",
+        f"How things stand (this is everything you know):\n{status_report}",
+        f"Questions waiting for his answer:\n{asked}" if asked else "",
+        "Reply in one to three sentences of ordinary speech. No lists, no headings, no "
+        "technical detail, error text or file names unless he asks for them: say what it "
+        f"means instead. {NEED_TO_KNOW} Use only the facts above; if you do not know, say so.",
+        "Then choose what happens:\n"
+        '- "request": he wants work done and it is clear enough to start. Put the whole '
+        "request in his own words, complete without this conversation, and tell him you "
+        "are on it. For anything large or costly, do not start: say what you would do and "
+        "ask him to confirm first; start once he says yes.\n"
+        '- "answer": what he said answers one of the questions waiting for him.\n'
+        '- "machine": he says how much of the machine may be used.\n'
+        '- "none": anything else. If you are not sure what he means, ask him; never guess.',
     )
 
 

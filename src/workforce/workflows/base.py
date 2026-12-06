@@ -22,7 +22,7 @@ from workforce.github.auth import TokenProvider
 from workforce.github.client import GitHubClient
 from workforce.labels import format_label
 from workforce.memory import MemoryStore
-from workforce.models import Agent, Project, Role, Team, Transcript, pk
+from workforce.models import Agent, Highlight, Project, Role, Team, Transcript, pk
 from workforce.packages.installer import Installer
 from workforce.sandbox.client import Checks, Sandbox
 from workforce.sandbox.setup import deps_home
@@ -31,6 +31,9 @@ from workforce.training import incidents
 from workforce.workspace.git import GitWorkspace
 
 _MAX_DIFF_CHARS = 20_000
+# Jobs done on the owner's projects. Only these may raise something for his attention;
+# drills, coaching and conversation never do.
+_REAL_WORK = ("task:", "qa:", "approval:", "brief:", "directive:", "question:")
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,8 @@ class Deps:
     installer: Installer | None = None  # set when packages can be added
     runs_enabled: bool = False  # set when the run queue is working, so runs can be asked for
     sandbox: Sandbox | None = None  # where the system itself runs a project's checks
+    chat_model: str | None = None  # a cheaper model for conversation; None: the role's own
+    owner_name: str = ""  # what agents call the owner when they speak to him
     # (kind of project, name, version) -> what is publicly known about the package
     package_facts: Callable[[str, str, str], str] | None = None
 
@@ -138,6 +143,16 @@ class Staff:
                     turns=outcome.turns,
                 )
             )
+        if reply is not None and reply.highlight.strip() and about.startswith(_REAL_WORK):
+            with session_scope(self._engine) as session:
+                session.add(
+                    Highlight(
+                        agent_id=pk(actor.agent),
+                        team_id=actor.team.id if actor.team else None,
+                        about=about,
+                        text=reply.highlight.strip()[:600],
+                    )
+                )
         if reply is not None:
             self.deps.memory.remember_for_agent(actor.agent.name, reply.notes, source=about)
             if actor.team is not None:
@@ -233,6 +248,7 @@ class Staff:
         about: str,
         ref: str | None = None,
         web_search: bool = False,
+        model: str | None = None,
     ) -> Run[R]:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
@@ -244,7 +260,7 @@ class Staff:
                     worktree=directory,
                     allowed_tools=actor.role.allowed_tools,
                     write_scope=[],
-                    model=actor.role.model,
+                    model=model or actor.role.model,
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=reply_model,

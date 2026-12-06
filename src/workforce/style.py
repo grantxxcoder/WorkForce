@@ -19,7 +19,10 @@ Choose the level of detail by what the work was:
 - Level 3: detailed, but still in simple words and to the point. Use it only for
   first-time (day 0) problems, anything that rests on maths, and fundamental
   architecture choices.
-Put the main point first. If he asks for more, go up one level."""
+Put the main point first. If he asks for more, go up one level.
+Tell him what he needs to know, not everything that happened: what looks promising and
+what does not, which approach was chosen and why, what is at risk, what needs him.
+If something broke, say what it means for the work, not the error text."""
 
 
 def owner_style(session: Session) -> str:

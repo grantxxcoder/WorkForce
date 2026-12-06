@@ -157,7 +157,7 @@ def shorthand(model: type, text: str) -> dict | None:
         return body.removeprefix(prefix).lstrip(":").strip()
 
     if model is ChatReply:
-        return {**base, "message": body}
+        return {**base, **json.loads(body)} if body.startswith("{") else {**base, "message": body}
     if model is WorkReport:
         if body.startswith("QUESTION:"):
             return {**base, "status": "question", "summary": "", "question": after("QUESTION:")}
@@ -239,6 +239,8 @@ class ScriptedRunner:
         assert steps, f"{name} was run but has no scripted reply left:\n{request.prompt}"
         step = steps.pop(0)
         outcome = AgentOutcome(ok=True, summary=step) if isinstance(step, str) else step(request)
+        if outcome.structured is not None:
+            return outcome  # the step spelled its reply out in full
         structured = shorthand(request.reply_model, outcome.summary) if outcome.ok else None
         if structured is None:
             return outcome

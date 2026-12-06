@@ -60,7 +60,7 @@ def setup(engine):
 def test_owner_messages_are_handled_once_and_commands_use_an_exclamation_mark(engine, setup):
     bot, discord = setup()
     bot.step()  # started; nothing said yet
-    discord.say("Add a greeting")
+    discord.say("!request Add a greeting")
     discord.say("!inbox")
     bot.step()
     bot.step()
@@ -76,9 +76,9 @@ def test_owner_messages_are_handled_once_and_commands_use_an_exclamation_mark(en
 def test_after_a_restart_only_unanswered_messages_are_handled(engine, setup):
     bot, discord = setup()
     bot.step()
-    discord.say("First request")
+    discord.say("!request First request")
     bot.step()
-    discord.say("Sent while the bot was down")
+    discord.say("!request Sent while the bot was down")
     restarted, _ = setup(discord)
     restarted.step()
     assert discord.sent == [f"Sent to the Captain as request {n}." for n in (1, 2)]
@@ -106,7 +106,7 @@ def test_notifications_arrive_and_a_reply_answers_the_question(engine, ids, setu
     bot, discord = setup()
     bot.step()
     asked, signoff = discord.history
-    assert asked.text.startswith("QUESTION 1 from Cap (Captain)")
+    assert asked.text.startswith("Grant, Cap (Captain) needs a decision from you")
     assert f"!approve {task} to merge it, or !reject {task} <what to change>" in signoff.text
     discord.say("Python", reply_to=asked.message_id)
     bot.step()

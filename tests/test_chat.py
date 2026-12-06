@@ -89,9 +89,10 @@ def get(engine, model, row_id):
 # --- commands -------------------------------------------------------------------------
 
 
-def test_a_plain_message_becomes_a_request_for_the_captain(engine, say):
-    assert say("Add a greeting to Demo") == "Sent to the Captain as request 1."
+def test_a_request_goes_straight_to_the_captains_planning(engine, say):
+    assert say("/request Add a greeting to Demo") == "Sent to the Captain as request 1."
     assert get(engine, Directive, 1).text == "Add a greeting to Demo"
+    assert say("/request") == "Not done: /request <what you want done>"
 
 
 def test_help_and_unknown_commands(say):
@@ -279,11 +280,11 @@ def test_a_retired_team_starts_no_work_until_it_is_restored(harness, engine, ids
 def test_ask_gets_a_reply_from_the_captain_based_on_the_status_report(harness, engine, ids, say):
     make_task(engine, ids)
     harness.runner.script("Cap", "One task is waiting for your sign-off.")
-    assert say("/ask What is everyone doing?") == "Asked the Captain. The reply will follow."
+    assert say("/ask What is everyone doing?") == ""  # the Captain replies in his own time
     harness.drain()
 
     prompt = harness.runner.requests_for("Cap")[0].prompt
-    assert "The owner says to you:\nWhat is everyone doing?" in prompt
+    assert "the owner now says:\nWhat is everyone doing?" in prompt
     assert "#1 [awaiting_signoff] Add greeting (Ada (Engineer))" in prompt
     assert get(engine, ChatMessage, 1).reply == "One task is waiting for your sign-off."
     with Session(engine) as session:
@@ -291,7 +292,7 @@ def test_ask_gets_a_reply_from_the_captain_based_on_the_status_report(harness, e
         notifier.collect()
         # A reply to the owner is sent at any hour; the sign-off ping waits for morning.
         night = notifier.due(at("03:00"))
-        assert [n.text for n in night] == ["Cap (Captain): One task is waiting for your sign-off."]
+        assert [n.text for n in night] == ["Cap: One task is waiting for your sign-off."]
         assert len(notifier.due(at("09:00"))) == 2
     assert say("/ask") == "Not done: Say what to ask: /ask <question>"
 
@@ -334,9 +335,13 @@ def test_each_event_is_announced_once_with_what_to_do_next(engine, ids):
         assert notifier.collect() == 0
         texts = [notification.text for notification in notifier.due(at("09:00"))]
         session.commit()
-    assert texts[0].startswith("QUESTION 1 from Cap (Captain), about no specific item:")
-    assert texts[0].endswith("Reply to this message to answer.")
-    assert texts[1].startswith("READY FOR SIGN-OFF\nTask 1: Add greeting [awaiting_signoff]")
+    assert texts[0].startswith(
+        "Cap (Captain) needs a decision from you about no specific item (question 1):"
+    )
+    assert texts[0].endswith("Just reply to this message with your answer.")
+    assert texts[1].startswith(
+        "this one is ready for you to look over.\n\nTask 1: Add greeting [awaiting_signoff]"
+    )
     assert f"Pull request: {PR}" in texts[1]
     assert texts[1].endswith("/approve 1 to merge it, or /reject 1 <what to change>")
     assert texts[2].endswith("boom\n\n/retry 2 or /cancel 2")
@@ -382,7 +387,7 @@ def test_github_client_squash_merges_and_explains_refusals():
 
 
 def test_replan_command(engine, say):
-    say("Add a theme")
+    say("/request Add a theme")
     assert say("/replan 1") == "Not done: Request 1 is open; only failed ones are replanned"
     assert say("/replan") == "Not done: Usage: /replan <request id>"
 
@@ -441,27 +446,16 @@ def test_the_owner_adds_and_removes_rules_on_a_role(engine, say):
     assert say("/lesson-remove 1").startswith("Not done: There is no lesson 1")
 
 
-def test_a_plain_message_while_a_question_waits_says_it_was_not_taken_as_an_answer(
-    engine, ids, say
-):
-    question = ask_owner(engine, ids)
-    reply = say("22.x")
-    assert reply == (
-        "Sent to the Captain as request 1.\n"
-        "This was taken as a new request, not as an answer. Still waiting on you: "
-        f"question {question}.\n"
-        f"If you meant it as an answer, send /withdraw 1 and then /answer {question} <your answer>."
-    )
+def test_a_request_can_be_withdrawn_before_it_is_planned(engine, ids, say):
+    say("/request 22.x")
     assert say("/withdraw 1") == "Request 1 withdrawn."
     assert say("/withdraw 1").startswith("Not done: Request 1 has already been planned")
     assert say("/withdraw 99") == "Not done: Request 99 does not exist"
     assert get(engine, Directive, 1).detail == "Withdrawn by the owner"
-    assert say(f"/answer {question} Python") == f"Answered question {question}. The work resumes."
-    assert say("Add a greeting") == "Sent to the Captain as request 2."  # nothing waiting now
 
 
 def test_withdrawing_a_request_closes_the_captains_question_about_it(harness, engine, say):
-    say("22.x")
+    say("/request 22.x")
     harness.runner.script("Cap", '{"question": "What should I do with 22.x?"}')
     harness.drain()
     assert "Question 1 from Cap (Captain)" in say("/inbox")
@@ -472,7 +466,7 @@ def test_withdrawing_a_request_closes_the_captains_question_about_it(harness, en
 
 
 def test_the_captain_and_a_lead_can_say_there_is_nothing_to_do(harness, engine, ids, say):
-    say("Ignore my last message.")
+    say("/request Ignore my last message.")
     harness.runner.script("Cap", '{"decision": "none", "reason": "The owner withdrew it."}')
     say("/brief Alpha: Add the footer that is already there.")
     harness.runner.script("Lena", '{"decision": "none", "reason": "The footer already exists."}')
