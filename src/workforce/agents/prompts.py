@@ -357,17 +357,6 @@ def coaching_prompt(
     )
 
 
-def team_retraining_prompt(*, who: str, detail: str, drill: str, lesson: str, roster: str) -> str:
-    return _join(
-        "An agent got something wrong on real work, and the Coach has added a drill for it.",
-        f"Who: {who}\nWhat went wrong:\n{detail}",
-        f"The drill: {drill}\nIt guards against: {lesson}",
-        f"These members of your team do the same kind of job and have not taken it:\n{roster}",
-        "Name those who need to take the drill. Each one costs tokens, so name only those "
-        "you have reason to think would make the same mistake. An empty list is a fine answer.",
-    )
-
-
 def standard_prompt(*, standard: str, relayed_by: str, roles: str, files: str) -> str:
     return _join(
         f"{relayed_by} passes on this standing instruction from the owner, word for word:",
