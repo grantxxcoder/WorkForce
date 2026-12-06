@@ -6,19 +6,21 @@ from functools import partial
 from pathlib import Path
 
 from sqlalchemy import Engine
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from workforce.agents.policy import out_of_scope
-from workforce.agents.prompts import task_prompt
+from workforce.agents.prompts import run_refused_too_often, task_prompt
 from workforce.agents.protocol import WorkReport
 from workforce.agents.runner import AgentRequest
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.models import Project, Task, TaskStatus, pk
+from workforce.models import Agent, Project, RunJob, RunStatus, Task, TaskStatus, pk
 from workforce.packages import registry
 from workforce.packages import service as packages
 from workforce.packages.installer import PackageSpec
+from workforce.runs import service as runs
+from workforce.sandbox.client import Checks
 from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
 
@@ -42,6 +44,17 @@ class _PackageAsk:
 
 
 @dataclass(frozen=True)
+class _RunAsk:
+    name: str
+    args: str
+    minutes: int
+    cores: int
+    memory_gb: float
+    reason: str
+    checks: Checks
+
+
+@dataclass(frozen=True)
 class _Result:
     status: TaskStatus
     detail: str
@@ -49,6 +62,7 @@ class _Result:
     summary: str = ""
     question: str | None = None
     package: _PackageAsk | None = None
+    run: _RunAsk | None = None
     branch: str | None = None
     pr_url: str | None = None
 
@@ -177,6 +191,30 @@ class Execution:
             waiting = f"Waiting for a decision on package {wanted}"
             return _Result(TaskStatus.BLOCKED, waiting, cost, package=ask)
         signature = f"Task #{task.id}, by {actor.label}."
+        if report.status == "run":
+            checks = self._staff.checks_for(actor)
+            if not checks or not deps.runs_enabled:
+                return blocked("It asked for a run, but this agent has nothing it may run.")
+            changed = deps.git.changed_files(worktree)
+            problem = self._scope_problem(actor, task, changed)
+            if problem:
+                return blocked(problem)
+            # What it wrote is saved on its branch: the run uses it, and so does the agent
+            # when the task resumes.
+            if changed:
+                deps.git.commit_all(
+                    worktree,
+                    message=f"Work in progress on: {task.title}\n\n{signature}",
+                    author=actor.agent.name,
+                    email=f"{slug(actor.agent.name)}@workforce.invalid",
+                )
+            deps.git.push(worktree, branch, token=deps.tokens.token())
+            wanted_run = _RunAsk(
+                report.run_name.strip(), report.run_args.strip(), report.run_minutes,
+                report.run_cores, report.run_memory_gb, report.run_reason, checks,
+            )  # fmt: skip
+            waiting = f"Waiting for the run it asked for: {wanted_run.name} {wanted_run.args}"
+            return _Result(TaskStatus.BLOCKED, waiting.strip(), cost, run=wanted_run, branch=branch)
         description = f"{signature}\n\n{report.summary}"
         changed = deps.git.changed_files(worktree)
         if not changed and task.pr_url:
@@ -193,22 +231,9 @@ class Execution:
             )
         if not changed:
             return blocked(f"Agent made no changes. It said: {report.summary}")
-        protected = self._staff.protected_from(actor)
-        violations = out_of_scope(changed, actor.role.write_scope, protected)
-        if violations:
-            outside = out_of_scope(violations, actor.role.write_scope)
-            guarded = [path for path in violations if path not in outside]
-            reason = " ".join(
-                f"{what} were discarded: {', '.join(paths)}."
-                for what, paths in (
-                    ("Changes outside write scope", outside),
-                    ("Changes to protected files", guarded),
-                )
-                if paths
-            ).rstrip(".")
-            with session_scope(self._engine) as session:
-                incidents.report(session, pk(actor.agent), incidents.SCOPE, reason, task_id=task.id)
-            return blocked(reason)
+        problem = self._scope_problem(actor, task, changed)
+        if problem:
+            return blocked(problem)
 
         deps.git.commit_all(
             worktree,
@@ -228,6 +253,26 @@ class Execution:
         return _Result(
             TaskStatus.IN_QA, pr_url, cost, summary=report.summary, branch=branch, pr_url=pr_url
         )
+
+    def _scope_problem(self, actor: Actor, task: Task, changed: list[str]) -> str | None:
+        """Why these changes may not be kept, reported as an incident; or ``None``."""
+        protected = self._staff.protected_from(actor)
+        violations = out_of_scope(changed, actor.role.write_scope, protected)
+        if not violations:
+            return None
+        outside = out_of_scope(violations, actor.role.write_scope)
+        guarded = [path for path in violations if path not in outside]
+        reason = " ".join(
+            f"{what} were discarded: {', '.join(paths)}."
+            for what, paths in (
+                ("Changes outside write scope", outside),
+                ("Changes to protected files", guarded),
+            )
+            if paths
+        ).rstrip(".")
+        with session_scope(self._engine) as session:
+            incidents.report(session, pk(actor.agent), incidents.SCOPE, reason, task_id=task.id)
+        return reason
 
     def _record(self, assignment: _Assignment, result: _Result) -> None:
         task_id, agent, label = assignment.task.id, assignment.actor.agent, assignment.actor.label
@@ -256,3 +301,32 @@ class Execution:
                     reason=result.package.reason,
                     facts=result.package.facts,
                 )
+            if result.run is not None:
+                self._ask_for_run(session, agent, task, result.run)
+
+    @staticmethod
+    def _ask_for_run(session: Session, agent: Agent, task: Task, ask: _RunAsk) -> None:
+        asked = f"RUN REQUEST: {ask.name} {ask.args}".strip() + f"\nWhy: {ask.reason}"
+        if runs.refusals(session, pk(task)) >= runs.MAX_REFUSALS:
+            # Code has said no three times: now it is a decision for the Lead and above.
+            last = session.exec(
+                select(RunJob)
+                .where(RunJob.task_id == task.id, RunJob.status == RunStatus.REFUSED)
+                .order_by(col(RunJob.id).desc())
+            ).first()
+            why = last.detail if last else "it does not fit this machine"
+            ChainOfCommand(session).ask(agent, run_refused_too_often(asked, why), task_id=task.id)
+            return
+        runs.request_experiment(
+            session,
+            agent,
+            task,
+            branch=task.branch or "",
+            name=ask.name,
+            args=ask.args,
+            minutes=ask.minutes,
+            cores=ask.cores,
+            memory_gb=ask.memory_gb,
+            reason=ask.reason,
+            checks=ask.checks,
+        )

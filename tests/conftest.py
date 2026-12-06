@@ -168,6 +168,12 @@ def shorthand(model: type, text: str) -> dict | None:
             return {**base, "status": "package", "summary": "", "question": "",
                     "package_name": name, "package_version": version,
                     "package_reason": why}  # fmt: skip
+        if body.startswith("RUN:"):  # RUN: name args | minutes | cores | memory GB | why
+            what, minutes, cores, memory, why = (part.strip() for part in after("RUN:").split("|"))
+            name, _, args = what.partition(" ")
+            return {**base, "status": "run", "summary": "", "question": "", "run_name": name,
+                    "run_args": args, "run_minutes": int(minutes), "run_cores": int(cores),
+                    "run_memory_gb": float(memory), "run_reason": why}  # fmt: skip
         return {**base, "status": "done", "summary": body, "question": ""}
     if model is Verdict:
         if body.startswith("APPROVE"):

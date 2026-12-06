@@ -16,6 +16,7 @@ from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Te
 from workforce.owner import OwnerDesk
 from workforce.packages import service as packages
 from workforce.reports import signoff_reports, task_report
+from workforce.runs import service as runs
 from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
 from workforce.teams import active_teams
@@ -41,6 +42,8 @@ Reply to a question to answer it.
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
 /machine [share, such as 80%] - this machine, and how much of it agents may use
+/runs - what is running and waiting in the factory, with time and resource estimates
+/run cancel|first <number> - take a waiting run out, or put it at the front
 /packages - packages agents asked for and where each request stands
 /package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
@@ -110,6 +113,8 @@ class OwnerCommands:
             "/retrain": self._retrain,
             "/style": self._style,
             "/machine": self._machine,
+            "/runs": lambda _: runs.report(self._session),
+            "/run": self._run,
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
             "/lesson-add": self._lesson_add,
@@ -205,6 +210,18 @@ class OwnerCommands:
             except ValueError as exc:
                 raise CommandError(str(exc)) from exc
         return machine.describe(machine.profile(), machine.share(self._session))
+
+    def _run(self, argument: str) -> str:
+        usage = "/run cancel|first <number>"
+        action, number = [*argument.split(maxsplit=1), "", ""][:2]
+        job_id = _id_only(number.lstrip("#"), usage)
+        if action == "cancel":
+            job = runs.cancel(self._session, job_id)
+            return f"Run {job.id} ({job.name}) is cancelled. The agent who asked has been told."
+        if action == "first":
+            job = runs.move_first(self._session, job_id)
+            return f"Run {job.id} ({job.name}) goes next in its lane."
+        raise CommandError(usage)
 
     def _style(self, argument: str) -> str:
         if not argument:

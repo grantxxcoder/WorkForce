@@ -39,10 +39,25 @@ class Reply(BaseModel):
 class WorkReport(Reply):
     """A worker's report on an assigned task."""
 
-    status: Literal["done", "question", "package"] = Field(
+    status: Literal["done", "question", "package", "run"] = Field(
         description='"done" if you completed the task; "question" if you cannot proceed '
         'without guessing and need an answer first; "package" if the task cannot be done '
-        "without a package the project does not have."
+        'without a package the project does not have; "run" if you need something run '
+        "that is too long to wait for, such as an experiment: the task waits for its result."
+    )
+    run_name: str = Field(default="", description="When status is run: which command to run.")
+    run_args: str = Field(
+        default="", description="When status is run: its arguments, such as a script and options."
+    )
+    run_minutes: int = Field(
+        default=0, description="When status is run: how many minutes you expect it to take."
+    )
+    run_cores: int = Field(default=1, description="When status is run: cores it needs.")
+    run_memory_gb: float = Field(
+        default=1.0, description="When status is run: memory it needs, in GB."
+    )
+    run_reason: str = Field(
+        default="", description="When status is run: what the result will tell you."
     )
     package_name: str = Field(
         default="",
@@ -81,6 +96,14 @@ class WorkReport(Reply):
             self._require(problem is None, problem or "")
             return self._require(
                 bool(self.package_reason.strip()), "status is package but the reason is missing"
+            )
+        if self.status == "run":
+            self._require(bool(self.run_name.strip()), "status is run but run_name is empty")
+            self._require(self.run_minutes >= 1, "status is run but run_minutes is not given")
+            self._require(self.run_cores >= 1, "run_cores must be at least 1")
+            self._require(self.run_memory_gb > 0, "run_memory_gb must be more than 0")
+            return self._require(
+                bool(self.run_reason.strip()), "status is run but the reason is missing"
             )
         return self._require(bool(self.summary.strip()), "summary is empty")
 

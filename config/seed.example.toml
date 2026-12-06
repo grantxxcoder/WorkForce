@@ -24,6 +24,9 @@ default_branch = "main"   # must match the repo's default branch
 # [projects.checks]
 # test = ".venv/bin/python -m pytest -q"
 # lint = ".venv/bin/ruff check ."
+# A command with {args} is one agents may ask the run queue for, with their own
+# arguments: this lets them run a script they wrote as an experiment.
+# python = ".venv/bin/python {args}"
 
 [[teams]]
 name = "GymGrowth Dev"

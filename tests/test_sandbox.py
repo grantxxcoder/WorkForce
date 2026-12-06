@@ -173,14 +173,20 @@ def test_agents_are_told_what_they_can_run(engine):
         role = session.get_one(Role, ada.role_id)
     role.allowed_tools = [*role.allowed_tools, "Run"]
 
-    def prompt(checks: list[str]) -> str:
-        return build_system_prompt(ada, role, agent_notes="", team_notes="", checks=checks)
+    def prompt(checks: dict[str, str]) -> str:
+        return build_system_prompt(
+            ada, role, agent_notes="", team_notes="", checks=Checks(commands=checks)
+        )
 
-    told = prompt(["build", "lint"])
+    told = prompt({"build": "npm run build", "lint": "npm run lint", "python": "python {args}"})
     assert "Edit, Write. They work on files" in told  # Run is described separately
     assert "run_check, which runs one of the project's checks" in told
     assert "by name: build, lint." in told
-    assert "run_check" not in prompt([]).split("How this workplace runs")[0]
+    # Longer runs and experiments are asked for, not waited on.
+    assert 'set status to "run"' in told and "- python: runs `python {args}`" in told
+    assert "a run is stopped at twice its estimate" in told
+    assert "run_check" not in prompt({}).split("How this workplace runs")[0]
+    assert 'status to "run"' not in prompt({})
 
 
 # ------------------------------------------------------------------ end to end

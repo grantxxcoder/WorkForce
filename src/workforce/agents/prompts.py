@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from workforce.agents.policy import RUN_TOOL
 from workforce.agents.protocol import MAX_CHECKS, RULE_HELP
 from workforce.models import Agent, Role, Task
+from workforce.sandbox.client import Checks
 
 _STANDING_RULES = """\
 Standing rules:
@@ -52,7 +53,7 @@ def build_system_prompt(
     agent_notes: str,
     team_notes: str,
     lessons: Sequence[str] = (),
-    checks: Sequence[str] = (),
+    checks: Checks | None = None,
     owner_style: str = "",
     protected: Sequence[str] = (),
     all_protected: Sequence[str] = (),
@@ -103,7 +104,7 @@ def _describe_protected(role: Role, protected: Sequence[str], everything: Sequen
     )
 
 
-def _describe_tools(role: Role, checks: Sequence[str] = ()) -> str:
+def _describe_tools(role: Role, checks: Checks | None = None) -> str:
     if not role.allowed_tools:
         return (
             "You have no tools. You cannot open files, inspect repositories or run anything; "
@@ -116,11 +117,31 @@ def _describe_tools(role: Role, checks: Sequence[str] = ()) -> str:
     )
     if RUN_TOOL not in role.allowed_tools or not checks:
         return described
+    if checks.plain:
+        described += (
+            "\nYou also have run_check, which runs one of the project's checks on your "
+            f"checkout by name: {', '.join(sorted(checks.plain))}. It has no internet and you "
+            "cannot run anything else with it. Run the checks that apply before you report, "
+            "and report what they actually returned. If a check fails for a reason outside "
+            "your task, say so."
+        )
+    return f"{described}\n{_describe_runs(checks)}"
+
+
+def _describe_runs(checks: Checks) -> str:
+    """How to ask for a run that is too long to wait for, such as an experiment."""
+    choices = [f"- {name}: runs `{text}`" for name, text in sorted(checks.with_arguments.items())]
+    choices += [f"- {name}: takes no arguments" for name in sorted(checks.plain)]
     return (
-        f"{described}\nYou also have run_check, which runs one of the project's checks on "
-        f"your checkout by name: {', '.join(checks)}. It has no internet and you cannot run "
-        "anything else. Run the checks that apply before you report, and report what they "
-        "actually returned. If a check fails for a reason outside your task, say so."
+        "Anything that takes longer than a couple of minutes, and every experiment, goes "
+        'through the run queue instead. Write whatever it needs, then set status to "run" and '
+        "say which of these to run, with what arguments, how many minutes you expect it to "
+        "take, and how many cores and how much memory it needs:\n" + "\n".join(choices) + "\n"
+        "Your files are saved and the task waits. When the run is over you are given its "
+        "exit code, how long it took and the last part of what it printed, so make it print "
+        "the numbers you need. Your estimate matters: a run is stopped at twice its "
+        "estimate, and one that cannot fit this machine is refused. Earlier runs of the same "
+        "thing correct your estimate. Ask for the smallest run that answers the question."
     )
 
 
@@ -149,6 +170,16 @@ def task_prompt(task: Task, clarifications: Clarifications, feedback: list[str])
         'project does not have, change nothing and set status to "package": name it, give one '
         "exact version, and say why what the project already has will not do. Ask only when "
         "there is no reasonable way without it.",
+    )
+
+
+def run_refused_too_often(asked: str, problem: str) -> str:
+    """What goes up the chain when an agent's runs keep being refused."""
+    return (
+        f"I need this run for my task and it cannot be done on this machine.\n{asked}\n"
+        f"It was refused because {problem}. Smaller versions were refused too or would not "
+        "give a meaningful result. Should the experiment be dropped, or kept for a bigger "
+        "machine?"
     )
 
 
