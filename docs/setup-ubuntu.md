@@ -444,8 +444,9 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
   `/leads` lists who they are. A Lead can take work for their own team.
 - **The thread is remembered** for a couple of hours, so "and make it blue" makes sense
   after "change the home page".
-- **Dropping a task:** "drop task 15" or "forget the comments task" cancels it there and
-  then, and it leaves your inbox. `/cancel <task id>` does the same.
+- **Dropping a task:** "drop task 15", or just "drop it" when one task is blocked, cancels
+  it at once by code: no agent is asked and it leaves your inbox. Said less plainly, the
+  Captain works out which task you mean, or asks. `/cancel <task id>` does the same.
 - **Answers in passing count.** If a question is waiting for you and what you say settles
   it, it is passed on.
 - **What you are told.** What you need to know: what looks promising and what does not,

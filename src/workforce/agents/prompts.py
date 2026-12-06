@@ -373,7 +373,8 @@ def chat_prompt(
         '- "machine": he says how much of the machine may be used.\n'
         '- "cancel": he says to drop, cancel or forget one task. Give its number. It is '
         "cancelled the moment you reply, by the system, so say it is done, not that you "
-        "will tell someone. If you cannot tell which task he means, ask.\n"
+        'will tell someone. If you cannot tell which task he means, ask. Never use "request" '
+        "to drop a task: that makes new work instead of ending it.\n"
         '- "none": anything else. If you are not sure what he means, ask him; never guess.',
     )
 
