@@ -23,8 +23,8 @@ def test_task_lifecycle_through_the_api(api, ids):
     assert board["columns"]["backlog"] == []
 
     detail = api.get(f"/tasks/{task_id}").json()
-    assert detail["assignee"] == "Ada (Engineer)"
-    assert detail["events"][1]["detail"] == "Ada (Engineer)"
+    assert detail["assignee"] == "Engineer 1"
+    assert detail["events"][1]["detail"] == "Engineer 1"
     assert [event["kind"] for event in detail["events"]] == ["created", "assigned", "status"]
 
 
@@ -49,12 +49,12 @@ def test_empty_title_is_rejected(api, ids):
 def test_listings(api):
     labels = [entry["label"] for entry in api.get("/agents").json()]
     assert labels == [
-        "Ada (Engineer)",
-        "Bo (Engineer)",
-        "Cy (Engineer)",
+        "Engineer 1",
+        "Engineer 2",
+        "Engineer",
         "Cap (Captain)",
         "Lena (Lead)",
-        "Quinn (QA)",
+        "QA",
     ]
     assert [team["name"] for team in api.get("/teams").json()] == ["Alpha", "Beta"]
     assert api.get("/health").json() == {"status": "ok"}
@@ -112,7 +112,7 @@ def test_questions_show_who_asked_whom_with_roles(api, engine, ids):
 
     listed = api.get("/questions").json()
     assert [(q["asker"], q["recipient"]) for q in listed] == [
-        ("Ada (Engineer)", "Lena (Lead)"),
+        ("Engineer 1", "Lena (Lead)"),
         ("Cap (Captain)", "owner"),
     ]
     assert [q["about"] for q in listed] == ["no specific item", "no specific item"]

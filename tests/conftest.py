@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -232,9 +231,8 @@ class ScriptedRunner:
         self.scripts.setdefault(agent, []).extend(steps)
 
     def run(self, request: AgentRequest) -> AgentOutcome:
-        match = re.match(r"You are (\w+),", request.system_prompt)
-        assert match, request.system_prompt
-        name = match.group(1)
+        name = request.agent
+        assert name, request.system_prompt
         self.calls.append((name, request))
         steps = self.scripts.get(name)
         assert steps, f"{name} was run but has no scripted reply left:\n{request.prompt}"

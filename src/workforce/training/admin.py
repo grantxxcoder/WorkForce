@@ -4,7 +4,7 @@ from sqlmodel import Session, col, select
 
 from workforce.board.service import BoardError, NotFoundError
 from workforce.chain import ChainOfCommand
-from workforce.labels import OWNER, agent_label
+from workforce.labels import OWNER, agent_label, agents_called
 from workforce.models import (
     Agent,
     CoachDrill,
@@ -32,13 +32,14 @@ def report_incident(
     agent = _agent(session, agent_name)
     incident = incidents.report(session, pk(agent), incidents.REPORTED, what, task_id=task_id)
     if incident is None:
-        raise BoardError(f"Nothing filed: {agent.name} is the Coach, or this is already waiting")
+        raise BoardError("Nothing filed: that is the Coach, or this is already waiting")
     return incident
 
 
 def retrain(session: Session, agent_name: str, drill_key: str, condition: str = "") -> Retraining:
     """Make an agent take a drill again, optionally adding a condition to its role first."""
-    agent, drill = _agent(session, agent_name), _drill(session, drill_key)
+    drill = _drill(session, drill_key)
+    agent = _agent(session, agent_name, owing=pk(drill))
     if condition.strip():
         incidents.add_lesson(session, agent.role_id, pk(drill), condition)
     return enrol(session, pk(drill), pk(agent), ordered_by=OWNER)
@@ -123,7 +124,7 @@ def _result(session: Session, retraining: Retraining, drill: CoachDrill) -> str:
     if status is RetrainingStatus.PASSED:
         return f"{who}: PASSED ({by})"
     if status is RetrainingStatus.FAILED:
-        name = who.split(" ")[0]
+        name = f'"{who.split(" (")[0]}"'
         return (
             f"{who}: FAILED after {retraining.rounds} of {MAX_ROUNDS} rounds: "
             f"{_short(retraining.detail)}\n"
@@ -153,11 +154,20 @@ def _reviews(session: Session, drill: CoachDrill) -> list[TeamReview]:
     return list(session.exec(query.order_by(col(TeamReview.id))))
 
 
-def _agent(session: Session, name: str) -> Agent:
-    agent = session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()
-    if agent is None:
-        raise NotFoundError(f"There is no agent called {name!r}")
-    return agent
+def _agent(session: Session, name: str, owing: int | None = None) -> Agent:
+    """Whoever the words mean. Several people can share a role: the one who failed the
+    drill named by ``owing`` is preferred; otherwise any holder will do, as training is
+    by role."""
+    found = agents_called(session, name)
+    if not found:
+        raise NotFoundError(f"There is nobody called {name!r}")
+    if owing is not None:
+        failed = select(Retraining.agent_id).where(
+            Retraining.drill_id == owing, Retraining.status == RetrainingStatus.FAILED
+        )
+        behind = set(session.exec(failed))
+        found = [agent for agent in found if agent.id in behind] or found
+    return found[0]
 
 
 def _drill(session: Session, key: str) -> CoachDrill:
@@ -199,3 +209,7 @@ def remove_lesson(session: Session, lesson_id: int) -> Lesson:
         raise NotFoundError(f"There is no lesson {lesson_id}; see the list of lessons")
     session.delete(lesson)
     return lesson
+
+
+def is_drill(session: Session, key: str) -> bool:
+    return session.exec(select(CoachDrill).where(CoachDrill.key == key)).first() is not None

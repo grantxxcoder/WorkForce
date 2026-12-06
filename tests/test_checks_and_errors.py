@@ -137,7 +137,7 @@ def test_qa_tells_the_owner_what_to_check_himself(harness):
         assert "  2. Press Esc; the tour closes\n\n/approve 1" in announcement
     # The pull request description carries the same list, as boxes to tick.
     assert harness.pulls[-1]["body"] == (
-        "Task #1, by Ada (Engineer).\n\nAdded the tour button.\n\n## To check yourself\n"
+        "Task #1, by Engineer 1.\n\nAdded the tour button.\n\n## To check yourself\n"
         "- [ ] Open the home page and click Take a tour\n- [ ] Press Esc; the tour closes"
     )
 

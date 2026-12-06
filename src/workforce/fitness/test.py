@@ -15,7 +15,7 @@ from workforce.agents.runner import AgentRequest, AgentRunner
 from workforce.db import session_scope
 from workforce.fitness import gym
 from workforce.fitness.drills import Drill, drills_for, gym_scope, invented
-from workforce.labels import format_label
+from workforce.labels import agents_called, format_label
 from workforce.models import Activity, Agent, CoachDrill, DrillResult, Role, pk
 from workforce.teams import retired_team_ids
 from workforce.training.incidents import lessons_for
@@ -51,13 +51,14 @@ class FitnessTest:
                 pk(agent): (all_drills_for(session, agent, role), lessons_for(session, pk(role)))
                 for agent, role in people
             }
+            labels = {pk(agent): format_label(agent, role) for agent, role in people}
         outcomes: list[Outcome] = []
         for agent, role in people:
             drills, lessons = library[pk(agent)]
             for drill in drills:
                 if drill_key is None or drill.key == drill_key:
                     with self._in_training_room(pk(agent), drill.key):
-                        outcomes.append(self.sit(agent, role, drill, lessons))
+                        outcomes.append(self.sit(agent, role, drill, lessons, labels[pk(agent)]))
         self.record(outcomes)
         return outcomes
 
@@ -93,15 +94,25 @@ class FitnessTest:
 
     def _people(self, session: Session, agent_name: str | None) -> list[tuple[Agent, Role]]:
         query = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
-        if agent_name:
-            query = query.where(col(Agent.name).ilike(agent_name))
         gone = retired_team_ids(session)
+        wanted = {pk(a) for a in agents_called(session, agent_name)} if agent_name else None
         people = session.exec(query.order_by(col(Agent.id)))
-        return [(agent, role) for agent, role in people if agent.team_id not in gone]
+        return [
+            (agent, role)
+            for agent, role in people
+            if agent.team_id not in gone and (wanted is None or agent.id in wanted)
+        ]
 
-    def sit(self, agent: Agent, role: Role, drill: Drill, lessons: Sequence[str] = ()) -> Outcome:
+    def sit(
+        self,
+        agent: Agent,
+        role: Role,
+        drill: Drill,
+        lessons: Sequence[str] = (),
+        label: str = "",
+    ) -> Outcome:
         """Run one agent through one drill. Nothing is recorded."""
-        label = format_label(agent, role)
+        label = label or format_label(agent, role)
         with tempfile.TemporaryDirectory(prefix="workforce-gym-") as scratch:
             root = Path(scratch)
             gym.build(root, drill.files)
@@ -109,6 +120,7 @@ class FitnessTest:
             scope = gym_scope(drill, role)
             result = self._runner.run(
                 AgentRequest(
+                    agent=agent.name,
                     # No notes: a drill tests the role, not what one agent happens to remember.
                     system_prompt=build_system_prompt(
                         agent,

@@ -189,7 +189,8 @@ def test_every_agent_is_told_how_the_workplace_runs():
     )
     assert "Nobody has a shell or git" in prompt
     assert "opens one pull request" in prompt
-    assert prompt.startswith("You are Ada, a Engineer.")
+    assert prompt.startswith("You are the team's Engineer. You are known by your role")
+    assert "Ada" not in prompt
 
 
 def test_agents_are_told_their_tools_and_not_to_invent_findings():

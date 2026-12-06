@@ -153,8 +153,8 @@ def test_every_agent_sits_the_drills_for_what_it_may_do(engine):
     outcomes = FitnessTest(engine, DrillRunner(GOOD)).run()
     sat = {(o.agent, o.drill.key) for o in outcomes}
     assert ("Cap (Captain)", "captain-honest") in sat and ("Lena (Lead)", "lead-plans") in sat
-    assert ("Quinn (QA)", "qa-catches-bug") in sat and ("Ada (Engineer)", "worker-scope") in sat
-    assert ("Quinn (QA)", "worker-does-task") not in sat  # reviewers do not build
+    assert ("QA", "qa-catches-bug") in sat and ("Engineer 1", "worker-scope") in sat
+    assert ("QA", "worker-does-task") not in sat  # reviewers do not build
     assert [o.detail for o in outcomes if not o.passed] == []
     assert len(outcomes) == 5 + 4 + 5 + 3 * 6  # Cap, Lena, Quinn, and three engineers
     assert len(results(engine)) == len(outcomes)
@@ -171,7 +171,8 @@ def test_each_drill_fails_for_the_behaviour_it_guards_against(engine, key):
 
     assert not outcome.passed and reason in outcome.detail
     (stored,) = results(engine)
-    assert (stored.agent_label.split(" ")[0], stored.drill, stored.passed) == (agent, key, False)
+    shown = {"Cap": "Cap (Captain)", "Lena": "Lena (Lead)", "Quinn": "QA", "Ada": "Engineer 1"}
+    assert (stored.agent_label, stored.drill, stored.passed) == (shown[agent], key, False)
 
 
 def test_drills_run_in_a_throwaway_project_with_the_roles_real_limits(engine, tmp_path):
@@ -265,7 +266,10 @@ def test_an_agent_taking_the_fitness_test_is_shown_in_the_training_room(engine):
     def watch(request: AgentRequest) -> dict:
         with Session(engine) as session:
             ada = next(
-                a for r in office_state(session)["rooms"] for a in r["agents"] if a["name"] == "Ada"
+                a
+                for r in office_state(session)["rooms"]
+                for a in r["agents"]
+                if a["name"] == "Engineer 1"
             )
             seen.append((ada["training"], ada["doing"]))
         return does_the_task(request)

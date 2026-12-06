@@ -203,7 +203,7 @@ def test_an_experiment_is_queued_run_on_the_agents_code_and_its_result_resumes_t
     assert "0 item(s)" in say(lab, "/status"), "a task waiting on its run needs nothing from you"
     listed = say(lab, "/runs")
     assert "In use: 0 of 2 cores, 0 of 8 GB (50% of a machine with 4 cores and 16 GB)." in listed
-    assert "#1 python [medium] for Ada (Engineer): waiting, about 5 min (best guess)" in listed
+    assert "#1 python [medium] for Engineer 1: waiting, about 5 min (best guess)" in listed
 
     assert lab.queue_tick() == 1
     (cwd, command, limits, had_script) = lab.sandbox.ran[0]
@@ -400,7 +400,7 @@ def test_the_factory_knows_what_is_running_waiting_and_overloaded(lab):
     assert [view["id"] for view in state["running"]] == [1]
     waiting = state["queued"][0]
     assert (waiting["agent"], waiting["team"], waiting["size"]) == (
-        "Bo (Engineer)",
+        "Engineer 2",
         "Alpha",
         "medium",
     )

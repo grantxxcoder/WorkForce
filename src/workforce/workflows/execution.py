@@ -134,6 +134,7 @@ class Execution:
             run = self._staff.run(
                 actor,
                 AgentRequest(
+                    agent=actor.agent.name,
                     system_prompt=self._staff.system_prompt(actor),
                     prompt=assignment.prompt,
                     worktree=worktree,
@@ -207,7 +208,7 @@ class Execution:
                 deps.git.commit_all(
                     worktree,
                     message=f"Work in progress on: {task.title}\n\n{signature}",
-                    author=actor.agent.name,
+                    author=actor.label,
                     email=f"{slug(actor.agent.name)}@workforce.invalid",
                 )
             deps.git.push(worktree, branch, token=deps.tokens.token())
@@ -240,7 +241,7 @@ class Execution:
         deps.git.commit_all(
             worktree,
             message=f"{task.title}\n\n{signature}",
-            author=actor.agent.name,
+            author=actor.label,
             email=f"{slug(actor.agent.name)}@workforce.invalid",
         )
         deps.git.push(worktree, branch, token=deps.tokens.token())

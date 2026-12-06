@@ -103,8 +103,8 @@ def test_directive_flows_down_and_work_flows_back_up_through_review(harness):
     # Governance: who could do what.
     captain, lead_plan, *_ = runner.requests_for("Cap") + runner.requests_for("Lena")
     assert captain.allowed_tools == [] and "Alpha: a code team" in captain.prompt
-    assert lead_plan.write_scope == [] and "Ada (Engineer)" in lead_plan.prompt
-    assert "Quinn (QA)" in lead_plan.prompt and "do not give them build tasks" in lead_plan.prompt
+    assert lead_plan.write_scope == [] and "Engineer 1" in lead_plan.prompt
+    assert "QA" in lead_plan.prompt and "do not give them build tasks" in lead_plan.prompt
     qa_first = runner.requests_for("Quinn")[0]
     assert qa_first.write_scope == [] and "+hello" in qa_first.prompt
     # Memory: the Lead's team note reaches teammates on their later runs.
@@ -152,7 +152,7 @@ def test_a_question_climbs_to_the_owner_and_the_answer_comes_back_down(harness, 
     ]
     lead_answering = runner.requests_for("Lena")[1]
     assert (
-        "Ada (Engineer) reports to you" in lead_answering.prompt
+        "Engineer 1 reports to you" in lead_answering.prompt
         and "Add a farewell" in lead_answering.prompt
     )
     with Session(harness.engine) as session:
@@ -327,11 +327,24 @@ def test_reviewers_cannot_be_given_tasks(harness, ids):
 
     with Session(harness.engine) as session:
         failed = OwnerDesk(session).inbox().failed_briefs
-        assert "Quinn (QA), who only reviews" in failed[0].detail
+        assert "QA, who only reviews" in failed[0].detail
         assert session.exec(select(Task)).all() == []  # nothing from a refused plan is kept
     plan_prompt = harness.runner.requests_for("Lena")[0]
     assert "reviewers take no tasks" in plan_prompt.prompt
     assert "Nobody creates or assigns review tasks" in plan_prompt.system_prompt
+
+
+def test_a_lead_sees_workers_by_role_and_assigns_them_that_way(harness, ids):
+    harness.runner.script("Lena", plan(("Add greeting", "Engineer 2")))
+    owner(harness, lambda desk: desk.brief_team(ids.alpha, "Add a greeting"))
+    harness.dispatcher.tick()
+    harness.dispatcher.wait_idle()
+
+    roster = harness.runner.requests_for("Lena")[0].prompt
+    assert "- Engineer 1:" in roster and "- Engineer 2:" in roster and "- QA:" in roster
+    assert "Ada" not in roster and "Bo" not in roster
+    with Session(harness.engine) as session:
+        assert session.exec(select(Task)).one().assignee_id == ids.bo
 
 
 def test_every_run_is_recorded_word_for_word(harness, ids):
@@ -345,8 +358,8 @@ def test_every_run_is_recorded_word_for_word(harness, ids):
     with Session(harness.engine) as session:
         entries = list(session.exec(select(Transcript).order_by(Transcript.id)))
     assert [(e.agent_label, e.about) for e in entries] == [
-        ("Ada (Engineer)", f"task:{task_id}"),
-        ("Quinn (QA)", f"qa:{task_id}"),
+        ("Engineer 1", f"task:{task_id}"),
+        ("QA", f"qa:{task_id}"),
         ("Lena (Lead)", f"approval:{task_id}"),
     ]
     assert json.loads(entries[0].reply) == {
@@ -424,7 +437,7 @@ def test_a_rework_that_only_corrects_the_report_goes_back_to_review(harness, ids
     assert (task.status, task.review_rounds) == (S.AWAITING_SIGNOFF, 1)
     assert task.summary == "Adds a tour with 10 steps."
     assert harness.pulls[-1] == {
-        "body": f"Task #{task_id}, by Ada (Engineer).\n\nAdds a tour with 10 steps."
+        "body": f"Task #{task_id}, by Engineer 1.\n\nAdds a tour with 10 steps."
     }
     assert "Adds a tour with 10 steps." in runner.requests_for("Quinn")[1].prompt
     assert git(harness.remote, "show", f"{task.branch}:src/tour.py") == "hello\n"  # untouched

@@ -175,7 +175,7 @@ class PlannedTask(BaseModel):
 
     title: str = Field(description="A short title; it becomes the pull request title.")
     description: str = Field(description="Precisely what the files must contain when done.")
-    assignee: str = Field(description="The name of exactly one worker on your team.")
+    assignee: str = Field(description="Exactly one worker on your team, as the roster lists them.")
 
 
 class PackageDecision(Reply):
