@@ -146,6 +146,8 @@ class Execution:
                     checks=self._staff.checks_for(actor),
                     protected=self._staff.protected_from(actor),
                     add_package=assignment.package,
+                    web=actor.role.internet,
+                    web_domains=tuple(actor.role.web_domains),
                 ),
                 WorkReport,
                 about=f"task:{task.id}",

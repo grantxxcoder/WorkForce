@@ -22,6 +22,7 @@ from workforce.agents.policy import (
     REPLY_TOOL,
     RUN_TOOL,
     RUN_TOOL_CALL,
+    WEB_FETCH_TOOL,
     WEB_TOOL,
     check_tool_call,
     unsupported_tools,
@@ -47,6 +48,8 @@ class AgentRequest:
     protected: tuple[str, ...] = ()  # project files this agent may not change
     add_package: PackageSpec | None = None  # the approved package this task is to add
     web_search: bool = False  # for deciding on a package request only
+    web: bool = False  # the role may search the web and read pages
+    web_domains: tuple[str, ...] = ()  # if any: the only sites whose pages it may read
 
 
 @dataclass(frozen=True)
@@ -91,9 +94,12 @@ class ClaudeAgentRunner:
             describe = f"Add {request.add_package} to {files}."
             own_tools.append(tool("add_package", describe, {})(adder))
             granted.append(ADD_PACKAGE_CALL)
-        if request.web_search:
+        if request.web_search or request.web:
             builtin.append(WEB_TOOL)
             granted.append(WEB_TOOL)
+        if request.web:
+            builtin.append(WEB_FETCH_TOOL)
+            granted.append(WEB_FETCH_TOOL)
         allowed = [*builtin, REPLY_TOOL, *([RUN_TOOL_CALL] if can_run else [])]
         allowed += [name for name in granted if name not in allowed]
         servers: dict[str, Any] = {}
@@ -196,6 +202,7 @@ def _path_guard(request: AgentRequest, can_run: bool = False, granted: tuple[str
             can_run=can_run,
             protected=request.protected,
             granted=granted,
+            web_domains=request.web_domains,
         )
         if reason is None:
             return {}

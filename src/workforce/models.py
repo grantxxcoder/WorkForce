@@ -95,7 +95,9 @@ class Role(SQLModel, table=True):
     escalation_rules: str = ""
     allowed_tools: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     write_scope: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    internet: bool = False
+    internet: bool = False  # may search the web and read public pages
+    # If any: the only sites whose pages it may read, such as "arxiv.org". Empty: any.
+    web_domains: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     can_review: bool = False
     config_editor: bool = False  # may change the project's protected files
     model: str

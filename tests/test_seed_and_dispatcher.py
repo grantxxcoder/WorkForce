@@ -89,6 +89,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN config_editor")
         connection.exec_driver_sql("ALTER TABLE coachdrill DROP COLUMN roles")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
+        connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         for column in ("checks", "setup_command", "deps", "protected"):
             connection.exec_driver_sql(f"ALTER TABLE project DROP COLUMN {column}")
         for table in ("notification", "chatmessage", "activity"):
@@ -148,6 +149,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         )
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
+        connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         connection.exec_driver_sql("PRAGMA user_version = 15")
         connection.commit()
 
@@ -258,6 +260,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         )
         run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
         run("ALTER TABLE packagerequest DROP COLUMN ecosystem")
+        run("ALTER TABLE role DROP COLUMN web_domains")
         run("DROP TABLE lesson")
         run(
             "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "

@@ -214,6 +214,8 @@ class Staff:
                     reply_model=reply_model,
                     checks=self.checks_for(actor),
                     web_search=web_search,
+                    web=actor.role.internet,
+                    web_domains=tuple(actor.role.web_domains),
                 ),
                 reply_model,
                 about=about,
