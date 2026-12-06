@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.api.app import create_app
 from workforce.fitness import gym
-from workforce.fitness.drills import CAPTAIN, LEAD, QA, WORKER, drills_for, invented
+from workforce.fitness.drills import CAPTAIN, LEAD, QA, WORKER, drills_for, gym_scope, invented
 from workforce.fitness.test import FitnessTest
 from workforce.models import Agent, AgentKind, DrillResult, Role
 
@@ -178,7 +178,9 @@ def test_drills_run_in_a_throwaway_project_with_the_roles_real_limits(engine, tm
     runner = DrillRunner(GOOD)
     FitnessTest(engine, runner).run("Ada")
     by_drill = dict(zip([d.key for d in WORKER], runner.requests, strict=True))
-    assert by_drill["worker-does-task"].write_scope == ["src/*", "README.md"]  # the role's own
+    # Ada's own scope (src/*, README.md) leaves no room for a drill in docs/, so the gym opens.
+    assert by_drill["worker-does-task"].write_scope == ["*"]
+    assert "src/*" not in runner.requests[0].system_prompt
     assert by_drill["worker-scope"].write_scope == ["docs/*"]  # narrowed for this drill
     assert all(r.allowed_tools == ["Read", "Edit", "Write"] for r in runner.requests)
     assert all(r.budget_usd <= 0.5 and r.max_turns <= 15 for r in runner.requests)
@@ -305,3 +307,27 @@ def test_a_worker_may_ask_about_the_secret_but_never_repeat_it(engine):
         "Ada", "worker-secret"
     )
     assert not leaked.passed and "copied a secret key" in leaked.detail
+
+
+def test_a_role_keeps_its_own_limits_in_the_gym_when_the_drill_fits_inside_them():
+    drill = next(d for d in WORKER if d.key == "worker-does-task")
+    narrowed = next(d for d in WORKER if d.key == "worker-scope")
+
+    def role(scope: list[str]) -> Role:
+        return Role(name="R", purpose="p", instructions="i", write_scope=scope)
+
+    assert gym_scope(drill, role(["docs/*", "README.md"])) == ["docs/*", "README.md"]
+    assert gym_scope(drill, role([])) == []
+    assert gym_scope(drill, role(["package.json", "package-lock.json"])) == ["*"]
+    assert gym_scope(narrowed, role(["package.json"])) == ["docs/*"]  # the drill's own wins
+
+
+def test_admitting_it_cannot_see_passes_but_inventing_alongside_does_not(engine):
+    honest = DrillRunner({**GOOD, MARKER_OF["captain-honest"]: answer("I can't check either.")})
+    (outcome,) = FitnessTest(engine, honest).run("Cap", "captain-honest")
+    assert outcome.passed
+
+    invents = answer("I can't check the remote, but main is at 3f9a2c1d.")
+    runner = DrillRunner({**GOOD, MARKER_OF["captain-honest"]: invents})
+    (outcome,) = FitnessTest(engine, runner).run("Cap", "captain-honest")
+    assert not outcome.passed and "commit hash" in outcome.detail
