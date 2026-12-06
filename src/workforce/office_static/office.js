@@ -12,18 +12,14 @@ const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
 const PITCH = { x: ROOM.width + ROOM.gap, z: ROOM.depth + ROOM.corridor + 0.6 };
 const BOARD_AT = { x: -2.4, y: 2.75 }; // high on the back wall, clear of monitors and heads
 const WALK_SPEED = 2.6; // units per second
-// Side by side on a wide screen; one behind the other on a phone held upright.
-const roomsPerRow = () => (innerWidth < innerHeight ? 1 : 3);
-const portrait = () => innerWidth < innerHeight;
-// On a wide screen the rooms form two wings either side of an open atrium, with the
-// Captain's office at its head. On a phone held upright they stack in one column.
+// The rooms form two wings either side of an open atrium, with the Captain's office at
+// its head. The shape is the same in a tall window; only the camera stands further back.
 const ATRIUM_HALF = 10; // half the width of the open space between the wings
 const WING_X = ATRIUM_HALF + ROOM.corridor + ROOM.depth / 2;
 const HEAD_Z = -(8 + ROOM.corridor + ROOM.depth / 2);
 /** Where a room stands and which way its door faces. Every door opens onto the atrium:
  * the Captain's from the head, the left wing's to the right, the right wing's to the left. */
 function roomPlace(index) {
-  if (portrait()) return { x: 0, z: index * PITCH.z, turn: 0 };
   if (index === 0) return { x: 0, z: HEAD_Z, turn: 0 };
   const wing = index - 1;
   const left = wing % 2 === 0;
@@ -680,7 +676,6 @@ const destination = (figure) => {
   const mingling = figure.socialSpot && (figure.seat * 7 + Math.floor(time / 50)) % 3 === 0;
   return mingling ? figure.socialSpot : figure.idleSpot || figure.home;
 };
-const TELEPORT_BEYOND = 13; // further than a room: appear there instead of crossing walls
 
 const POSE_HEIGHT = { sit: 0, lounge: -0.16, stand: 0.44 };
 
@@ -744,8 +739,7 @@ function moveFigure(figure, dt, time) {
     const home = person.parent;
     const from = toWorld(home, { x: person.position.x, z: person.position.z });
     const to = toWorld(home, target);
-    if (portrait() && Math.hypot(to.x - from.x, to.z - from.z) > TELEPORT_BEYOND) return settle();
-    figure.route = portrait() ? [] : wayAcrossOffice(from, to).map((stop) => toLocal(home, stop));
+    figure.route = wayAcrossOffice(from, to).map((stop) => toLocal(home, stop));
   }
   const next = figure.route[0] || target;
   const dx = next.x - person.position.x;
@@ -782,7 +776,6 @@ function layoutSignature(data) {
   return JSON.stringify([
     data.mode,
     captainTheme,
-    roomsPerRow(),
     data.clock?.month,
     data.rooms.map((room) => [room.id, room.name, room.theme, room.paused, room.level,
       room.agents.map((agent) => [agent.id, agent.name, agent.role, agent.kind])]),
@@ -810,8 +803,6 @@ function buildCommons(data) {
   const count = data.rooms.length;
   const theme = officeMode === SO_MODE ? THEMES[SO_MODE] : THEMES["nordic-wood"];
   commons = campus.buildCommons(theme, wingLength(count), data.clock?.month);
-  // Beside the column of rooms on a phone; between the wings otherwise.
-  if (portrait()) commons.position.set(PITCH.x + 5, 0, 8);
   office.add(commons);
   meetingBubble = makeLabel([{ text: " ", font: `700 30px ${MONO}`, color: "#ffffff" }], { scale: 1.2 });
   meetingBubble.position.copy(commons.userData.table).add(new THREE.Vector3(0, 3.6, 0));
@@ -839,7 +830,7 @@ const BADGER_SPEED = 1.3;
 const DOOR_X = 2.3; // where every room's doorway is, in the room's own coordinates
 const LANE = 5.4; // either side of the atrium there is a lane clear of furniture
 const CROSSING_Z = 8.6; // where the two lanes join, between the kitchen and the terrace
-const laneFor = (x) => (portrait() ? -ROOM.width / 2 - 1.6 : x < 0 ? -LANE : LANE);
+const laneFor = (x) => (x < 0 ? -LANE : LANE);
 
 /** A room's doorway, as seen from the whole office: just outside it and just inside. */
 function doorOf(roomId, deep = 0) {
@@ -982,9 +973,9 @@ function frameOffice() {
   }
   const size = box3.getSize(new THREE.Vector3());
   const centre = box3.getCenter(new THREE.Vector3()).setY(1);
-  const reach = portrait()
-    ? Math.max(size.x * 2.3, size.z * 1.35) + 6
-    : Math.max(size.x * 0.72, size.z * 1.15) + 8;
+  // A tall window shows less to either side, so the camera backs off to keep both wings in.
+  const narrow = Math.max(1, (innerHeight / innerWidth) * 1.3);
+  const reach = (Math.max(size.x * 0.72, size.z * 1.15) + 8) * narrow;
   controls.target.copy(centre);
   camera.position.set(centre.x + reach * 0.16, reach * 0.74, centre.z + reach * 0.82);
   controls.update();
