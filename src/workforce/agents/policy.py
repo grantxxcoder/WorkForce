@@ -22,6 +22,8 @@ marked ``internet = true``. It is never listed among a role's tools."""
 WEB_FETCH_TOOL = "WebFetch"
 """Reading one web page. Only for a role marked ``internet = true``, and every address
 is checked by ``web_problem`` first."""
+ANY_SITE = "*"
+"""In a role's ``web_domains``: the owner's explicit choice to allow every public site."""
 _PRIVATE_NAMES = ("localhost", ".local", ".internal", ".lan", ".home", ".corp", ".test")
 
 SUPPORTED_TOOLS = READ_TOOLS | WRITE_TOOLS | {RUN_TOOL}
@@ -83,8 +85,8 @@ def web_problem(url: str, domains: Sequence[str] = ()) -> str | None:
     """Why a web address may not be read, or ``None``.
 
     Only public sites over https. Nothing on this machine or its network can be reached,
-    so a page cannot trick an agent into reading the workforce's own services. When the
-    role lists domains, only those sites and their subdomains are allowed.
+    so a page cannot trick an agent into reading the workforce's own services. Only the
+    sites the role lists, and their subdomains, are allowed; ``ANY_SITE`` allows all.
     """
     try:
         parts = urlsplit(url)
@@ -105,7 +107,12 @@ def web_problem(url: str, domains: Sequence[str] = ()) -> str | None:
         return private
     if any(not ipaddress.ip_address(found).is_global for found in _addresses_of(host)):
         return private
-    if domains and not any(host == d or host.endswith(f".{d}") for d in domains):
+    # No list means no pages at all: reading everywhere has to be asked for by name.
+    if ANY_SITE in domains:
+        return None
+    if not domains:
+        return "This role has no sites it may read pages on."
+    if not any(host == d or host.endswith(f".{d}") for d in domains):
         return f"{host} is not one of the sites this role may read: {', '.join(domains)}."
     return None
 

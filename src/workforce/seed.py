@@ -6,7 +6,7 @@ from typing import Any, TypeVar
 
 from sqlmodel import Session, SQLModel, select
 
-from workforce.agents.policy import unsupported_tools
+from workforce.agents.policy import ANY_SITE, unsupported_tools
 from workforce.models import Agent, AgentKind, Project, Role, Team
 
 T = TypeVar("T", bound=SQLModel)
@@ -30,6 +30,13 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         refused = unsupported_tools(entry.get("allowed_tools", []))
         if refused:
             raise SeedError(f"Role {entry['name']!r} grants ungoverned tools: {refused}")
+        if entry.get("internet") and not entry.get("web_domains"):
+            # Safe unless the owner says otherwise: an open web is never the silent default.
+            raise SeedError(
+                f"Role {entry['name']!r} may use the internet but lists no web_domains. "
+                'List the sites it may read, such as web_domains = ["arxiv.org"], or write '
+                f'web_domains = ["{ANY_SITE}"] if you really mean any public site.'
+            )
         _upsert(session, Role, entry)
     for entry in data.get("agents", []):
         role = _require(session, Role, entry.pop("role"))

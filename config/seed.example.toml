@@ -86,8 +86,8 @@ model = "claude-opus-5-5"
 task_budget_usd = 3.0
 max_turns = 25
 
-# A role that may use the internet: it can search the web and read public pages. With
-# web_domains it can only read pages on those sites (searching is not limited).
+# A role that may use the internet: it can search the web, and read pages on the sites
+# listed in web_domains and nowhere else. The list is required. Searching is not limited.
 # [[roles]]
 # name = "Literature Researcher"
 # purpose = "Find and summarise published work relevant to the team's question."
@@ -96,7 +96,10 @@ max_turns = 25
 # allowed_tools = ["Read", "Glob", "Grep", "Write", "Edit"]
 # write_scope = ["notes/*"]
 # internet = true
-# web_domains = ["arxiv.org", "aclanthology.org", "isca-archive.org", "ieee.org", "github.com"]
+# web_domains = [
+#   "arxiv.org", "aclanthology.org", "isca-archive.org", "ieee.org", "openreview.net",
+#   "github.com", "huggingface.co", "paperswithcode.com",
+# ]
 # model = "claude-sonnet-5-5"
 
 [[roles]]

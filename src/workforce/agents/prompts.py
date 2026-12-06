@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from workforce.agents.policy import RUN_TOOL
+from workforce.agents.policy import ANY_SITE, RUN_TOOL
 from workforce.agents.protocol import MAX_CHECKS, RULE_HELP
 from workforce.models import Agent, Role, Task
 from workforce.sandbox.client import Checks
@@ -133,9 +133,9 @@ def _describe_web(role: Role) -> str:
     if not role.internet:
         return ""
     where = (
-        f"You may read pages only on these sites: {', '.join(role.web_domains)}."
-        if role.web_domains
-        else "You may read any public page."
+        "You may read any public page."
+        if ANY_SITE in role.web_domains
+        else f"You may read pages only on these sites: {', '.join(role.web_domains)}."
     )
     return (
         f"You can search the web (WebSearch) and read pages (WebFetch). {where}\n"
