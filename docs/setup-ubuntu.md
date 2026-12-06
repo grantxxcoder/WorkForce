@@ -352,11 +352,24 @@ it to a bigger server and it finds the extra by itself.
 
 Everything agents run is held to these limits by the run queue, described below.
 
+**The sandbox has its own outer limit.** The `sandbox` container is capped at 2 cores and
+2 GB by default, whatever share you choose, and the run queue never promises a run more
+than that. `/machine` says so when this is what holds the allowance down. To raise it,
+create a file called `.env` beside `docker-compose.yml` with, for example:
+
+```bash
+SANDBOX_CPUS=3
+SANDBOX_MEMORY=8g
+```
+
+then `docker compose up -d`. Leave at least one core and a few gigabytes for yourself.
+
 ## Letting agents run checks (the sandbox)
 
 Agents can run a project's own checks, such as its type checker or tests, but only the
 commands you list, by name. They run in a separate `sandbox` container that has no
-internet, no secrets, 2 CPU cores, 2 GB of memory and a 10 minute limit per check.
+internet, no secrets, and 2 CPU cores and 2 GB of memory unless you raise them (see
+"The machine" above).
 
 1. In `config/seed.toml`, add the checks to the project, and `"Run"` to the roles that
    should use them (usually the engineer and QA):
@@ -669,5 +682,19 @@ docker compose run --rm api workforce fitness                 # everyone
 ```
 
 Past results: `curl http://127.0.0.1:8000/fitness`.
+
+**When a drill fails**, read the reason on the line under it, then:
+
+1. Run it again for that agent alone (`--agent Name --drill key`). Agents vary a little;
+   a pass on the second go with a sensible first answer is not worth chasing.
+2. If it fails again and the agent was wrong, tell the Coach in Discord:
+   `/incident <agent name>: <what it did wrong>`. The Coach writes a lesson for the role
+   and a drill for it, and the agent retakes it (`/training` shows progress).
+3. If the agent's answer was sensible and the marking was wrong, the drill is at fault.
+   Report it with `workforce error "..."` so it is fixed in code.
+
+A role whose write scope leaves no room for the drills (one that may only touch package
+files, say) is drilled in the practice project's own files instead, so it is marked on how
+it works and not on paths it never has.
 
 The API listens on this machine only. Remote access over Tailscale arrives in a later phase.

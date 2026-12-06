@@ -119,7 +119,7 @@ class Planning:
                 # passes on the number he named.
                 part = machine.set_share(session, f"{plan.machine_percent}%")
                 directive.status = PlanStatus.PLANNED
-                directive.detail = machine.describe(machine.profile(), part)
+                directive.detail = machine.describe(machine.profile(), part, machine.walls(session))
                 # He asked in chat, so he is told at once that it was done.
                 session.add(
                     Notification(

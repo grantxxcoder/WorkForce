@@ -33,8 +33,12 @@ services:
       - ./data/worktrees:/data/worktrees
       - ./data/deps:/data/deps:ro
     networks: [sandbox]
-    cpus: 2
-    mem_limit: 2g
+    # The outer wall round everything agents run. The run queue reads these and never
+    # promises a run more. Raise them in a .env file beside this one, for example:
+    #   SANDBOX_CPUS=3
+    #   SANDBOX_MEMORY=8g
+    cpus: ${SANDBOX_CPUS:-2}
+    mem_limit: ${SANDBOX_MEMORY:-2g}
     pids_limit: 512
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

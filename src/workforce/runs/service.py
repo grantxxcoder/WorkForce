@@ -47,7 +47,7 @@ def _earlier(session: Session, key: str) -> list[RunJob]:
 
 
 def _allowed(session: Session) -> machine.Allowance:
-    return machine.allowance(machine.profile(), machine.share(session))
+    return machine.allowed(session)
 
 
 def submit_check(session: Session, checks: Checks, cwd: Path, name: str) -> RunJob:
@@ -186,7 +186,8 @@ def request_experiment(
             'cannot give a meaningful result, set status to "question" and tell your Lead '
             "exactly what the experiment needs and why nothing smaller will do."
         )
-        refusal = f"Not run: {problem}. {advice}\n{machine.limits_for_agents(box, allowed.share)}"
+        limits = machine.limits_for_agents(box, allowed.share, machine.walls(session))
+        refusal = f"Not run: {problem}. {advice}\n{limits}"
         ChainOfCommand(session).answer(pk(question), refusal, answered_by=FACTORY)
     return job
 

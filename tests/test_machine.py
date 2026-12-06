@@ -120,3 +120,30 @@ def test_a_direct_request_about_the_machine_is_still_applied_by_code(harness, en
         assert directive.status is PlanStatus.PLANNED
         told = session.exec(select(Notification)).one()
         assert "WorkForce may use 80%: 3 cores and 12.4 GB" in told.text and told.urgent
+
+
+def test_the_sandbox_containers_own_limit_holds_the_allowance_down(engine):
+    walls = machine.Walls(cores=2, memory_gb=2.0)
+    held = machine.allowance(SERVER, 1.0, walls)
+    assert (held.cores, held.memory_gb) == (2, 1.8), "a little is left for the sandbox itself"
+    assert machine.allowance(LAPTOP, 0.5, machine.Walls()) == machine.allowance(LAPTOP, 0.5)
+    told = machine.describe(SERVER, 1.0, walls)
+    assert "The sandbox container itself is limited to 2 cores and 2 GB" in told
+    assert "sandbox container" not in machine.describe(LAPTOP, 0.25, machine.Walls(4, 16.0))
+    with Session(engine) as session:
+        assert machine.walls(session) == machine.Walls()
+        machine.remember_walls(session, walls)
+        session.commit()
+        assert machine.allowed(session) == machine.allowance(LAPTOP, 0.5, walls)
+
+
+def test_the_sandbox_reads_its_own_limits(tmp_path):
+    from workforce.sandbox.server import own_limits
+
+    assert own_limits(tmp_path) == (0, 0.0), "no limits it can read: none assumed"
+    (tmp_path / "cpu.max").write_text("200000 100000\n")
+    (tmp_path / "memory.max").write_text(f"{2 * 1024**3}\n")
+    assert own_limits(tmp_path) == (2, 2.0)
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    (tmp_path / "memory.max").write_text("max\n")
+    assert own_limits(tmp_path) == (0, 0.0)

@@ -20,6 +20,7 @@ from workforce.config import Settings, get_settings
 from workforce.models import Setting
 
 _SHARE_KEY = "machine_share"
+_WALLS_KEY = "sandbox_walls"
 MIN_SHARE, MAX_SHARE = 0.1, 1.0
 _NO_GPU = "none"
 
@@ -126,12 +127,43 @@ def set_share(session: Session, text: str) -> float:
     return wanted
 
 
-def allowance(machine: Machine, part: float) -> Allowance:
-    return Allowance(
-        cores=max(1, math.floor(machine.cores * part)),
-        memory_gb=round(machine.memory_gb * part, 1),
-        share=part,
-    )
+@dataclass(frozen=True)
+class Walls:
+    """The sandbox container's own limits, whatever share the owner chose. Zero: none."""
+
+    cores: int = 0
+    memory_gb: float = 0.0
+
+
+def remember_walls(session: Session, walls: Walls) -> None:
+    """Record what the sandbox reported about itself, so every process sizes runs by it."""
+    session.merge(Setting(key=_WALLS_KEY, value=f"{walls.cores} {walls.memory_gb}"))
+
+
+def walls(session: Session) -> Walls:
+    saved = session.get(Setting, _WALLS_KEY)
+    if saved is None:
+        return Walls()
+    cores, memory = saved.value.split()
+    return Walls(int(cores), float(memory))
+
+
+def allowance(machine: Machine, part: float, within: Walls | None = None) -> Allowance:
+    """What runs may use together: the owner's share of the machine, and never more than
+    the sandbox container is itself allowed."""
+    cores = max(1, math.floor(machine.cores * part))
+    memory = round(machine.memory_gb * part, 1)
+    if within and within.cores:
+        cores = max(1, min(cores, within.cores))
+    if within and within.memory_gb:
+        # Leave a little of the container for the sandbox's own process.
+        memory = min(memory, round(max(0.25, within.memory_gb - 0.25), 1))
+    return Allowance(cores=cores, memory_gb=memory, share=part)
+
+
+def allowed(session: Session) -> Allowance:
+    """The allowance in force right now."""
+    return allowance(profile(), share(session), walls(session))
 
 
 def _cores(count: int) -> str:
@@ -144,20 +176,30 @@ def _gpu_words(machine: Machine) -> str:
     return f"GPU {machine.gpu} ({machine.gpu_memory_gb:g} GB)"
 
 
-def describe(machine: Machine, part: float) -> str:
+def describe(machine: Machine, part: float, within: Walls | None = None) -> str:
     """The machine and what is in force, for the owner."""
-    allowed = allowance(machine, part)
+    allowed = allowance(machine, part, within)
     return (
         f"This machine: {machine.cores} cores, {machine.memory_gb:g} GB memory, "
         f"{_gpu_words(machine)}, {machine.disk_free_gb:g} GB disk free.\n"
         f"WorkForce may use {part:.0%}: {_cores(allowed.cores)} and {allowed.memory_gb:g} GB "
         "memory for agents' runs."
+        + (
+            f"\nThe sandbox container itself is limited to {_cores(within.cores)} and "
+            f"{within.memory_gb:g} GB (docker-compose.yml), which is what holds this down."
+            if within and _held_down(machine, part, within)
+            else ""
+        )
     )
 
 
-def limits_for_agents(machine: Machine, part: float) -> str:
+def _held_down(machine: Machine, part: float, within: Walls) -> bool:
+    return allowance(machine, part, within) != allowance(machine, part)
+
+
+def limits_for_agents(machine: Machine, part: float, within: Walls | None = None) -> str:
     """What an agent who runs things must know about the machine it is on."""
-    allowed = allowance(machine, part)
+    allowed = allowance(machine, part, within)
     limits = (
         f"The machine you run on: {machine.cores} cores, {machine.memory_gb:g} GB memory, "
         f"{_gpu_words(machine)}. Everything agents run shares {_cores(allowed.cores)} and "

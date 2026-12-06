@@ -313,7 +313,9 @@ def show_machine(
             except ValueError as exc:
                 typer.echo(str(exc))
                 raise typer.Exit(code=1) from exc
-        typer.echo(machine.describe(machine.profile(), machine.share(session)))
+        typer.echo(
+            machine.describe(machine.profile(), machine.share(session), machine.walls(session))
+        )
 
 
 @app.command(name="runs")
