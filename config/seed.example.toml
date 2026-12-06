@@ -16,6 +16,14 @@ default_branch = "main"   # must match the repo's default branch
 # [projects.checks]
 # lint = "npm run lint"
 # build = "npm run build"
+#
+# A Python project (managed with uv: pyproject.toml and uv.lock) looks like this instead:
+# protected = ["pyproject.toml", "uv.lock", ".github/*"]
+# setup_command = "uv venv --relocatable && uv sync --frozen --no-install-project"
+# deps = [".venv"]
+# [projects.checks]
+# test = ".venv/bin/python -m pytest -q"
+# lint = ".venv/bin/ruff check ."
 
 [[teams]]
 name = "GymGrowth Dev"

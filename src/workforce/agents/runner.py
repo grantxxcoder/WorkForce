@@ -27,6 +27,7 @@ from workforce.agents.policy import (
     unsupported_tools,
 )
 from workforce.agents.protocol import schema_for
+from workforce.packages import registry
 from workforce.packages.installer import Installer, InstallerError, PackageSpec
 from workforce.sandbox.client import Checks, Sandbox, SandboxError
 
@@ -86,7 +87,8 @@ class ClaudeAgentRunner:
             )
         if request.add_package is not None and self._installer is not None:
             adder = add_package_handler(request.worktree, request.add_package, self._installer)
-            describe = f"Add {request.add_package} to package.json and the lock file."
+            files = registry.ecosystem(request.add_package.ecosystem).files
+            describe = f"Add {request.add_package} to {files}."
             own_tools.append(tool("add_package", describe, {})(adder))
             granted.append(ADD_PACKAGE_CALL)
         if request.web_search:
@@ -170,7 +172,8 @@ def add_package_handler(worktree: Path, package: PackageSpec, installer: Install
             return _tool_text(f"{package} could not be added: {exc}", True)
         if result.exit_code != 0:
             return _tool_text(f"Adding {package} failed.\n{result.output}".strip(), True)
-        return _tool_text(f"Added {package} to package.json and the lock file.", False)
+        files = registry.ecosystem(package.ecosystem).files
+        return _tool_text(f"Added {package} to {files}.", False)
 
     return add_package
 

@@ -44,7 +44,8 @@ class Deps:
     deps_dir: Path | None = None  # set when a sandbox is available
     check_timeout_seconds: int = 600
     installer: Installer | None = None  # set when packages can be added
-    package_facts: Callable[[str, str], str] | None = None  # (name, version) -> what is known
+    # (kind of project, name, version) -> what is publicly known about the package
+    package_facts: Callable[[str, str, str], str] | None = None
 
 
 @dataclass(frozen=True)

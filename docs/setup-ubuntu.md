@@ -425,7 +425,31 @@ it: the name, one exact version and why. Nothing is downloaded at that point.
 This needs the `installer` service, which `docker compose up -d` starts. It is the only
 container with internet access that touches packages, so it holds no secrets and cannot
 see agents' checkouts. It needs a Configurator on the project whose write scope includes
-`package.json` and `package-lock.json`. Only npm packages are supported so far.
+`package.json` and `package-lock.json` (or `pyproject.toml` and `uv.lock` for a Python
+project). Which registry a request is checked against, npm or PyPI, is read from the
+project's files, never guessed.
+
+## Python projects
+
+A Python project works the same way as a JavaScript one, with these differences:
+
+- **It must be managed with uv:** a `pyproject.toml` and a committed `uv.lock`. To convert
+  a project that has a `requirements.txt`, run `uv init` then
+  `uv add -r requirements.txt` in it once and commit the result.
+- **Seed file:** use the Python lines shown in `config/seed.example.toml`:
+  `setup_command = "uv venv --relocatable && uv sync --frozen --no-install-project"`,
+  `deps = [".venv"]`, and checks that call `.venv/bin/python`, for example
+  `test = ".venv/bin/python -m pytest -q"`.
+- **Python version:** projects run on the Python in the WorkForce image (3.12). Set
+  `requires-python` in `pyproject.toml` to allow it.
+- **Packages:** an agent asks for `name==version`; the facts come from PyPI. A package
+  with no ready-built file (it would run its own build code to install) carries a
+  warning and cannot be added automatically.
+- **Size:** large packages such as PyTorch take several gigabytes of disk and a long
+  first install. `/machine` shows free disk.
+
+After changing the seed file: `docker compose build`, seed again, then
+`docker compose run --rm sandbox-setup <project name>`.
 
 ## Training: learning from failures
 

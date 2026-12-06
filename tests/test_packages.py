@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlmodel import Session, select
 
-from tests.conftest import FakeInstaller, _role, fresh_seed, writes
+from tests.conftest import FakeInstaller, _role, fresh_seed, git, writes
 from tests.test_chat import FakeGitHub
 from tests.test_flows import add_ready_task
 from workforce.agents.policy import ADD_PACKAGE_CALL, WEB_TOOL, check_tool_call
@@ -268,7 +268,7 @@ def test_a_request_must_name_a_real_package_and_one_exact_version():
 
     assert report("@types/node", "22.1.0").package_name == "@types/node"
     for name, version in [("zod", "^3.0.0"), ("zod", "latest"), ("zod; rm -rf /", "1.0.0"),
-                          ("../evil", "1.0.0"), ("Zod", "1.0.0"), ("", "1.0.0")]:  # fmt: skip
+                          ("../evil", "1.0.0"), ("", "1.0.0")]:  # fmt: skip
         with pytest.raises(ValidationError):
             report(name, version)
     with pytest.raises(ValidationError, match="reason is missing"):
@@ -423,7 +423,7 @@ def test_the_configurators_tool_takes_no_arguments_so_only_the_approved_package_
     installer = FakeInstaller()
     tool = add_package_handler(Path("/w"), PackageSpec("zod", "3.23.8"), installer)
     reply = asyncio.run(tool({"name": "left-pad", "version": "9.9.9"}))
-    assert reply["content"][0]["text"] == "Added zod@3.23.8 to package.json and the lock file."
+    assert reply["content"][0]["text"] == "Added zod@3.23.8 to package.json and package-lock.json."
     assert installer.added == [(Path("/w"), PackageSpec("zod", "3.23.8"))]
 
 
@@ -448,3 +448,136 @@ def test_an_ordinary_task_gets_neither_tool(shop, ids):
     )
     with Session(shop.engine) as session:
         assert session.exec(select(Task)).one().status is S.AWAITING_SIGNOFF
+
+
+# --- Python projects --------------------------------------------------------------------
+
+
+def pypi_http(files: list[dict] | None, *, weekly: int = 40_000_000, sdist_only: bool = False):
+    kind = "sdist" if sdist_only else "bdist_wheel"
+    release = files if files is not None else [
+        {"upload_time_iso_8601": "2024-05-29T00:00:00Z", "packagetype": kind, "yanked": False}
+    ]  # fmt: skip
+    old = [{"upload_time_iso_8601": "2011-02-14T00:00:00Z", "packagetype": "sdist"}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.osv.dev":
+            assert b'"ecosystem":"PyPI"' in request.content.replace(b" ", b"")
+            return httpx.Response(200, json={"vulns": []})
+        if request.url.host == "pypistats.org":
+            return httpx.Response(200, json={"data": {"last_week": weekly}})
+        if "/requests/" not in request.url.path:
+            return httpx.Response(404, json={})
+        info = {"version": "2.32.3", "license": "Apache-2.0", "author": "Kenneth Reitz",
+                "requires_dist": ["idna<4", "urllib3<3", 'PySocks; extra == "socks"']}  # fmt: skip
+        return httpx.Response(
+            200, json={"info": info, "releases": {"0.2.0": old, "2.32.3": release}}
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_a_python_package_is_named_and_pinned_the_python_way():
+    assert registry.valid("scikit-learn", "1.5.2", "pypi") is None
+    assert registry.valid("torch", "2.5.0.post1", "pypi") is None
+    assert "not an exact version" in registry.valid("torch", ">=2.0", "pypi")
+    assert "not a valid PyPI package name" in registry.valid("torch; rm -rf /", "2.5.0", "pypi")
+    assert str(PackageSpec("numpy", "2.1.0", ecosystem="pypi")) == "numpy==2.1.0"
+    assert registry.valid_somewhere("Zod", "1.0.0") is None  # a fine name on PyPI
+    assert "not a valid npm package name" in registry.valid("Zod", "1.0.0")
+
+
+def test_the_kind_of_project_is_read_from_its_files(tmp_path):
+    assert registry.ecosystem_of(tmp_path) is None
+    (tmp_path / "pyproject.toml").write_text("[project]\n")
+    assert registry.ecosystem_of(tmp_path) is registry.PYPI
+    (tmp_path / "package.json").write_text("{}")
+    assert registry.ecosystem_of(tmp_path) is registry.NPM
+
+
+def test_facts_about_a_python_package_come_from_pypi():
+    facts = registry.describe(pypi_http(None), "requests", "2.32.3", "pypi")
+    assert "Latest version: 2.32.3." in facts
+    assert "First published 15 years ago" in facts and "Licence: Apache-2.0." in facts
+    assert "Maintainers: Kenneth Reitz." in facts
+    assert "It brings in 2 direct dependencies of its own." in facts
+    assert "Downloads last week: 40,000,000." in facts
+    assert "No known vulnerabilities are recorded" in facts and "WARNING" not in facts
+
+
+def test_warnings_about_a_python_package():
+    missing = registry.describe(pypi_http(None), "requests", "9.9.9", "pypi")
+    assert "WARNING: version 9.9.9 does not exist. The latest is 2.32.3." in missing
+    assert "WARNING: PyPI has no package" in registry.describe(
+        pypi_http(None), "nope", "1.0", "pypi"
+    )
+    yanked = [{"upload_time_iso_8601": "2024-05-29T00:00:00Z", "packagetype": "bdist_wheel",
+               "yanked": True}]  # fmt: skip
+    assert "withdrawn (yanked)" in registry.describe(
+        pypi_http(yanked), "requests", "2.32.3", "pypi"
+    )
+    source_only = registry.describe(pypi_http(None, sdist_only=True), "requests", "2.32.3", "pypi")
+    assert "installing it runs its own build code" in source_only
+    typo = registry.describe(pypi_http(None), "reqeusts", "1.0.0", "pypi")
+    assert "one slip away from the popular 'requests'" in typo
+    rare = registry.describe(pypi_http(None, weekly=12), "requests", "2.32.3", "pypi")
+    assert "WARNING: very few people use it." in rare
+
+
+def test_adding_a_python_package_changes_only_pyproject_and_the_lock(tmp_path, monkeypatch):
+    checkout = tmp_path / "worktrees" / "bo" / "task-2"
+    checkout.mkdir(parents=True)
+    (checkout / "pyproject.toml").write_text('[project]\nname = "demo"\n')
+    ran: list[str] = []
+
+    def fake_uv(command: str, cwd: Path, timeout_seconds: int) -> RunResult:
+        ran.append(command)
+        assert not cwd.is_relative_to(tmp_path / "worktrees"), "never in an agent's checkout"
+        (cwd / "pyproject.toml").write_text('[project]\ndependencies = ["numpy==2.1.0"]\n')
+        (cwd / "uv.lock").write_text("version = 1\n")
+        return RunResult(exit_code=0, output="Resolved 1 package")
+
+    monkeypatch.setattr(installer_module, "run_command", fake_uv)
+    app = create_installer_app(
+        repos_dir=tmp_path / "repos", deps_dir=tmp_path / "deps", seed_file=tmp_path / "seed.toml"
+    )
+    client = InstallerClient(TestClient(app), "http://installer")
+    numpy = PackageSpec("numpy", "2.1.0", ecosystem="pypi")
+    assert client.add(checkout, numpy).exit_code == 0
+    assert ran == ["uv add --no-sync --no-build numpy==2.1.0"]
+    assert sorted(path.name for path in checkout.iterdir()) == ["pyproject.toml", "uv.lock"]
+    assert "numpy==2.1.0" in (checkout / "pyproject.toml").read_text()
+    pytest_spec = PackageSpec("pytest", "8.3.4", dev=True, ecosystem="pypi")
+    assert add_command(pytest_spec) == "uv add --no-sync --no-build --dev pytest==8.3.4"
+    with pytest.raises(InstallerError, match="not an exact version"):
+        client.add(checkout, PackageSpec("numpy", "^2.0.0", ecosystem="pypi"))
+
+
+def test_a_request_in_a_python_project_is_looked_up_on_pypi(shop, ids, tmp_path):
+    source = tmp_path / "source"
+    (source / "pyproject.toml").write_text('[project]\nname = "demo"\n')
+    git(source, "add", "-A")
+    git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "python")
+    git(source, "push", str(shop.remote), "main")
+    shop.runner.script("Ada", "PACKAGE: numpy@2.1.0: The filter bank needs fast array maths.")
+    shop.runner.script("Lena", "APPROVE: the standard library for this")
+    task = add_ready_task(shop, ids.alpha, ids.ada)
+    shop.drain()
+
+    asked = request_of(shop)
+    assert (asked.ecosystem, asked.name, asked.version) == ("pypi", "numpy", "2.1.0")
+    assert shop.task(task).blocked_reason == "Waiting for a decision on package numpy==2.1.0"
+    deciding = shop.runner.requests_for("Lena")[0].prompt
+    assert "PACKAGE REQUEST: add numpy==2.1.0." in deciding
+    assert "What PyPI and the vulnerability database say" in deciding
+    adding = shop.runner.requests_for("Bo")[0]
+    assert adding.add_package == PackageSpec("numpy", "2.1.0", ecosystem="pypi")
+    assert "to pyproject.toml and uv.lock" in adding.prompt
+
+
+def test_a_name_that_only_fits_another_kind_of_project_is_refused_by_code(shop, ids):
+    shop.runner.script("Ada", "PACKAGE: Zod@1.0.0: Needed.")
+    task = add_ready_task(shop, ids.alpha, ids.ada)
+    shop.drain()
+    assert "'Zod' is not a valid npm package name" in shop.task(task).blocked_reason
+    assert shop.runner.requests_for("Lena") == []

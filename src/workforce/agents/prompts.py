@@ -156,8 +156,8 @@ def package_prompt(
     *, asker: str, request: str, facts: str, context: str, is_captain: bool, searchable: bool
 ) -> str:
     look = (
-        "Judge first from these facts and from the project itself (package.json shows what it "
-        "already has)."
+        "Judge first from these facts and from the project itself (its package.json or "
+        "pyproject.toml shows what it already has)."
     )
     if searchable:
         look += (
@@ -181,7 +181,7 @@ def package_prompt(
         )
     return _join(
         f"{asker} asks for a new package.\n{request}",
-        f"What npm and the vulnerability database say:\n{facts}",
+        f"What the package registry and the vulnerability database say:\n{facts}",
         f"It concerns:\n{context}",
         look,
         rule,

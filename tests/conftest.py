@@ -324,7 +324,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 memory=MemoryStore(tmp_path / "memory"),
                 max_review_rounds=max_review_rounds,
                 installer=installer,
-                package_facts=lambda name, _version: facts.get(name, SAFE_FACTS),
+                package_facts=lambda _kind, name, _version: facts.get(name, SAFE_FACTS),
             ),
         )
         workflows = [

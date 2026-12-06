@@ -16,6 +16,7 @@ from workforce.models import (
     Team,
     pk,
 )
+from workforce.packages import registry
 
 
 class PackageError(BoardError):
@@ -23,7 +24,7 @@ class PackageError(BoardError):
 
 
 def spec(request: PackageRequest) -> str:
-    return f"{request.name}@{request.version}"
+    return registry.ecosystem(request.ecosystem).spec(request.name, request.version)
 
 
 def open_request(
@@ -36,12 +37,14 @@ def open_request(
     reason: str,
     dev: bool,
     facts: str,
+    ecosystem: str = registry.NPM.key,
 ) -> PackageRequest:
     """File the request and ask the asker's superior to decide on it."""
     kind = " (development only)" if dev else ""
+    source = registry.ecosystem(ecosystem)
     text = (
-        f"PACKAGE REQUEST: add {name}@{version}{kind}.\nWhy: {reason}\n\n"
-        f"What npm and the vulnerability database say:\n{facts}"
+        f"PACKAGE REQUEST: add {source.spec(name, version)}{kind}.\nWhy: {reason}\n\n"
+        f"What {source.label} and the vulnerability database say:\n{facts}"
     )
     question = ChainOfCommand(session).ask(asker, text, task_id=task.id)
     request = PackageRequest(
@@ -53,6 +56,7 @@ def open_request(
         reason=reason,
         dev=dev,
         facts=facts,
+        ecosystem=ecosystem,
     )
     session.add(request)
     session.flush()
@@ -104,8 +108,9 @@ def approve(session: Session, request: PackageRequest, *, decided_by: str, note:
         description=(
             f"Package request {request.id}, approved by {decided_by}: add {spec(request)}{kind}. "
             f"It is needed for task #{original.id} ({original.title}).\n"
-            "Call the add_package tool once. It adds exactly this package to package.json "
-            "and the lock file. Do not edit those files by hand and change nothing else."
+            "Call the add_package tool once. It adds exactly this package to "
+            f"{registry.ecosystem(request.ecosystem).files}. Do not edit those files by hand "
+            "and change nothing else."
         ),
         created_by=decided_by,
         brief_id=original.brief_id if same_team else None,
