@@ -1,6 +1,7 @@
 """HTTP API for the board. Bind it to localhost or a Tailscale address only."""
 
-from collections.abc import Iterator
+import hmac
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -10,6 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import machine, staffing, teams
+from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
     AgentView,
     BoardView,
@@ -17,15 +20,18 @@ from workforce.api.schemas import (
     InboxView,
     QuestionView,
     Reason,
+    RoleChange,
     TaskAssign,
     TaskCreate,
     TaskDetail,
     TaskTransition,
+    TeamCopies,
     Text,
 )
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.db import session_scope
+from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
 from workforce.models import (
     Agent,
@@ -34,6 +40,7 @@ from workforce.models import (
     DrillResult,
     Project,
     Question,
+    Role,
     Task,
     TaskStatus,
     Team,
@@ -45,6 +52,12 @@ from workforce.owner import OwnerDesk
 from workforce.runs import service as runs
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
+PASSWORD_HEADER = "X-Office-Password"
+_ADMIN = "/office/admin"
+_NO_PASSWORD = (
+    "Changing things from the office needs a password. Add WORKFORCE_OFFICE_PASSWORD=... to "
+    "workforce.env and run `docker compose up -d`."
+)
 
 
 def create_app(
@@ -53,8 +66,32 @@ def create_app(
     monthly_cap_usd: float = 100.0,
     timezone: str = "Europe/London",
     weather: Weather | None = None,
+    password: str = "",
+    overlay: Path | None = None,
+    github: Callable[[], GitHubClient] | None = None,
+    max_running_agents: int = 5,
 ) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
+    saved = staffing.Overlay(overlay)
+
+    @app.middleware("http")
+    async def lock(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """With a password set, nothing is changed without it. Without one, the office's
+        own controls stay shut; how a room looks is the only thing anyone may change."""
+        path = request.url.path
+        looks = path == "/office/mode" or path.endswith("/theme")
+        if request.method in ("GET", "HEAD", "OPTIONS") or looks:
+            return await call_next(request)
+        if not password:
+            if path.startswith(_ADMIN):
+                return JSONResponse(status_code=403, content={"detail": _NO_PASSWORD})
+        elif not hmac.compare_digest(
+            request.headers.get(PASSWORD_HEADER, "").encode(), password.encode()
+        ):
+            return JSONResponse(status_code=401, content={"detail": "Wrong password."})
+        return await call_next(request)
 
     def get_session() -> Iterator[Session]:
         with session_scope(engine) as session:
@@ -219,6 +256,117 @@ def create_app(
     def choose_mode(body: Text, session: SessionDep) -> dict[str, str]:
         """Switch the whole office between its looks."""
         return {"mode": set_mode(session, body.text)}
+
+    # ---- the office's own controls: everything below needs the password ----------------
+    @app.get(_ADMIN + "/options")
+    def admin_options(session: SessionDep) -> dict[str, Any]:
+        """What the office's controls can choose from."""
+        members: dict[int | None, int] = {}
+        for agent in session.exec(select(Agent)):
+            members[agent.team_id] = members.get(agent.team_id, 0) + 1
+        return {
+            "password_set": bool(password),
+            "share": round(machine.share(session) * 100),
+            "tools": sorted(SUPPORTED_TOOLS),
+            "max_copies": staffing.MAX_COPIES,
+            "projects": [
+                {"id": p.id, "name": p.name}
+                for p in session.exec(select(Project).order_by(col(Project.id)))
+            ],
+            "teams": [
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "retired": t.retired,
+                    "paused": t.paused,
+                    "project_id": t.project_id,
+                    "members": members.get(t.id, 0),
+                }
+                for t in session.exec(select(Team).order_by(col(Team.id)))
+            ],
+            "roles": [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "write_scope": r.write_scope,
+                    "allowed_tools": r.allowed_tools,
+                }
+                for r in session.exec(select(Role).order_by(col(Role.name)))
+            ],
+        }
+
+    @app.post(_ADMIN + "/unlock")
+    def unlock() -> dict[str, bool]:
+        """Reaching this at all means the password was right."""
+        return {"ok": True}
+
+    @app.post(_ADMIN + "/teams/copy", status_code=201)
+    def copy_team(body: TeamCopies, session: SessionDep) -> dict[str, Any]:
+        made = staffing.copy_team(
+            session, saved, template_id=body.template_id, count=body.count,
+            project_id=body.project_id,
+        )  # fmt: skip
+        return {
+            "teams": [team.name for team in made],
+            "note": staffing.crowding_note(session, max_running_agents),
+        }
+
+    def team_or_404(session: Session, team_id: int) -> Team:
+        team = session.get(Team, team_id)
+        if team is None:
+            raise HTTPException(status_code=404, detail=f"Team {team_id} does not exist")
+        return team
+
+    @app.post(_ADMIN + "/teams/{team_id}/retire")
+    def retire_team(team_id: int, session: SessionDep) -> dict[str, Any]:
+        team, cancelled = teams.retire(session, team_or_404(session, team_id).name)
+        staffing.remember_retired(saved, team)
+        return {"team": team.name, "cancelled": cancelled}
+
+    @app.post(_ADMIN + "/teams/{team_id}/restore")
+    def restore_team(team_id: int, session: SessionDep) -> dict[str, Any]:
+        team = teams.restore(session, team_or_404(session, team_id).name)
+        staffing.remember_retired(saved, team)
+        return {"team": team.name}
+
+    @app.post(_ADMIN + "/teams/{team_id}/{state}")
+    def pause_team(team_id: int, state: str, session: SessionDep) -> dict[str, Any]:
+        if state not in ("pause", "resume"):
+            raise HTTPException(status_code=404, detail="Not found")
+        team = team_or_404(session, team_id)
+        team.paused = state == "pause"
+        session.add(team)
+        return {"team": team.name, "paused": team.paused}
+
+    @app.post(_ADMIN + "/roles/{role_id}")
+    def change_role(role_id: int, body: RoleChange, session: SessionDep) -> Role:
+        return staffing.change_role(
+            session, saved, role_id=role_id, write_scope=body.write_scope,
+            allowed_tools=body.allowed_tools,
+        )  # fmt: skip
+
+    @app.post(_ADMIN + "/machine")
+    def set_machine_share(body: Text, session: SessionDep) -> dict[str, int]:
+        try:
+            return {"share": round(machine.set_share(session, body.text) * 100)}
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post(_ADMIN + "/runs/{run_id}/{what}")
+    def change_run(run_id: int, what: str, session: SessionDep) -> dict[str, Any]:
+        if what not in ("cancel", "first"):
+            raise HTTPException(status_code=404, detail="Not found")
+        try:
+            job = (runs.cancel if what == "cancel" else runs.move_first)(session, run_id)
+        except runs.RunError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"run": job.id, "status": job.status.value}
+
+    @app.post(_ADMIN + "/tasks/{task_id}/approve")
+    def approve_task(task_id: int, session: SessionDep) -> Task:
+        if github is None:
+            raise HTTPException(status_code=409, detail="GitHub is not set up on this server")
+        return OwnerDesk(session).approve(task_id, github())
 
     app.mount("/office/static", _FreshStatic(directory=_OFFICE_STATIC), name="office-static")
     return app

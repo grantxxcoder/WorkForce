@@ -1113,7 +1113,9 @@ async function poll() {
   try {
     const response = await fetch("/office/state", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    render(await response.json());
+    const data = await response.json();
+    render(data);
+    dispatchEvent(new CustomEvent("office:state", { detail: data }));
     document.getElementById("offline").hidden = true;
   } catch (error) {
     document.getElementById("offline").hidden = false;
@@ -1159,6 +1161,9 @@ function renderRoomBar(list) {
     <button type="button" id="drag-mode" title="Switch what dragging does"></button>
     <button type="button" data-turn="1" aria-label="Turn left" title="Turn left (Q)">&#x27F2;</button>
     <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
+    <span class="gap"></span>
+    <button type="button" data-admin="home">Actions</button>
+    <button type="button" data-admin="info" aria-label="What can I do here?" title="What can I do here?">i</button>
     <span class="gap"></span>
     <button type="button" data-room="all">Whole office</button>
     <button type="button" data-room="atrium">Atrium</button>
@@ -1408,12 +1413,21 @@ canvas.addEventListener("pointerup", (event) => {
   const hit = raycaster.intersectObjects(pickable, false)[0];
   if (!hit) return;
   const { agentId, roomId, boardRoomId, runId, factory: gauge } = hit.object.userData;
-  if (runId !== undefined) select("run", runId);
-  else if (gauge) select("factory", 0);
-  else if (agentId !== undefined) select("agent", agentId);
-  else if (roomId !== undefined) select("room", roomId);
-  else if (boardRoomId !== undefined) select("board", boardRoomId);
+  const picked =
+    runId !== undefined ? ["run", runId]
+    : gauge ? ["factory", 0]
+    : agentId !== undefined ? ["agent", agentId]
+    : roomId !== undefined ? ["room", roomId]
+    : boardRoomId !== undefined ? ["board", boardRoomId]
+    : null;
+  if (!picked) return;
+  // A right-click that did not turn the view asks what can be done with the thing under it.
+  if (event.button === 2) {
+    const detail = { kind: picked[0], id: picked[1], x: event.clientX, y: event.clientY };
+    dispatchEvent(new CustomEvent("office:menu", { detail }));
+  } else select(...picked);
 });
+addEventListener("office:select", (event) => select(event.detail.kind, event.detail.id));
 
 // ---------------------------------------------------------------- animation
 const timer = new THREE.Clock();
