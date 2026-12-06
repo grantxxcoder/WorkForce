@@ -264,7 +264,10 @@ agent is already doing is never interrupted.
 ## The living office
 
 - **Layout:** two wings of rooms either side of an open atrium, with the Captain's
-  office at its head. The atrium has a meeting table, a kitchen and a roof terrace.
+  office at its head. The atrium has a round table, a kitchen and a roof terrace.
+- **Online means at the desk:** an agent runs to its desk the moment it goes online, from
+  wherever it was, and is there within about four seconds. The one exception is an agent
+  taking a drill, who runs to the Training Room instead.
 - **Sky and weather:** the sky follows your local time and the real weather where you
   are. Set the place in `~/.config/workforce/workforce.env` (default: London):
   `WORKFORCE_OFFICE_LATITUDE=51.5074` and `WORKFORCE_OFFICE_LONGITUDE=-0.1278`.
@@ -272,8 +275,9 @@ agent is already doing is never interrupted.
 - **Room levels:** a team's room gains upgrades as its work is signed off: at 2, 5, 10
   and 20 tasks. Stars over the door show the level.
 - **Alarm light:** a red light turns in any room that owns urgent work (an error report).
-- **Meetings:** when a Team Lead plans a brief, the Lead and the Captain meet at the
-  atrium table, with the brief shown above it.
+- **Meetings:** when a Team Lead plans a brief, the Lead stays at their desk and the
+  Captain comes over to stand beside it, with the brief shown above them. A Captain who is
+  online stays at their own desk.
 - **Wall of fame:** in the Captain's office, the agents with the most work signed off
   this month.
 - **The honey badger:** runs to a room that has just had work signed off, and sleeps by
