@@ -128,3 +128,9 @@ def test_tasks_can_be_cancelled_and_transcripts_listed(api, ids):
     assert cancelled.json()["status"] == "cancelled"
     assert api.post(f"/tasks/{task_id}/cancel", json={}).status_code == 409
     assert api.get("/transcripts").json() == []
+
+
+def test_the_office_state_carries_the_factory(api):
+    factory = api.get("/office/state").json()["factory"]
+    assert factory["running"] == [] and factory["queued"] == [] and not factory["overloaded"]
+    assert factory["machine"]["allowed_cores"] >= 1 and factory["load"] == 0

@@ -5,6 +5,7 @@ import { OrbitControls } from "/office/static/vendor/OrbitControls.js";
 import { MONO, blob, box, css, cylinder, drawLabel, flat, glow, makeLabel } from "./kit.js";
 import * as props from "./props.js";
 import * as campus from "./campus.js";
+import * as factoryFloor from "./factory.js";
 import { createWorld } from "./world.js";
 
 const POLL_MS = 2000;
@@ -819,6 +820,7 @@ function rebuild(data) {
 
 // The shared spaces: atrium, kitchen and terrace.
 let commons = null;
+let factory = null; // beyond the far end of the atrium: everything agents run
 let meetingBubble = null; // floats over the desk where a meeting is being held
 
 function buildCommons(data) {
@@ -826,6 +828,11 @@ function buildCommons(data) {
   const theme = officeMode === SO_MODE ? THEMES[SO_MODE] : THEMES["nordic-wood"];
   commons = campus.buildCommons(theme, wingLength(count), data.clock?.month);
   office.add(commons);
+  // The factory stands just past the end of the atrium, its entrance facing back up it.
+  factory = factoryFloor.build({ pickable, reducedMotion });
+  const atriumEnd = -8 + Math.max(wingLength(count), 26) + 6;
+  factory.position.set(0, 0, atriumEnd + factoryFloor.SIZE.depth / 2 + 0.6);
+  office.add(factory);
   meetingBubble = makeLabel([{ text: " ", font: `700 30px ${MONO}`, color: "#ffffff" }], { scale: 1.2 });
   meetingBubble.visible = false;
   office.add(meetingBubble);
@@ -1010,6 +1017,12 @@ function frameOffice() {
     box3.expandByPoint(new THREE.Vector3(at.x - half, 0, at.z - half));
     box3.expandByPoint(new THREE.Vector3(at.x + half, 0, at.z + half));
   }
+  if (factory) {
+    const { width, depth } = factoryFloor.SIZE;
+    const at = factory.position;
+    box3.expandByPoint(new THREE.Vector3(at.x - width / 2, 0, at.z - depth / 2));
+    box3.expandByPoint(new THREE.Vector3(at.x + width / 2, 0, at.z + depth / 2));
+  }
   const size = box3.getSize(new THREE.Vector3());
   const centre = box3.getCenter(new THREE.Vector3()).setY(1);
   // A tall window shows less to either side, so the camera backs off to keep both wings in.
@@ -1018,6 +1031,15 @@ function frameOffice() {
   controls.target.copy(centre);
   camera.position.set(centre.x + reach * 0.16, reach * 0.74, centre.z + reach * 0.82);
   controls.update();
+}
+
+/** Bring the factory into view, looking in through its entrance. */
+function factoryView() {
+  const centre = factory.position.clone().add(new THREE.Vector3(0, 1.5, 0.5));
+  // A tall window shows less to either side, so the camera stands further back.
+  const back = Math.max(1, (innerHeight / innerWidth) * 1.05);
+  const from = new THREE.Vector3(-3, 15, -21).multiplyScalar(back);
+  return { target: centre, position: centre.clone().add(from) };
 }
 
 /** Bring the atrium, kitchen and terrace into view. */
@@ -1067,6 +1089,7 @@ function render(data) {
     }
   }
   applySky(data);
+  if (factory && data.factory) factory.userData.set(data.factory);
   const meeting = data.rooms.flatMap((room) => room.agents).filter((agent) => agent.meeting);
   if (meetingBubble) {
     holdMeeting(meeting);
@@ -1138,7 +1161,8 @@ function renderRoomBar(list) {
     <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
     <span class="gap"></span>
     <button type="button" data-room="all">Whole office</button>
-    <button type="button" data-room="atrium">Atrium</button>` + list.map((room) =>
+    <button type="button" data-room="atrium">Atrium</button>
+    <button type="button" data-room="factory">Factory</button>` + list.map((room) =>
     `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
   setDragTurns(dragTurns());
 }
@@ -1157,10 +1181,10 @@ document.getElementById("rooms").addEventListener("click", (event) => {
     flight = null;
     return frameOffice();
   }
-  if (button.dataset.room === "atrium") {
-    flight = reducedMotion ? null : atriumView();
+  if (button.dataset.room === "atrium" || button.dataset.room === "factory") {
+    const view = button.dataset.room === "atrium" ? atriumView() : factoryView();
+    flight = reducedMotion ? null : view;
     if (reducedMotion) {
-      const view = atriumView();
       controls.target.copy(view.target);
       camera.position.copy(view.position);
     }
@@ -1255,10 +1279,64 @@ function boardPanel(room) {
   return `<h2>${title}</h2><p class="role">${kind}</p>${columns}`;
 }
 
+const allRuns = () => [...state.factory.running, ...state.factory.queued, ...state.factory.recent];
+
+function runPanel(job) {
+  const { span } = factoryFloor;
+  const guess = job.guessed ? " (best guess: nothing like it has run before)" : " (from earlier runs)";
+  const stage = {
+    queued: "Waiting on the belt",
+    running: `Running for ${span(job.elapsed_seconds)}`,
+    done: job.exit_code === 0 ? `Passed in ${span(job.elapsed_seconds)}` : `Failed (exit code ${job.exit_code}) after ${span(job.elapsed_seconds)}`,
+    stopped: `Stopped after ${span(job.elapsed_seconds)}`,
+    refused: "Refused: it cannot fit this machine",
+    cancelled: "Cancelled",
+  }[job.status];
+  return `
+    <h2>Run #${job.id}: ${escapeHtml(job.name)}</h2>
+    <p class="role">${escapeHtml(job.kind)} &middot; ${escapeHtml(job.size)}${job.urgent ? " &middot; URGENT" : ""}</p>
+    <h3>Right now</h3><p>${escapeHtml(stage)}</p>
+    ${job.detail ? `<p class="none">${escapeHtml(job.detail)}</p>` : ""}
+    <h3>For</h3>
+    <p>${escapeHtml(job.agent || "nobody")}${job.task_id ? ` &middot; task #${job.task_id}` : ""}</p>
+    <p class="none">${escapeHtml([job.team, job.project].filter(Boolean).join(" \u00b7 "))}</p>
+    ${job.reason ? `<h3>Why</h3><p>${escapeHtml(job.reason)}</p>` : ""}
+    <h3>Estimate</h3>
+    <p>About ${span(job.estimate_seconds)}${guess}. Stopped at ${span(job.limit_seconds)}.</p>
+    <h3>Resources</h3>
+    <p>${job.cores} core${job.cores === 1 ? "" : "s"}, ${job.memory_gb} GB memory${
+      job.peak_memory_gb ? ` (used ${job.peak_memory_gb} GB at most)` : ""}</p>`;
+}
+
+function factoryPanel(data) {
+  const box_ = data.machine;
+  const list = (title, jobs) => `<h3>${title} &middot; ${jobs.length}</h3>` + (jobs.length
+    ? `<ul class="members">${jobs.map((job) => `
+        <li><button type="button" data-run="${job.id}">#${job.id} ${escapeHtml(job.name)}</button>
+          <span class="none">${escapeHtml(job.agent)} &middot; ${factoryFloor.span(job.estimate_seconds)}</span></li>`).join("")}</ul>`
+    : '<p class="none">Nothing.</p>');
+  return `
+    <h2>Factory</h2>
+    <p class="role">${data.overloaded ? "Overloaded" : `${Math.round(data.load * 100)}% of the allowance in use`}</p>
+    <h3>This machine</h3>
+    <p>${box_.cores} cores, ${box_.memory_gb} GB memory, ${escapeHtml(box_.gpu || "no GPU")}</p>
+    <p class="none">Runs may use ${Math.round(box_.share * 100)}%: ${box_.allowed_cores} core${
+      box_.allowed_cores === 1 ? "" : "s"} and
+      ${box_.allowed_memory_gb} GB. In use: ${data.used.cores} cores, ${data.used.memory_gb} GB.</p>
+    ${list("Running", data.running)}${list("Waiting", data.queued)}${list("Just finished", data.recent)}`;
+}
+
 function renderPanel() {
   const body = document.getElementById("panel-body");
   const scroll = document.getElementById("panel").scrollTop;
-  if (selected.kind === "board") {
+  if (selected.kind === "run") {
+    const job = state.factory && allRuns().find((candidate) => candidate.id === selected.id);
+    if (!job) return closePanel();
+    body.innerHTML = runPanel(job);
+  } else if (selected.kind === "factory") {
+    if (!state.factory) return closePanel();
+    body.innerHTML = factoryPanel(state.factory);
+  } else if (selected.kind === "board") {
     const room = state.rooms.find((candidate) => candidate.id === selected.id);
     if (!room) return closePanel();
     body.innerHTML = boardPanel(room);
@@ -1293,6 +1371,8 @@ addEventListener("keydown", (event) => event.key === "Escape" && closePanel());
 document.getElementById("panel-body").addEventListener("click", async (event) => {
   const agentButton = event.target.closest("[data-agent]");
   if (agentButton) return select("agent", Number(agentButton.dataset.agent));
+  const runButton = event.target.closest("[data-run]");
+  if (runButton) return select("run", Number(runButton.dataset.run));
   if (event.target.closest("[data-look]") && selected) return flyToRoom(selected.id);
   const themeButton = event.target.closest("[data-theme]");
   if (!themeButton || !selected) return;
@@ -1327,8 +1407,10 @@ canvas.addEventListener("pointerup", (event) => {
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(pickable, false)[0];
   if (!hit) return;
-  const { agentId, roomId, boardRoomId } = hit.object.userData;
-  if (agentId !== undefined) select("agent", agentId);
+  const { agentId, roomId, boardRoomId, runId, factory: gauge } = hit.object.userData;
+  if (runId !== undefined) select("run", runId);
+  else if (gauge) select("factory", 0);
+  else if (agentId !== undefined) select("agent", agentId);
   else if (roomId !== undefined) select("room", roomId);
   else if (boardRoomId !== undefined) select("board", boardRoomId);
 });
@@ -1370,6 +1452,7 @@ function animate() {
   }
   world.tick(dt, time, reducedMotion);
   commons?.userData.tick(time, world.isNight(), reducedMotion);
+  factory?.userData.tick(dt, time);
   stepBadger(dt, time);
   stepFlight(dt);
   stepKeys(dt);
@@ -1497,6 +1580,15 @@ window.workforceOffice = {
     return [desk.x, 0, desk.z];
   },
   meetingAt: () => (meetingBubble?.visible ? meetingBubble.position.toArray() : null),
+  factory: () => factory?.userData,
+  factoryAt: () => factory?.position.toArray(),
+  showFactory: () => {
+    const view = factoryView();
+    flight = null;
+    controls.target.copy(view.target);
+    camera.position.copy(view.position);
+    controls.update();
+  },
   cameraPosition: () => camera.position.toArray(),
   gymSpots: () => [...figures.entries()].filter(([, f]) => f.gymSpot).map(([id, f]) => {
     const home = f.person.parent.position;

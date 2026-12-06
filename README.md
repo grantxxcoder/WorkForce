@@ -7,16 +7,16 @@ and hand it back as a pull request.
 The full design spec lives in the "Work force" Claude project as `design-spec.md`.
 First-time setup on Ubuntu is in [docs/setup-ubuntu.md](docs/setup-ubuntu.md).
 
-## Status: phase 5
+## Status
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Board, data model, one worker from task to pull request | done |
 | 2a | Captain, Team Leads, chain of command, memory files, QA and Lead review | done |
-| 2b | Per-team containers so agents can run code; package approval | planned |
+| 2b | Sandbox, package approval, Python projects, machine profile, run queue, factory | done except internet for research roles |
 | 3 | Discord: Captain chat, escalation, approvals, quiet hours | done |
 | 4 | Budgets, caps, kill switch, GitHub Issues mirror | planned |
-| 5 | 3D office view | this release |
+| 5 | 3D office view | done |
 | 6 | Meetings by voice | planned |
 
 ## How work flows

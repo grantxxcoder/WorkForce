@@ -424,6 +424,25 @@ than the share you gave it. No model decides anything here; it is all arithmetic
   decide.
 - **See it:** `/runs` in Discord, or `docker compose run --rm api workforce runs`.
 
+### The factory
+
+At the far end of the atrium in `/office` stands the factory, which shows the queue live.
+The **Factory** button at the bottom takes you there.
+
+- **Crates** are runs: coloured by team, bigger when they need more cores and memory.
+  Waiting ones ride the belt, the next to start nearest the machines, each with its
+  estimate. Running ones sit in a machine with a progress bar and the time left. Finished
+  ones go to the pallet; failed, stopped and refused ones to the reject bin.
+- **Machines:** Express takes checks and quick runs; the two presses take experiments.
+- **The wall gauge** shows what the machine has, the share in use, and cores and memory
+  taken. Click it for the whole queue; click any crate for that run's details.
+- **Overwork:** lamps turn amber and the chimneys give off a wisp of steam once 70% of
+  the allowance is in use. When everything allowed is taken and something has waited
+  over a minute, the lamps turn red, a beacon turns and steam pours out. That is the
+  moment to raise the share (`/machine 80%`) or cancel something (`/run cancel <number>`).
+- **The foreman and the two workers** only act out what the queue has decided. They are
+  not agents and cost nothing.
+
 ## When an agent needs a new package
 
 A worker that cannot do its task without a package the project lacks stops and asks for
