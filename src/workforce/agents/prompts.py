@@ -241,11 +241,15 @@ def package_prompt(
     )
 
 
-def qa_prompt(task: Task, diff: str) -> str:
+def qa_prompt(task: Task, diff: str, checks_run: str = "") -> str:
     return _join(
         f"Review the work done for task #{task.id}: {task.title}\n\n{task.description}".strip(),
         f"The author's summary:\n{task.summary}",
         f"The change:\n{diff}",
+        f"The system has already run the project's checks on this branch: {checks_run}. "
+        "Do not run them again; judge what checks cannot."
+        if checks_run
+        else "",
         "Check that the change does what the task asks, is correct, and stays in scope. "
         "The checkout you can read is the author's branch.",
         'Decide "approve" with a one-paragraph report, or "changes" with a specific list of '

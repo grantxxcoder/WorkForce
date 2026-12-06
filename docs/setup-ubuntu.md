@@ -396,6 +396,24 @@ Agents cannot install packages. One that needs a new package asks for it; see th
 section. After a package is approved and you sign its change off, step 3 is repeated for
 you. Run it yourself only if dependencies changed some other way.
 
+## Where code decides instead of an agent
+
+Anything that is a matter of fact is settled by code, which costs nothing and always
+gives the same answer. An agent is asked only where judgement is needed.
+
+- **Checks before review.** When a worker reports a task done, the project's checks are
+  run on its branch first. If one fails, the work goes straight back with the output and
+  QA is never called. If all pass, QA is told so and does not run them again.
+- **The Lead's approval.** When QA approves, every check passed and no protected file
+  was changed, the task goes to you for sign-off without the Lead. The Lead still
+  approves anything that touches a protected file, and everything on a project that has
+  no checks. The task history says which happened.
+- **Requests that name their team.** A message of the form `Team name: what to do` goes
+  straight to that team's Lead as a brief. Anything else goes to the Captain as before.
+- **Clean package requests.** A package whose every check came back with no warning and
+  nothing unchecked is approved by code and handed to the Configurator. Anything with a
+  warning, or anything that could not be checked, is decided by the Lead as before.
+
 ## Experiments and the run queue
 
 Everything an agent runs goes through one queue, so the machine is never asked for more

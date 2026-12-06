@@ -272,6 +272,8 @@ class FakeInstaller:
 
 
 SAFE_FACTS = "- Downloads last week: 5,000,000.\n- No known vulnerabilities are recorded."
+# One thing unchecked: enough doubt that an agent, not code, has to decide.
+UNSURE_FACTS = f"{SAFE_FACTS}\n- The licence could not be checked."
 
 
 @dataclass
@@ -330,7 +332,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 memory=MemoryStore(tmp_path / "memory"),
                 max_review_rounds=max_review_rounds,
                 installer=installer,
-                package_facts=lambda _kind, name, _version: facts.get(name, SAFE_FACTS),
+                package_facts=lambda _kind, name, _version: facts.get(name, UNSURE_FACTS),
             ),
         )
         workflows = [

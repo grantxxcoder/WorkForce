@@ -76,6 +76,9 @@ class OwnerCommands:
             if answering_question is not None and not text.startswith("/"):
                 return self._answer(f"{answering_question} {text}")
             if not text.startswith("/"):
+                direct = self._brief_named_team(text)
+                if direct:
+                    return direct
                 waiting = [question.id for question in self._desk.inbox().questions]
                 directive = self._desk.direct(text)
                 sent = f"Sent to the Captain as request {directive.id}."
@@ -313,6 +316,15 @@ class OwnerCommands:
         if paused:
             return f"Paused: {names}. Jobs already running will finish; nothing new starts."
         return f"Resumed: {names}."
+
+    def _brief_named_team(self, text: str) -> str | None:
+        """A message of the form "Team name: what to do" is a brief; it needs no planning."""
+        name, colon, request = text.partition(":")
+        if not colon or not request.strip():
+            return None
+        wanted = name.strip().lower()
+        named = [team for team in active_teams(self._session) if team.name.lower() == wanted]
+        return self._brief(f"{named[0].name}: {request.strip()}") if named else None
 
     def _retire(self, argument: str) -> str:
         if not argument:

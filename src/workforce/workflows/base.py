@@ -24,7 +24,7 @@ from workforce.labels import format_label
 from workforce.memory import MemoryStore
 from workforce.models import Agent, Project, Role, Team, Transcript, pk
 from workforce.packages.installer import Installer
-from workforce.sandbox.client import Checks
+from workforce.sandbox.client import Checks, Sandbox
 from workforce.sandbox.setup import deps_home
 from workforce.style import owner_style
 from workforce.training import incidents
@@ -45,6 +45,7 @@ class Deps:
     check_timeout_seconds: int = 600
     installer: Installer | None = None  # set when packages can be added
     runs_enabled: bool = False  # set when the run queue is working, so runs can be asked for
+    sandbox: Sandbox | None = None  # where the system itself runs a project's checks
     # (kind of project, name, version) -> what is publicly known about the package
     package_facts: Callable[[str, str, str], str] | None = None
 
@@ -156,6 +157,41 @@ class Staff:
             agent_id=actor.agent.id,
             team_id=actor.team.id if actor.team else None,
             project_id=project.id,
+        )
+
+    def project_checks(self, project: Project, *, team_id: int, agent_id: int | None) -> Checks:
+        """A project's checks for the system itself to run, whatever any role may do."""
+        deps_dir = self.deps.deps_dir
+        if not project.checks or deps_dir is None:
+            return Checks()
+        home = deps_home(deps_dir, project.name)
+        return Checks(
+            commands=dict(project.checks),
+            links={name: str(home / name) for name in project.deps},
+            timeout_seconds=self.deps.check_timeout_seconds,
+            agent_id=agent_id,
+            team_id=team_id,
+            project_id=project.id,
+        )
+
+    @contextmanager
+    def checkout_of(self, project: Project, branch: str, name: str) -> Iterator[Path]:
+        """A throwaway copy of a branch as it stands on GitHub."""
+        git = self.deps.git
+        clone = git.sync_clone(
+            project.repo_owner, project.repo_name, token=self.deps.tokens.token()
+        )
+        worktree = git.add_detached_worktree(clone, name=name, ref=f"origin/{branch}")
+        try:
+            yield worktree
+        finally:
+            git.remove_worktree(clone, worktree)
+
+    def files_changed(self, project: Project, branch: str) -> list[str]:
+        git = self.deps.git
+        clone = git.clone_path(project.repo_owner, project.repo_name)
+        return git.files_changed(
+            clone, base=f"origin/{project.default_branch}", head=f"origin/{branch}"
         )
 
     @staticmethod

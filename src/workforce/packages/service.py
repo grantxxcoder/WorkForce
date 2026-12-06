@@ -127,6 +127,33 @@ def approve(session: Session, request: PackageRequest, *, decided_by: str, note:
     return task
 
 
+SYSTEM = "The system"
+_UNCHECKED = "could not be checked"
+_NO_VULNERABILITIES = "No known vulnerabilities"
+
+
+def is_clean(facts: str) -> bool:
+    """Whether everything about a package was checked and nothing gave cause for doubt."""
+    return _NO_VULNERABILITIES in facts and "WARNING" not in facts and _UNCHECKED not in facts
+
+
+def approve_if_clean(session: Session, request: PackageRequest) -> bool:
+    """Approve a request no one needs to think about. Anything doubtful is left to the
+    Lead, exactly as before. Returns whether it was approved here."""
+    if not is_clean(request.facts):
+        return False
+    try:
+        approve(
+            session,
+            request,
+            decided_by=SYSTEM,
+            note="Every check came back clean, with no warnings, so no one was asked.",
+        )
+    except PackageError:
+        return False  # nobody can add it: a person must decide what happens instead
+    return True
+
+
 def reject(session: Session, request: PackageRequest, *, decided_by: str, note: str) -> None:
     """Refuse the package and tell the asker why, so its task can go on without it."""
     if request.status is not PackageStatus.PENDING:
