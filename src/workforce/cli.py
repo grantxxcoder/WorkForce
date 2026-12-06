@@ -15,9 +15,10 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
+from workforce import teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
-from workforce.board.service import Board
+from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.config import Settings, get_settings
 from workforce.db import init_db, make_engine, session_scope
@@ -442,6 +443,24 @@ def memory(
         )
     else:
         typer.echo(store.show(group, name) or "No notes.")
+
+
+@app.command("retire-team")
+def retire_team(
+    name: str,
+    restore: Annotated[bool, typer.Option("--restore", help="Bring it back instead.")] = False,
+) -> None:
+    """Retire a team you no longer need: no more work, gone from the office, history kept."""
+    with session_scope(_engine(get_settings())) as session:
+        try:
+            if restore:
+                typer.echo(f"{teams.restore(session, name).name} is back.")
+                return
+            team, cancelled = teams.retire(session, name)
+        except BoardError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(code=1) from exc
+        typer.echo(f"Retired {team.name}. Unfinished tasks cancelled: {cancelled}.")
 
 
 @app.command("add-task")

@@ -27,6 +27,7 @@ from workforce.models import (
     pk,
 )
 from workforce.owner import OwnerDesk
+from workforce.teams import active_teams
 
 TRAINING_ROOM = "training"
 # Looks for the whole office. "default" lets each team pick its own room theme.
@@ -227,7 +228,7 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
                 "board": training_board(session),
             }
         )
-    for team in session.exec(select(Team).order_by(col(Team.id))):
+    for team in active_teams(session):
         rooms.append(
             {
                 "id": team.id,

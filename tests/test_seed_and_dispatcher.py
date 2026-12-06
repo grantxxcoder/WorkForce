@@ -82,7 +82,7 @@ def test_database_from_too_old_a_version_is_refused(tmp_path):
 def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
     """Rebuild what version 3 looked like, then check the upgrade."""
     with engine.connect() as connection:
-        for column in ("paused", "theme"):
+        for column in ("paused", "theme", "retired"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
@@ -145,6 +145,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
             "CREATE TABLE delivery (id INTEGER NOT NULL PRIMARY KEY, "
             "brief_id INTEGER NOT NULL REFERENCES brief (id))"
         )
+        connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
         connection.exec_driver_sql("PRAGMA user_version = 15")
         connection.commit()
 
@@ -253,6 +254,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
             "INSERT INTO coachdrill (id, key, incident_id, target, title, lesson, situation, "
             f"files, rules, roles, active, created_at) VALUES ({blank_drill})"
         )
+        run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
         run("DROP TABLE lesson")
         run(
             "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "
