@@ -292,7 +292,7 @@ class Execution:
                 ChainOfCommand(session).ask(agent, result.question, task_id=task_id)
             if result.package is not None:
                 wanted = result.package.package
-                packages.open_request(
+                filed = packages.open_request(
                     session,
                     agent,
                     task,
@@ -303,6 +303,7 @@ class Execution:
                     reason=result.package.reason,
                     facts=result.package.facts,
                 )
+                packages.approve_if_clean(session, filed)
             if result.run is not None:
                 self._ask_for_run(session, agent, task, result.run)
 

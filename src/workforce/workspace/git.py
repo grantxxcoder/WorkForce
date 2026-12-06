@@ -80,6 +80,11 @@ class GitWorkspace:
         """What ``head`` changed since it branched from ``base``."""
         return self._git(clone, "diff", f"{base}...{head}")
 
+    def files_changed(self, clone: Path, *, base: str, head: str) -> list[str]:
+        """Paths ``head`` changed since it branched from ``base``."""
+        listed = self._git(clone, "diff", "--name-only", f"{base}...{head}")
+        return [line for line in listed.splitlines() if line]
+
     def remove_worktree(self, clone: Path, worktree: Path) -> None:
         if worktree.exists():
             self._git(clone, "worktree", "remove", "--force", str(worktree))

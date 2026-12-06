@@ -1,11 +1,13 @@
 """Finished work is checked by QA, then approved by the Lead, before the owner sees it."""
 
 import logging
+from dataclasses import dataclass
 from functools import partial
 
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce.agents.policy import out_of_scope
 from workforce.agents.prompts import lead_review_prompt, qa_prompt
 from workforce.agents.protocol import Verdict
 from workforce.board.service import Board
@@ -14,11 +16,21 @@ from workforce.db import session_scope
 from workforce.github.client import GitHubError
 from workforce.labels import agent_label
 from workforce.models import Agent, Project, Role, Task, TaskStatus, pk
+from workforce.sandbox.client import SandboxError
 from workforce.training import incidents
-from workforce.workflows.base import Actor, Job, Staff, load_actor
+from workforce.workflows.base import Job, Staff, load_actor
 
 log = logging.getLogger(__name__)
 S = TaskStatus
+
+
+CHECKS = "The checks"  # who a decision made by code, not by an agent, is recorded as from
+
+
+@dataclass(frozen=True)
+class _Gate:
+    passed: bool
+    report: str
 
 
 class Review:
@@ -74,8 +86,17 @@ class Review:
             )
 
         assert task.branch is not None
+        # Code first: work that fails the project's own checks never costs a review.
+        branch = task.branch
+        gate = self._run_checks(task, project) if is_qa else None
+        if gate is not None and not gate.passed:
+            with session_scope(self._engine) as session:
+                task = Board(session).get_task(task_id)
+                sent_back = Verdict(notes=[], team_notes=[], decision="changes", report=gate.report)
+                self._apply(session, task, CHECKS, sent_back, "qa", next_status)
+            return
         prompt = (
-            qa_prompt(task, self._staff.diff(project, task.branch))
+            qa_prompt(task, self._staff.diff(project, branch), gate.report if gate else "")
             if is_qa
             else lead_review_prompt(task, qa_report)
         )
@@ -86,18 +107,65 @@ class Review:
         with session_scope(self._engine) as session:
             task = Board(session).get_task(task_id)
             task.cost_usd += run.outcome.cost_usd
-            self._apply(session, task, actor, verdict, "qa" if is_qa else "approval", next_status)
+            kind = "qa" if is_qa else "approval"
+            self._apply(session, task, actor.label, verdict, kind, next_status)
+            if is_qa and verdict.approved and gate is not None and self._routine(project, task):
+                # QA approved, every check passed and nothing protected was touched: the
+                # Lead's approval would add nothing, so it is not asked for.
+                board = Board(session)
+                board.log(
+                    task,
+                    CHECKS,
+                    "approval",
+                    "Approved without the Lead: QA approved it, every check passed and no "
+                    "protected file was changed.",
+                )
+                board.transition(task_id, S.AWAITING_SIGNOFF, actor=CHECKS, detail="Approved")
+                self._put_checks_on_pull_request(session, task)
+
+    def _run_checks(self, task: Task, project: Project) -> "_Gate | None":
+        """Run the project's checks on the finished branch. ``None`` if there is nothing
+        to run them with; a failing gate carries what the author must be told."""
+        sandbox = self._staff.deps.sandbox
+        checks = self._staff.project_checks(
+            project, team_id=task.team_id, agent_id=task.assignee_id
+        )
+        if sandbox is None or not checks.plain or task.branch is None:
+            return None
+        passed: list[str] = []
+        with self._staff.checkout_of(project, task.branch, f"checks/task-{task.id}") as checkout:
+            for name, command in sorted(checks.plain.items()):
+                try:
+                    result = sandbox.run(checkout, command, checks)
+                except SandboxError as exc:
+                    log.warning("Checks for task %s could not be run: %s", task.id, exc)
+                    return None  # the reviewer decides, as before there was a gate
+                if result.exit_code != 0:
+                    return _Gate(
+                        False,
+                        f"The project's check {name!r} failed (exit code {result.exit_code}), "
+                        "so this was not sent for review. Fix it and report again.\n"
+                        f"The end of its output:\n{result.output}",
+                    )
+                passed.append(name)
+        return _Gate(True, f"every check passed: {', '.join(passed)}")
+
+    def _routine(self, project: Project, task: Task) -> bool:
+        """Whether the change touches nothing that needs a Lead's own eyes."""
+        assert task.branch is not None
+        changed = self._staff.files_changed(project, task.branch)
+        return bool(changed) and not out_of_scope(changed, ["*"], tuple(project.protected))
 
     def _apply(
         self,
         session: Session,
         task: Task,
-        reviewer: Actor,
+        name: str,
         verdict: Verdict,
         kind: str,
         next_status: TaskStatus,
     ) -> None:
-        board, name = Board(session), reviewer.label
+        board = Board(session)
         assert task.id is not None and task.assignee_id is not None
         if verdict.approved:
             board.log(task, name, kind, verdict.report)
