@@ -14,7 +14,7 @@ from workforce import brief
 from workforce.chat.commands import OwnerCommands
 from workforce.discord.client import DiscordClient
 from workforce.github.client import GitHubClient
-from workforce.models import Highlight, Notification, RunJob, RunStatus
+from workforce.models import Highlight, Notification, RunJob, RunStatus, Task
 from workforce.models import TaskStatus as S
 from workforce.workflows.morning import Morning
 
@@ -139,6 +139,10 @@ def test_the_report_puts_the_points_first_and_survives_odd_characters(tmp_path):
         since=datetime.now(UTC),
         worth_knowing=[f"Iris: refresh every 2{thin}s matters more than size {dash} test it"],
         needs_you=[f"Your sign-off on task 14: {left}Streaming front end{right}"],
+        completed={
+            "TSE Research": [("Add the causal encoder", "Added behind a flag; tests pass.")],
+            "GymGrowth Dev": [("Fix the login page", "Merged.")],
+        },
         spend=["Since the last brief: 3.42 USD"],
     )
     assert not facts.quiet
@@ -169,3 +173,29 @@ def test_discord_sends_the_report_as_an_attachment(tmp_path):
     assert seen["type"].startswith("multipart/form-data")
     assert b"brief-2026-12-07.pdf" in seen["body"] and b"%PDF-1.4 test" in seen["body"]
     assert b'{"content": "Good morning, Grant."}' in seen["body"]
+
+
+def test_completed_work_is_a_checklist_by_team_with_one_line_summaries(harness, ids, mornings):
+    at, sent = mornings
+    long_summary = (
+        "Added a causal encoder behind a flag. It also needed three helper functions, a "
+        "new config entry and changes to the test fixtures, described at length here."
+    )
+    first = make_task(harness.engine, ids, status=S.DONE)
+    make_task(harness.engine, ids, status=S.DONE)
+    with Session(harness.engine) as session:
+        done = session.get_one(Task, first)
+        done.summary = long_summary
+        session.add(done)
+        session.commit()
+        facts = brief.gather(session, datetime(2026, 1, 1, tzinfo=UTC))
+    assert facts.completed == {
+        "Alpha": [
+            ("Add greeting", "Added a causal encoder behind a flag."),
+            ("Add greeting", "Merged."),
+        ]
+    }
+    assert "Completed:\n- Add greeting (Alpha): Added a causal encoder behind a flag." in (
+        facts.as_text()
+    )
+    assert brief.short("x" * 400).endswith("...") and len(brief.short("x" * 400)) == 150

@@ -30,6 +30,8 @@ _WORKING = (
     TaskStatus.IN_PROGRESS, TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW, TaskStatus.READY,
 )  # fmt: skip
 _INK = (28, 32, 44)
+_MUTED = (96, 102, 116)
+_DONE = (26, 127, 84)
 _ACCENT = (232, 170, 20)
 _WASH = (255, 247, 214)  # the highlighter behind the summary
 _BAND = (24, 28, 40)
@@ -42,11 +44,20 @@ class Facts:
     since: datetime
     worth_knowing: list[str] = field(default_factory=list)  # findings, choices and reasons
     needs_you: list[str] = field(default_factory=list)
-    finished: list[str] = field(default_factory=list)
+    # What was completed, as a checklist: team -> (what, a one-line summary of the result).
+    completed: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     under_way: list[str] = field(default_factory=list)
     experiments: list[str] = field(default_factory=list)
     training: list[str] = field(default_factory=list)
     spend: list[str] = field(default_factory=list)
+
+    @property
+    def finished(self) -> list[str]:
+        return [
+            f"{title} ({team}): {summary}"
+            for team, done in self.completed.items()
+            for title, summary in done
+        ]
 
     @property
     def quiet(self) -> bool:
@@ -58,7 +69,7 @@ class Facts:
         parts = [
             ("Worth knowing (findings, choices and their reasons)", self.worth_knowing),
             ("Needs him", self.needs_you),
-            ("Finished", self.finished),
+            ("Completed", self.finished),
             ("Under way", self.under_way),
             ("Experiments", self.experiments),
             ("Training", self.training),
@@ -68,6 +79,15 @@ class Facts:
         return "\n\n".join(
             f"{title}:\n" + "\n".join(f"- {line}" for line in lines) for title, lines in told
         )
+
+
+def short(text: str, most: int = 150) -> str:
+    """The first sentence of a summary, cut to a line: what was done, without the detail."""
+    first = " ".join(text.split()).split(". ")[0].strip()
+    if not first:
+        return ""
+    first = first if first.endswith((".", "!", "?")) else f"{first}."
+    return first if len(first) <= most else first[: most - 3].rstrip() + "..."
 
 
 def _span(seconds: float) -> str:
@@ -99,7 +119,9 @@ def gather(session: Session, since: datetime, *, monthly_cap_usd: float = 0.0) -
     for task in recent:
         team = teams.get(task.team_id, "")
         if task.status is TaskStatus.DONE:
-            facts.finished.append(f"{task.title} ({team}): {task.summary or 'merged'}"[:300])
+            facts.completed.setdefault(team or "No team", []).append(
+                (task.title, short(task.summary) or "Merged.")
+            )
     for status in _WORKING:
         for task in board.with_status(status):
             facts.under_way.append(f"{task.title} ({teams.get(task.team_id, '')})")
@@ -212,24 +234,18 @@ def render_pdf(path: Path, *, title: str, date: str, bullets: list[str], facts: 
     pdf.rect(18, top, 2.5, pdf.get_y() - top, style="F")
     pdf.ln(6)
 
-    sections = [
-        ("Needs you", facts.needs_you),
-        ("Worth knowing", facts.worth_knowing),
-        ("Finished", facts.finished),
-        ("Experiments", facts.experiments),
-        ("Under way", facts.under_way),
-        ("Training", facts.training),
-        ("Spend", facts.spend),
-    ]
-    for heading, lines in sections:
-        if not lines:
-            continue
+    def heading(text: str) -> None:
         pdf.set_font("Helvetica", "B", 12)
         pdf.set_text_color(*_INK)
-        pdf.cell(width, 8, heading, new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(width, 8, _plain(text), new_x="LMARGIN", new_y="NEXT")
         pdf.set_draw_color(*_ACCENT)
         pdf.line(18, pdf.get_y(), 18 + width, pdf.get_y())
         pdf.ln(2)
+
+    def listed(title: str, lines: list[str]) -> None:
+        if not lines:
+            return
+        heading(title)
         pdf.set_font("Helvetica", "", 10)
         pdf.set_text_color(*_INK)
         for line in lines:
@@ -239,6 +255,48 @@ def render_pdf(path: Path, *, title: str, date: str, bullets: list[str], facts: 
             )
             pdf.ln(0.8)
         pdf.ln(3)
+
+    def ticked(title: str, summary: str) -> None:
+        """One completed item: a ticked box, what it was, and what came of it."""
+        if pdf.get_y() > pdf.h - 30:
+            pdf.add_page()
+        x, y = 22.0, pdf.get_y() + 1.1
+        pdf.set_draw_color(*_DONE)
+        pdf.set_line_width(0.35)
+        pdf.rect(x, y, 3.2, 3.2)
+        pdf.line(x + 0.6, y + 1.7, x + 1.3, y + 2.5)
+        pdf.line(x + 1.3, y + 2.5, x + 2.7, y + 0.7)
+        pdf.set_line_width(0.2)
+        pdf.set_x(28)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(*_INK)
+        pdf.multi_cell(width - 10, 5.5, _plain(title), align="L", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(28)
+        pdf.set_font("Helvetica", "", 9.5)
+        pdf.set_text_color(*_MUTED)
+        pdf.multi_cell(width - 10, 5, _plain(summary), align="L", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1.6)
+
+    listed("Needs you", facts.needs_you)
+    if facts.completed:
+        total = sum(len(done) for done in facts.completed.values())
+        heading(f"Completed  ({total})")
+        for team, done in facts.completed.items():
+            pdf.set_x(21)
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.set_text_color(*_DONE)
+            pdf.cell(
+                width, 6, _plain(f"{team}  -  {len(done)} done"), new_x="LMARGIN", new_y="NEXT"
+            )
+            for title, summary in done:
+                ticked(title, summary)
+            pdf.ln(1)
+        pdf.ln(2)
+    listed("Worth knowing", facts.worth_knowing)
+    listed("Experiments", facts.experiments)
+    listed("Under way", facts.under_way)
+    listed("Training", facts.training)
+    listed("Spend", facts.spend)
     path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(path))
     return path
