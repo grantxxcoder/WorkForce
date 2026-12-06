@@ -43,7 +43,7 @@ Reply to a question to answer it.
 /package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
-/replan <request id> - try again to plan a request that failed
+/replan <request id> | brief <brief id> - plan again a request or brief that failed
 /withdraw <request id> - take back a request that has not become work yet
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
@@ -248,7 +248,13 @@ class OwnerCommands:
         return f"Task {task_id} cancelled."
 
     def _replan(self, argument: str) -> str:
-        request_id = _id_only(argument, "/replan <request id>")
+        usage = "/replan <request id>, or /replan brief <brief id>"
+        kind, _, number = argument.strip().rpartition(" ")
+        if kind.lower() == "brief":
+            brief_id = _id_only(number, usage)
+            self._desk.replan(brief_id, brief=True)
+            return f"Brief {brief_id} will be planned again."
+        request_id = _id_only(argument, usage)
         self._desk.replan(request_id)
         return f"Request {request_id} will be planned again."
 
