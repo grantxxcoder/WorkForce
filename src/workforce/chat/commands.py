@@ -212,7 +212,9 @@ class OwnerCommands:
                 machine.set_share(self._session, argument.removeprefix("use").strip())
             except ValueError as exc:
                 raise CommandError(str(exc)) from exc
-        return machine.describe(machine.profile(), machine.share(self._session))
+        return machine.describe(
+            machine.profile(), machine.share(self._session), machine.walls(self._session)
+        )
 
     def _run(self, argument: str) -> str:
         usage = "/run cancel|first <number>"

@@ -63,6 +63,16 @@ class SandboxClient:
     def run(self, cwd: Path, command: str, checks: Checks) -> RunResult:
         return self.run_within(cwd, command, checks.links, Limits(checks.timeout_seconds))
 
+    def limits(self) -> tuple[int, float]:
+        """The cores and memory (GB) the sandbox container is limited to; zero: no limit."""
+        try:
+            response = self._http.get(f"{self._url}/limits", timeout=10)
+            response.raise_for_status()
+            told = response.json()
+            return int(told["cores"]), float(told["memory_gb"])
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            raise SandboxError(f"The sandbox could not be asked for its limits: {exc}") from exc
+
     def run_within(
         self, cwd: Path, command: str, links: dict[str, str], limits: Limits
     ) -> RunResult:

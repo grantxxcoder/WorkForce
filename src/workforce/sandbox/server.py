@@ -66,6 +66,12 @@ def create_sandbox_app(*, worktrees_dir: Path, deps_dir: Path) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/limits")
+    def limits() -> dict[str, float]:
+        """What this container is itself allowed, so runs are never promised more."""
+        cores, memory = own_limits()
+        return {"cores": cores, "memory_gb": memory}
+
     @app.post("/run")
     def run(request: RunRequest) -> RunResult:
         cwd = Path(request.cwd).resolve()
@@ -107,6 +113,24 @@ def _link_dependencies(cwd: Path, links: dict[str, str], deps: Path) -> list[Pat
         for entry in target.iterdir():
             (overlay / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
     return made
+
+
+def own_limits(root: Path = Path("/sys/fs/cgroup")) -> tuple[int, float]:
+    """The cores and memory (GB) this container is limited to; zero where it is not."""
+    cores, memory = 0, 0.0
+    try:
+        quota, period = (root / "cpu.max").read_text().split()
+        if quota != "max":
+            cores = max(1, int(quota) // int(period))
+    except (OSError, ValueError):
+        pass
+    try:
+        most = (root / "memory.max").read_text().strip()
+        if most != "max":
+            memory = round(int(most) / 1024**3, 2)
+    except (OSError, ValueError):
+        pass
+    return cores, memory
 
 
 class _Cores:

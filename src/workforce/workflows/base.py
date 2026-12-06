@@ -206,7 +206,7 @@ class Staff:
         with session_scope(self._engine) as session:
             lessons = incidents.lessons_for(session, pk(actor.role))
             style = owner_style(session)
-            part = machine.share(session)
+            part, within = machine.share(session), machine.walls(session)
         # Only an agent who can run things needs to know what the machine can take.
         runs_things = RUN_TOOL in actor.role.allowed_tools
         return build_system_prompt(
@@ -219,7 +219,7 @@ class Staff:
             owner_style=style,
             protected=self.protected_from(actor),
             all_protected=tuple(actor.project.protected) if actor.project else (),
-            machine_limits=machine.limits_for_agents(machine.profile(), part)
+            machine_limits=machine.limits_for_agents(machine.profile(), part, within)
             if runs_things
             else "",
         )
