@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from sqlmodel import Session, col, select
 
-from workforce import teams
+from workforce import machine, teams
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -40,6 +40,7 @@ Reply to a question to answer it.
 /lessons - every rule added to a role; /lesson-remove <number> takes one out
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
+/machine [share, such as 80%] - this machine, and how much of it agents may use
 /packages - packages agents asked for and where each request stands
 /package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
@@ -108,6 +109,7 @@ class OwnerCommands:
             "/standard": self._standard,
             "/retrain": self._retrain,
             "/style": self._style,
+            "/machine": self._machine,
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
             "/lesson-add": self._lesson_add,
@@ -195,6 +197,14 @@ class OwnerCommands:
         number = argument.strip().lstrip("#")
         removed = admin.remove_lesson(self._session, _id_only(number, "/lesson-remove <number>"))
         return f"Removed: {removed.text}"
+
+    def _machine(self, argument: str) -> str:
+        if argument:
+            try:
+                machine.set_share(self._session, argument.removeprefix("use").strip())
+            except ValueError as exc:
+                raise CommandError(str(exc)) from exc
+        return machine.describe(machine.profile(), machine.share(self._session))
 
     def _style(self, argument: str) -> str:
         if not argument:

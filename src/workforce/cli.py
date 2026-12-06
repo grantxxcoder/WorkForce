@@ -15,7 +15,7 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
-from workforce import teams
+from workforce import machine, teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
 from workforce.board.service import Board, BoardError
@@ -297,6 +297,21 @@ def style(
         if text is not None:
             set_owner_style(session, text)
         typer.echo(owner_style(session))
+
+
+@app.command(name="machine")
+def show_machine(
+    share: Annotated[str | None, typer.Argument(help="New share, such as 80%.")] = None,
+) -> None:
+    """Show this machine and how much of it agents may use, or change that share."""
+    with session_scope(_engine(get_settings())) as session:
+        if share is not None:
+            try:
+                machine.set_share(session, share)
+            except ValueError as exc:
+                typer.echo(str(exc))
+                raise typer.Exit(code=1) from exc
+        typer.echo(machine.describe(machine.profile(), machine.share(session)))
 
 
 @app.command()

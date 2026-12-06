@@ -1,0 +1,173 @@
+"""The machine WorkForce runs on, and how much of it agents' work may use.
+
+Nothing here is assumed: cores, memory, GPU and disk are read from the machine at start,
+so the same code makes full use of a bigger server. The owner can correct any detected
+value in the settings file, and decides what share of the machine WorkForce may take.
+"""
+
+import math
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from sqlmodel import Session
+
+from workforce.config import Settings, get_settings
+from workforce.models import Setting
+
+_SHARE_KEY = "machine_share"
+MIN_SHARE, MAX_SHARE = 0.1, 1.0
+_NO_GPU = "none"
+
+
+@dataclass(frozen=True)
+class Machine:
+    cores: int
+    memory_gb: float
+    gpu: str  # its name, or "" when there is none
+    gpu_memory_gb: float
+    disk_free_gb: float
+
+
+@dataclass(frozen=True)
+class Allowance:
+    """What agents' runs may use, all together, at any one moment."""
+
+    cores: int
+    memory_gb: float
+    share: float
+
+
+def detect(data_dir: Path) -> Machine:
+    gpu, gpu_memory = _detect_gpu()
+    return Machine(
+        cores=os.cpu_count() or 1,
+        memory_gb=_detect_memory_gb(),
+        gpu=gpu,
+        gpu_memory_gb=gpu_memory,
+        disk_free_gb=_detect_disk_gb(data_dir),
+    )
+
+
+def _detect_memory_gb() -> float:
+    try:
+        text = Path("/proc/meminfo").read_text()
+        found = re.search(r"^MemTotal:\s+(\d+) kB", text, re.MULTILINE)
+        kilobytes = int(found.group(1)) if found else 0
+    except OSError:
+        kilobytes = 0
+    return round(kilobytes / 1024**2, 1)
+
+
+def _detect_disk_gb(data_dir: Path) -> float:
+    try:
+        return round(shutil.disk_usage(data_dir).free / 1024**3, 1)
+    except OSError:
+        return 0.0
+
+
+def _detect_gpu() -> tuple[str, float]:
+    """The first NVIDIA GPU, if the machine has one and its tools are installed."""
+    query = ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]
+    try:
+        done = subprocess.run(query, capture_output=True, text=True, timeout=10, check=True)
+        name, megabytes = done.stdout.splitlines()[0].rsplit(",", 1)
+        return name.strip(), round(float(megabytes) / 1024, 1)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return "", 0.0
+
+
+def with_overrides(found: Machine, settings: Settings) -> Machine:
+    """What was detected, corrected by anything the owner set himself."""
+    gpu, gpu_memory = found.gpu, found.gpu_memory_gb
+    if settings.machine_gpu.strip().lower() == _NO_GPU:
+        gpu, gpu_memory = "", 0.0
+    elif settings.machine_gpu.strip():
+        gpu = settings.machine_gpu.strip()
+        gpu_memory = settings.machine_gpu_memory_gb or found.gpu_memory_gb
+    return Machine(
+        cores=settings.machine_cores or found.cores,
+        memory_gb=settings.machine_memory_gb or found.memory_gb,
+        gpu=gpu,
+        gpu_memory_gb=gpu_memory,
+        disk_free_gb=found.disk_free_gb,
+    )
+
+
+@lru_cache
+def profile() -> Machine:
+    """This machine, read once per process."""
+    settings = get_settings()
+    return with_overrides(detect(settings.data_dir), settings)
+
+
+def share(session: Session) -> float:
+    """The part of the machine WorkForce may use: what the owner last chose in chat,
+    else the settings file."""
+    saved = session.get(Setting, _SHARE_KEY)
+    chosen = float(saved.value) if saved else get_settings().machine_share
+    return min(MAX_SHARE, max(MIN_SHARE, chosen))
+
+
+def set_share(session: Session, text: str) -> float:
+    """Set the share from words such as "80%", "80" or "0.8"."""
+    found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(%?)\s*", text)
+    if found is None:
+        raise ValueError('Give a share of the machine, such as "80%"')
+    number = float(found.group(1))
+    wanted = number / 100 if found.group(2) or number > 1 else number
+    if not MIN_SHARE <= wanted <= MAX_SHARE:
+        raise ValueError("The share must be between 10% and 100%")
+    session.merge(Setting(key=_SHARE_KEY, value=str(wanted)))
+    return wanted
+
+
+def allowance(machine: Machine, part: float) -> Allowance:
+    return Allowance(
+        cores=max(1, math.floor(machine.cores * part)),
+        memory_gb=round(machine.memory_gb * part, 1),
+        share=part,
+    )
+
+
+def _cores(count: int) -> str:
+    return "1 core" if count == 1 else f"{count} cores"
+
+
+def _gpu_words(machine: Machine) -> str:
+    if not machine.gpu:
+        return "no GPU"
+    return f"GPU {machine.gpu} ({machine.gpu_memory_gb:g} GB)"
+
+
+def describe(machine: Machine, part: float) -> str:
+    """The machine and what is in force, for the owner."""
+    allowed = allowance(machine, part)
+    return (
+        f"This machine: {machine.cores} cores, {machine.memory_gb:g} GB memory, "
+        f"{_gpu_words(machine)}, {machine.disk_free_gb:g} GB disk free.\n"
+        f"WorkForce may use {part:.0%}: {_cores(allowed.cores)} and {allowed.memory_gb:g} GB "
+        "memory for agents' runs."
+    )
+
+
+def limits_for_agents(machine: Machine, part: float) -> str:
+    """What an agent who runs things must know about the machine it is on."""
+    allowed = allowance(machine, part)
+    limits = (
+        f"The machine you run on: {machine.cores} cores, {machine.memory_gb:g} GB memory, "
+        f"{_gpu_words(machine)}. Everything agents run shares {_cores(allowed.cores)} and "
+        f"{allowed.memory_gb:g} GB of memory. Size what you run to fit, and never plan work "
+        "this machine cannot do."
+    )
+    if machine.gpu:
+        return limits
+    return (
+        f"{limits} There is no GPU, so no model can be trained here. A small, quick smoke "
+        "test of an idea is fine. If your task cannot be done within these limits, say so "
+        "instead of trying."
+    )

@@ -197,7 +197,7 @@ def shorthand(model: type, text: str) -> dict | None:
             "reason": data.get("reason", ""),
             items: data.get(items, []),
             "question": data.get("question", ""),
-        }
+        } | ({"machine_percent": data.get("machine_percent", 0)} if model is CaptainPlan else {})
     if model in (DrillDesign, Coaching, TeamRetraining) and "{" in body:
         return {**base, **json.loads(body)}
     return None

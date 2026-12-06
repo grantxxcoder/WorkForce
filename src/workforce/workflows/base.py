@@ -12,6 +12,7 @@ from typing import Generic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from workforce import machine
 from workforce.agents.policy import RUN_TOOL
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, R, read_reply
@@ -164,6 +165,9 @@ class Staff:
         with session_scope(self._engine) as session:
             lessons = incidents.lessons_for(session, pk(actor.role))
             style = owner_style(session)
+            part = machine.share(session)
+        # Only an agent who can run things needs to know what the machine can take.
+        runs_things = RUN_TOOL in actor.role.allowed_tools
         return build_system_prompt(
             actor.agent,
             actor.role,
@@ -174,6 +178,9 @@ class Staff:
             owner_style=style,
             protected=self.protected_from(actor),
             all_protected=tuple(actor.project.protected) if actor.project else (),
+            machine_limits=machine.limits_for_agents(machine.profile(), part)
+            if runs_things
+            else "",
         )
 
     def consult(

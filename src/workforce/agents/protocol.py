@@ -196,11 +196,17 @@ class Assignment(BaseModel):
 class CaptainPlan(Reply):
     """The Captain's breakdown of an owner's request into team briefs."""
 
-    decision: Literal["plan", "question", "standard", "none"] = Field(
+    decision: Literal["plan", "question", "standard", "machine", "none"] = Field(
         description='"plan" to brief teams; "question" if you must ask the owner first; '
         '"standard" if the owner is setting a lasting rule for how agents work or write, '
-        'rather than asking for something to be delivered; "none" if there is nothing to '
-        "do (the owner withdrew it, or it needs no work)."
+        'rather than asking for something to be delivered; "machine" if the owner is '
+        'saying how much of this machine the workforce may use; "none" if there is nothing '
+        "to do (the owner withdrew it, or it needs no work)."
+    )
+    machine_percent: int = Field(
+        default=0,
+        description="When decision is machine: the percentage of the machine the owner "
+        "allowed, 10 to 100. Otherwise 0.",
     )
     reason: str = Field(default="", description="When decision is none: why, in one sentence.")
     assignments: list[Assignment] = Field(
@@ -219,6 +225,11 @@ class CaptainPlan(Reply):
             )
         if self.decision == "none":
             return self._require(bool(self.reason.strip()), "decision is none but no reason")
+        if self.decision == "machine":
+            return self._require(
+                10 <= self.machine_percent <= 100,
+                "decision is machine but machine_percent is not between 10 and 100",
+            )
         return self._require(
             self.decision == "standard" or bool(self.assignments),
             "decision is plan but there are no assignments",
