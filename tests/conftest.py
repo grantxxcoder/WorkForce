@@ -307,7 +307,9 @@ class Harness:
 
 @pytest.fixture
 def make_harness(engine, remote: Path, tmp_path: Path):
-    def build(*, max_review_rounds: int = 3) -> Harness:
+    def build(
+        *, max_review_rounds: int = 3, ladder: bool = False, model_ladder: tuple[str, ...] = ()
+    ) -> Harness:
         pulls: list[dict] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -331,6 +333,8 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 tokens=tokens,
                 memory=MemoryStore(tmp_path / "memory"),
                 max_review_rounds=max_review_rounds,
+                ladder=ladder,
+                model_ladder=model_ladder,
                 installer=installer,
                 package_facts=lambda _kind, name, _version: facts.get(name, UNSURE_FACTS),
             ),

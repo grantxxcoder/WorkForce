@@ -186,6 +186,10 @@ def task_prompt(task: Task, clarifications: Clarifications, feedback: list[str])
     return _join(
         f"Task #{task.id}: {task.title}\n\n{task.description}".strip(),
         _qa(clarifications),
+        "An earlier attempt at this task failed and nothing from it was kept. What went "
+        f"wrong:\n{task.last_failure}\nDo the task again and avoid that."
+        if task.last_failure
+        else "",
         "Your previous attempt is on this branch. Reviewers asked for these changes:\n"
         + "\n".join(f"- {item}" for item in feedback)
         if feedback
