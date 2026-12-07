@@ -309,7 +309,14 @@ const VIEWS = {
         <label>Share agents may use: <output>${options.share}%</output>
           <input type="range" name="percent" min="10" max="100" step="5" value="${options.share}"></label>
         <button type="submit">Set</button>
-      </form>`;
+      </form>
+      <h3>Or exact amounts</h3>
+      <form data-form="exact">
+        <label>Cores <input type="number" name="cores" min="1" ${box ? `max="${box.cores}"` : ""} placeholder="leave empty to keep"></label>
+        <label>Memory, GB <input type="number" name="memory" min="0.5" step="0.5" ${box ? `max="${box.memory_gb}"` : ""} placeholder="leave empty to keep"></label>
+        <button type="submit">Set exactly</button>
+      </form>
+      <p class="role">Setting a share again clears exact amounts. The sandbox container's own limit (SANDBOX_CPUS, SANDBOX_MEMORY) still applies on top.</p>`;
   },
 
   async runs() {
@@ -482,6 +489,14 @@ const FORMS = {
     action: "standard-sure", data: { text: data.get("text").trim() } } }),
   model: (data, form) => send(`/office/admin/agents/${form.dataset.id}/model`,
     { text: data.get("model") }, (reply) => `${reply.who} now runs on ${reply.model}.`),
+  exact: (data) => {
+    const words = [data.get("cores") && `${data.get("cores")} cores`, data.get("memory") && `${data.get("memory")} GB`].filter(Boolean).join(" ");
+    if (!words) {
+      notice = "Give a number of cores, memory, or both.";
+      return show(view);
+    }
+    return send("/office/admin/machine", { text: words }, (reply) => `Agents' runs may now use ${reply.cores} cores and ${reply.memory_gb} GB.`);
+  },
   machine: (data) => {
     const percent = Number(data.get("percent"));
     return percent >= 100 ? show({ name: "machine", confirm: true }) : ACTIONS.share({ percent });

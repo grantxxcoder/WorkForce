@@ -46,7 +46,7 @@ The commands below are shortcuts.
 /lessons - every rule added to a role; /lesson-remove <number> takes one out
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
-/machine [share, such as 80%] - this machine, and how much of it agents may use
+/machine [80% | 6 cores | 8 GB | 6 cores 8 GB] - this machine, and what agents may use
 /runs - what is running and waiting in the factory, with time and resource estimates
 /run cancel|first <number> - take a waiting run out, or put it at the front
 /packages - packages agents asked for and where each request stands

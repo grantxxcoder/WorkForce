@@ -490,6 +490,13 @@ SANDBOX_CPUS=3
 SANDBOX_MEMORY=8g
 ```
 
+**Exact amounts.** Instead of a share you can say exactly what agents' runs may use:
+`/machine 6 cores`, `/machine 8 GB`, `/machine 6 cores 8 GB`, or tell the Captain "use
+six cores". In the office: **Actions**, **Machine share**, "Or exact amounts". An exact
+amount sets only what it names; setting a share again clears both. The sandbox
+container's own limit above still applies on top, so to give runs 6 cores set
+`SANDBOX_CPUS=6` as well, then `docker compose up -d`.
+
 then `docker compose up -d`. Leave at least one core and a few gigabytes for yourself.
 
 ## Letting agents run checks (the sandbox)
