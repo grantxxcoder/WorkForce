@@ -150,9 +150,24 @@ const VIEWS = {
   async teams({ confirm, rename } = {}) {
     const options = await get("/office/admin/options");
     const live = options.teams.filter((team) => !team.retired);
+    const people = (team) => (Array.isArray(team.members) ? team.members : []);
+    const count = (team) => (Array.isArray(team.members) ? team.members.length : team.members);
+    const isLead = (member) => member.is_lead === true || member.kind === "lead" || member.role === "Lead";
+    const roster = (team) => `
+      <ul class="people">${people(team).map((member) => `
+        <li><span>${escapeHtml(member.name)} <span class="role">${escapeHtml(member.role)}</span></span>
+          ${isLead(member) ? "" : `<button type="button" data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.name)}" data-team="${escapeHtml(team.name)}">Remove</button>`}</li>`).join("")}
+      </ul>
+      <form data-form="add-member" data-id="${team.id}">
+        <input name="name" maxlength="40" placeholder="Name" aria-label="Name of the new member of ${escapeHtml(team.name)}" required>
+        <select name="role" aria-label="Role of the new member">
+          ${options.roles.map((role) => `<option value="${role.id}">${escapeHtml(role.name)}</option>`).join("")}
+        </select>
+        <button type="submit">Add member</button>
+      </form>`;
     const rows = options.teams.map((team) => `
       <div class="card">
-        <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.members} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
+        <p><b>${escapeHtml(team.name)}</b> <span class="role">${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
           ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>`
           : String(team.id) === String(rename)
@@ -164,6 +179,7 @@ const VIEWS = {
           : `<button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
              <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
              <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
+        ${team.retired ? "" : roster(team)}
       </div>`);
     const sure = confirm ? `
       <div class="card confirm">
@@ -177,7 +193,7 @@ const VIEWS = {
       <form data-form="copy">
         <label>Name of the new team <input name="name" maxlength="40" placeholder="${escapeHtml(live[0]?.name ?? "")}" required></label>
         <label>Same structure as <select name="template">
-          ${live.map((team) => `<option value="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${team.members}" data-project="${team.project_id}">${escapeHtml(team.name)} (${team.members})</option>`).join("")}
+          ${live.map((team) => `<option value="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}" data-project="${team.project_id}">${escapeHtml(team.name)} (${count(team)})</option>`).join("")}
         </select></label>
         <label>How many <input type="number" name="count" min="1" max="${options.max_copies}" value="1" required></label>
         <label>Working on <select name="project">
@@ -404,6 +420,13 @@ const ACTIONS = {
     view = { name: "teams" };
     return send(`/office/admin/teams/${id}/retire`, {}, (reply) => `${reply.team} removed. ${reply.cancelled} tasks cancelled.`);
   },
+  "member-remove": ({ id, name, team }) => show({ name: "teams", confirm: {
+    text: `Remove ${name} from ${team}? Their history is kept.`,
+    action: "member-remove-sure", data: { id, name } } }),
+  "member-remove-sure": ({ id, name }) => {
+    view = { name: "teams" };
+    return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
+  },
   "copy-sure": ({ template, name, count, project }) => {
     view = { name: "teams" };
     return send("/office/admin/teams/copy",
@@ -459,6 +482,12 @@ const FORMS = {
   rename: (data, form) => {
     view = { name: "teams" };
     return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
+  },
+  "add-member": (data, form) => {
+    view = { name: "teams" };
+    const name = data.get("name").trim();
+    return send(`/office/admin/teams/${form.dataset.id}/members`,
+      { name, role_id: Number(data.get("role")) }, (reply) => `${reply.name || name} joined the team.`);
   },
   answer: (data, form) => send(`/questions/${form.dataset.id}/answer`, { text: data.get("text").trim() }, () => "Answer sent."),
   changes: (data, form) => {
