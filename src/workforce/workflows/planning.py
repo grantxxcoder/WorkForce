@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 
 from workforce import machine
 from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt
-from workforce.agents.protocol import CaptainPlan, LeadPlan
+from workforce.agents.protocol import CaptainPlan, LeadPlan, PlannedTask
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
@@ -28,6 +28,7 @@ from workforce.models import (
     Team,
     pk,
 )
+from workforce.routing import Part, RoutingError, describe_limits, route
 from workforce.teams import active_teams
 from workforce.training import admin
 from workforce.workflows.base import Job, Staff, load_actor
@@ -37,6 +38,9 @@ _OPEN_TASK_STATUSES = [status for status in TaskStatus if status is not TaskStat
 
 
 P = TypeVar("P", Directive, Brief)
+
+
+REPLANS = 1  # times a Lead may put a refused plan right
 
 
 class PlanningError(ValueError):
@@ -157,6 +161,17 @@ class Planning:
             self._fail(Brief, brief_id, exc)
 
     def _plan_brief(self, brief_id: int) -> None:
+        refused = ""
+        for attempt in range(1 + REPLANS):
+            try:
+                return self._plan_brief_once(brief_id, refused)
+            except (PlanningError, RoutingError) as exc:
+                # The Lead gets one chance to put a plan right before anyone else hears of it.
+                if attempt == REPLANS:
+                    raise
+                refused = str(exc)
+
+    def _plan_brief_once(self, brief_id: int, refused: str) -> None:
         with session_scope(self._engine) as session:
             brief = session.get_one(Brief, brief_id)
             if brief.status is not PlanStatus.OPEN:
@@ -171,6 +186,7 @@ class Planning:
                 _describe_roster(session, brief.team_id),
                 _describe_open_tasks(session, brief.team_id),
                 chain.clarifications(brief_id=brief_id),
+                refused,
             )
 
         plan = self._staff.consult(actor, prompt, LeadPlan, about=f"brief:{brief_id}").require()
@@ -186,18 +202,18 @@ class Planning:
             else:
                 board = Board(session)
                 for planned in plan.tasks:
-                    assignee = _worker_named(session, brief.team_id, planned.assignee)
-                    task = board.create_task(
-                        team_id=brief.team_id,
-                        title=planned.title,
-                        description=planned.description,
-                        created_by=actor.label,
-                        brief_id=brief_id,
-                        urgent=brief.urgent,
-                    )
-                    assert task.id is not None and assignee.id is not None
-                    board.assign(task.id, assignee.id, actor=actor.label)
-                    board.transition(task.id, TaskStatus.READY, actor=actor.label)
+                    for title, description, part in _shares(session, brief.team_id, planned):
+                        task = board.create_task(
+                            team_id=brief.team_id,
+                            title=title,
+                            description=description,
+                            created_by=actor.label,
+                            brief_id=brief_id,
+                            urgent=brief.urgent,
+                            files=part.files,
+                        )
+                        board.assign(pk(task), pk(part.agent), actor=actor.label)
+                        board.transition(pk(task), TaskStatus.READY, actor=actor.label)
                 brief.status = PlanStatus.PLANNED
             session.add(brief)
 
@@ -214,6 +230,32 @@ class Planning:
 def _open(session: Session, model: type[P]) -> list[P]:
     query = select(model).where(model.status == PlanStatus.OPEN).order_by(col(model.id))
     return list(session.exec(query))
+
+
+def _shares(session: Session, team_id: int, planned: PlannedTask) -> list[tuple[str, str, Part]]:
+    """A planned task as (title, description, whose) for each person it goes to.
+
+    With files named, code decides who; the Lead's choice is kept when that person may
+    change them all. With none named, the Lead's choice stands, as before.
+    """
+    if not planned.files:
+        if not planned.assignee:
+            raise PlanningError(f"The task {planned.title!r} names neither files nor a person")
+        agent = _worker_named(session, team_id, planned.assignee)
+        return [(planned.title, planned.description, Part(agent, ()))]
+    preferred = _worker_named(session, team_id, planned.assignee) if planned.assignee else None
+    parts = route(session, team_id, planned.files, preferred)
+    if len(parts) == 1:
+        return [(planned.title, planned.description, parts[0])]
+    return [
+        (
+            f"{planned.title} ({number} of {len(parts)})",
+            f"{planned.description}\n\nThis task is shared. Your part: change only "
+            f"{', '.join(part.files)}. A teammate has the other files.",
+            part,
+        )
+        for number, part in enumerate(parts, start=1)
+    ]
 
 
 def _worker_named(session: Session, team_id: int, name: str) -> Agent:
@@ -254,8 +296,10 @@ def _describe_roster(session: Session, team_id: int) -> str:
         .where(Agent.team_id == team_id, Agent.kind == AgentKind.WORKER)
         .order_by(col(Agent.id))
     )
+    limits = describe_limits(session, team_id)
     return "\n".join(
         f"- {format_label(agent, role)}: {role.purpose}"
+        + (f" May change: {limits[pk(agent)]}." if pk(agent) in limits else "")
         + (" Reviews others' work; do not give them build tasks." if role.can_review else "")
         + (" The only one who may change protected files." if role.config_editor else "")
         for agent, role in session.exec(query)

@@ -1,5 +1,7 @@
 """Board rules: who may move a task where, and the audit trail of every change."""
 
+from collections.abc import Sequence
+
 from sqlmodel import Session, col, select
 
 from workforce.labels import agent_label
@@ -70,6 +72,7 @@ class Board:
         created_by: str,
         brief_id: int | None = None,
         urgent: bool = False,
+        files: Sequence[str] = (),
     ) -> Task:
         team = self._session.get(Team, team_id)
         if team is None:
@@ -82,6 +85,7 @@ class Board:
             created_by=created_by,
             brief_id=brief_id,
             urgent=urgent,
+            files=list(files),
         )
         self._session.add(task)
         self._session.flush()

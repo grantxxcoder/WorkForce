@@ -50,7 +50,7 @@ def test_schemas_keep_their_field_names_and_allowed_values():
         "done", "question", "package", "run",
     ]  # fmt: skip
     task = schema_for(LeadPlan)["properties"]["tasks"]["items"]
-    assert list(task["properties"]) == ["title", "description", "assignee"]
+    assert list(task["properties"]) == ["title", "description", "assignee", "files"]
 
 
 def test_a_structured_reply_is_validated():

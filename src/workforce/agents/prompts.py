@@ -310,15 +310,24 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
 
 
 def lead_plan_prompt(
-    brief: str, roster: str, open_tasks: str, clarifications: Clarifications
+    brief: str,
+    roster: str,
+    open_tasks: str,
+    clarifications: Clarifications,
+    refused: str = "",
 ) -> str:
     return _join(
         f"Your team has been asked to deliver:\n{brief}",
+        f"Your last plan could not be used: {refused}\nPlan again with that put right."
+        if refused
+        else "",
         _qa(clarifications),
         f"Your team:\n{roster}",
         f"Tasks already on the board:\n{open_tasks}" if open_tasks else "",
         "Break this into the fewest tasks that deliver it. Each task must be small enough "
-        "for one pull request, self-contained, and assigned to one team member by name. "
+        "for one pull request and self-contained. For each, list every file it will create "
+        "or change. The system gives each task to someone allowed to change those files, and "
+        "splits a task no one person may do alone, so plan by what must change, not by who. "
         "Create only tasks that change files: reviewing happens automatically and reviewers "
         "take no tasks. Describe what the files must contain, not which commands to run. "
         "If the brief is unclear, ask one question instead.",

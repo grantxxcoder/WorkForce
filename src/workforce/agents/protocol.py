@@ -175,7 +175,17 @@ class PlannedTask(BaseModel):
 
     title: str = Field(description="A short title; it becomes the pull request title.")
     description: str = Field(description="Precisely what the files must contain when done.")
-    assignee: str = Field(description="Exactly one worker on your team, as the roster lists them.")
+    assignee: str = Field(
+        default="",
+        description="Who you would give it to, as the roster lists them. A preference: the "
+        "system gives the task to whoever is allowed to change its files.",
+    )
+    files: list[str] = Field(
+        default_factory=list,
+        description="Every file this task will create or change, as paths from the top of "
+        'the project, such as "docs/setup.md" or "src/app/*.py". Be complete: the task is '
+        "given to someone allowed to change all of them.",
+    )
 
 
 class PackageDecision(Reply):

@@ -257,14 +257,16 @@ def test_the_author_never_reviews_their_own_work(harness, ids):
 
 def test_plans_that_cannot_be_used_fail_visibly_instead_of_looping(harness, ids):
     harness.runner.script("Cap", "I would rather chat about it.")
-    harness.runner.script("Lena", plan(("Do it", "Nobody")))
+    harness.runner.script("Lena", plan(("Do it", "Nobody")), plan(("Do it", "Nobody")))
     owner(harness, lambda desk: desk.direct("Something vague"))
     owner(harness, lambda desk: desk.brief_team(ids.alpha, "Something"))
     owner(harness, lambda desk: desk.brief_team(ids.beta, "Beta has no Lead"))
 
     harness.drain()
 
-    assert harness.runner.order == ["Lena", "Cap"]  # each asked exactly once
+    # The Lead gets one chance to put a refused plan right, and is told why it was refused.
+    assert harness.runner.order == ["Lena", "Lena", "Cap"]
+    assert "Your last plan could not be used" in harness.runner.requests_for("Lena")[1].prompt
     with Session(harness.engine) as session:
         inbox = OwnerDesk(session).inbox()
         assert "Expected a structured reply" in inbox.failed_directives[0].detail
