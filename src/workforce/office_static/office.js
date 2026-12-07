@@ -1270,7 +1270,7 @@ function roomPanel(room) {
   }).join("");
   const members = room.agents.map((agent) => `
     <li><button type="button" data-agent="${agent.id}">${escapeHtml(agent.name)}</button>
-      <span class="none">${escapeHtml(agent.role)}</span>
+      <span class="none">${escapeHtml(agent.named ? agent.role : "")}</span>
       <span class="project">${escapeHtml(agent.project || "No project")}</span></li>`).join("");
   return `
     <h2>${escapeHtml(room.name)}</h2>
