@@ -22,6 +22,7 @@ from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
 from workforce.teams import active_teams
 from workforce.training import admin
+from workforce.workflows import binder
 from workforce.workflows.morning import ask_for_one_now
 
 HELP = """\
@@ -34,6 +35,7 @@ The commands below are shortcuts.
 /leads - who the Team Leads are
 /request <what you want done> - straight to the Captain's planning, no conversation
 /morning - the morning brief now, without waiting for tomorrow
+/binder - the Archivist brings the binder up to date now
 /answer <question id> <answer>
 /approve <task id> - merge its pull request and mark it done
 /reject <task id> <what to change>
@@ -157,6 +159,7 @@ class OwnerCommands:
             "/reassign": self._reassign,
             "/task": self._task,
             "/brief": self._brief,
+            "/binder": self._binder,
             "/pause": lambda argument: self._set_paused(argument, True),
             "/resume": lambda argument: self._set_paused(argument, False),
             "/retire": self._retire,
@@ -195,6 +198,10 @@ class OwnerCommands:
         if not argument:
             raise CommandError("/request <what you want done>")
         return f"Sent to the Captain as request {self._desk.direct(argument).id}."
+
+    def _binder(self, _: str) -> str:
+        binder.ask_for_one_now(self._session)
+        return "The Archivist will sweep the binder now; I'll tell you when it's done."
 
     def _morning(self, _: str) -> str:
         ask_for_one_now(self._session)

@@ -552,3 +552,15 @@ def _json_object_in(text: str) -> Any:
         return json.loads(text[start : end + 1])
     except json.JSONDecodeError as exc:
         raise ProtocolError(f"Expected a structured reply but got: {text.strip()[:200]}") from exc
+
+
+class BinderReport(Reply):
+    """The Archivist's report on one binder section."""
+
+    status: Literal["done", "unsure"] = Field(
+        description='"done" when the section file is written; "unsure" when the code and '
+        "its tests disagree or you cannot tell whether something is built: the section is "
+        "left as it was and your question goes to the Captain."
+    )
+    summary: str = Field(description="One line: what you changed in the section, and why.")
+    question: str = Field(default="", description="When unsure: what you need answered.")

@@ -48,6 +48,7 @@ from workforce.training import admin
 from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
+from workforce.workflows.binder import Binder
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
 from workforce.workflows.integration import Integration
@@ -672,6 +673,14 @@ def worker() -> None:
             ),
             Planning(engine, staff),
             Execution(engine, staff),
+            Binder(  # last: the binder waits for real work
+                engine,
+                staff,
+                at=settings.binder_time,
+                timezone=settings.timezone,
+                out_dir=(settings.data_dir / "binder").resolve(),
+                max_sections=settings.binder_max_sections,
+            ),
         ],
         max_running=settings.max_running_agents,
         poll_interval=settings.poll_interval_seconds,
