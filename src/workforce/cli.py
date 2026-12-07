@@ -179,7 +179,7 @@ def doctor() -> None:
 
     def answers(url: str, path: str) -> str:
         if not url:
-            return "is not set up (no address in the settings)"
+            return health.NOT_FROM_HERE
         try:
             http.get(f"{url.rstrip('/')}/{path}").raise_for_status()
         except httpx.HTTPError as exc:

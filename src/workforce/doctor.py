@@ -41,6 +41,11 @@ class Probes:
     office_password: bool
 
 
+NOT_FROM_HERE = "not from here"
+IN_WORKER = "Run it there: docker compose run --rm worker workforce doctor"
+WAITING = "Waiting for"
+
+
 def _compose(command: str) -> str:
     return f"docker compose run --rm api workforce {command}"
 
@@ -53,6 +58,10 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         return ok
 
     def service(name: str, problem: str) -> None:
+        if problem == NOT_FROM_HERE:
+            # Only the worker is on the sandbox's network; from anywhere else this is unknown.
+            check(True, f"The {name}: not checked from this container. {IN_WORKER}", "")
+            return
         what = f"The {name} answers" if not problem else f"The {name}: {problem}"
         check(not problem, what, f"docker compose up -d {name}, then docker compose logs {name}")
 
@@ -77,12 +86,19 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         if on_it:
             _project(check, probes, project, check_github=github)
         for team in on_it:
-            _team(check, team.name, project, [a for a in agents if a.team_id == team.id], roles)
+            _team(check, team.name, [a for a in agents if a.team_id == team.id], roles)
+        if on_it:
+            ids = {team.id for team in on_it}
+            _cover(check, project, [a for a in agents if a.team_id in ids], roles)
 
     fix = "Add WORKFORCE_OFFICE_PASSWORD=... to workforce.env, then docker compose up -d"
     check(probes.office_password, "The office has a password", fix)
     for task in session.exec(select(Task).where(Task.status == TaskStatus.BLOCKED)):
         why = (task.blocked_reason or "no reason recorded").splitlines()[0][:110]
+        if why.startswith(WAITING):
+            # Not stuck: it resumes by itself when the answer, package or run arrives.
+            check(True, f"Task {task.id} is waiting, not stuck: {why}", "")
+            continue
         fix = f"/retry {task.id} once the cause above is fixed, or /cancel {task.id}"
         check(False, f"Task {task.id} is blocked: {why}", fix)
     for brief in session.exec(select(Brief).where(Brief.status == PlanStatus.FAILED)):
@@ -121,23 +137,28 @@ def _project(check: Check, probes: Probes, project: Project, *, check_github: bo
         check(not missing, f"{name}: dependencies are installed for the sandbox", fix)
 
 
-def _team(
-    check: Check, name: str, project: Project, members: list[Agent], roles: dict[int | None, Role]
-) -> None:
+def _team(check: Check, name: str, members: list[Agent], roles: dict[int | None, Role]) -> None:
     fix = "Add a Lead for this team in config/seed.toml, or copy a full team in the office"
     check(any(a.kind is AgentKind.LEAD for a in members), f"{name}: has a Lead", fix)
     workers = [a for a in members if a.kind is AgentKind.WORKER]
     builders = [a for a in workers if not roles[a.role_id].can_review]
     fix = "Add a worker (an engineer or a documenter) to this team"
     check(bool(builders), f"{name}: has someone who can take tasks", fix)
+
+
+def _cover(
+    check: Check, project: Project, members: list[Agent], roles: dict[int | None, Role]
+) -> None:
+    """What a project needs from its teams taken together. A docs team needs neither."""
+    workers = [a for a in members if a.kind is AgentKind.WORKER]
     if project.checks:
         can_run = any(RUN_TOOL in roles[a.role_id].allowed_tools for a in workers)
         fix = "Office, Actions, Roles: tick Run for the engineer and QA roles"
-        check(can_run, f"{name}: someone may run the project's checks", fix)
+        check(can_run, f"{project.name}: someone on its teams may run the checks", fix)
     if project.protected:
-        fix = "Add an agent whose role has config_editor = true to this team"
+        fix = "Add an agent whose role has config_editor = true to one of its teams"
         has = any(roles[a.role_id].config_editor for a in workers)
-        check(has, f"{name}: has a Configurator for the protected files", fix)
+        check(has, f"{project.name}: a Configurator can change its protected files", fix)
 
 
 def report(findings: list[Finding]) -> str:

@@ -315,7 +315,7 @@ more, widen its files in the office under **Roles**.
 Start here, every time:
 
 ```bash
-docker compose run --rm api workforce doctor
+docker compose run --rm worker workforce doctor
 ```
 
 It checks the setup by code and prints one line per thing, `OK` or `FIX`, and under each
