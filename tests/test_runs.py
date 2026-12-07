@@ -54,9 +54,46 @@ def test_a_run_is_sized_by_its_estimate_and_stopped_at_twice_it():
 def test_the_first_estimate_is_a_guess_and_later_ones_are_measured():
     first = scheduler.estimate([], 600, 2.0)
     assert (first.seconds, first.memory_gb, first.guessed) == (600, 2.0, True)
-    earlier = [job(n, seconds=took, peak_memory_gb=0.5) for n, took in enumerate((100, 300, 200))]
-    measured = scheduler.estimate(earlier, 600, 2.0)
+    ran = [
+        job(n, seconds=took, peak_memory_gb=0.5, exit_code=0, status=RunStatus.DONE)
+        for n, took in enumerate((100, 300, 200))
+    ]
+    measured = scheduler.estimate(ran, 600, 2.0)
     assert (measured.seconds, measured.memory_gb, measured.guessed) == (240, 0.6, False)
+
+
+def failing(number: int, **more) -> RunJob:
+    """A run of a check whose tools were missing: it ends at once with nothing done."""
+    return job(number, seconds=0.1, exit_code=127, status=RunStatus.DONE, **more)
+
+
+def stopped(number: int, limit: int) -> RunJob:
+    return job(number, seconds=limit, limit_seconds=limit, exit_code=124, status=RunStatus.STOPPED)
+
+
+def test_a_command_that_never_really_ran_does_not_say_how_long_the_work_takes():
+    """Seen live: a test check failed with exit 127 before its dependencies existed, and
+    every later run of it was then given 60 seconds and stopped."""
+    broken = [failing(number) for number in range(3)]
+    assert scheduler.estimate(broken, 600, 2.0) == scheduler.Estimate(600, 2.0, guessed=True)
+    assert scheduler.limit_for(scheduler.estimate(broken, 600, 2.0).seconds) == 1200
+    for code in (124, 126, 127, 137):  # stopped, not executable, missing, killed
+        assert not scheduler.did_the_work(job(1, seconds=0.1, exit_code=code))
+    for code in (0, 1, 2):  # the tool ran and gave its own verdict, pass or fail
+        assert scheduler.did_the_work(job(1, seconds=0.1, exit_code=code))
+
+
+def test_a_run_stopped_at_its_limit_raises_the_next_estimate_instead_of_being_ignored():
+    assert scheduler.estimate([stopped(1, 60)], 300, 2.0).seconds == 300  # the plain guess
+    assert scheduler.estimate([stopped(1, 600)], 300, 2.0).seconds == 1200  # above the guess
+    # A measured run and a stopped one together: the work needs more than the stopped one.
+    mixed = [job(1, seconds=50, exit_code=0, status=RunStatus.DONE), stopped(2, 600)]
+    assert scheduler.estimate(mixed, 300, 2.0) == scheduler.Estimate(1200, 0.25, guessed=False)
+
+
+def test_a_run_killed_for_memory_is_given_more_of_it_next_time():
+    killed = job(1, seconds=30, memory=1.0, exit_code=137, status=RunStatus.STOPPED)
+    assert scheduler.estimate([killed], 300, 0.5).memory_gb == 2.0
 
 
 def test_a_run_that_could_never_fit_is_told_why():

@@ -12,7 +12,18 @@ from pathlib import Path
 from sqlmodel import Session, col, select
 
 from workforce.agents.policy import RUN_TOOL
-from workforce.models import Agent, AgentKind, Brief, PlanStatus, Project, Role, Task, TaskStatus
+from workforce.models import (
+    Agent,
+    AgentKind,
+    Brief,
+    PlanStatus,
+    Project,
+    Role,
+    RunJob,
+    Task,
+    TaskStatus,
+)
+from workforce.runs.scheduler import OUT_OF_TIME
 from workforce.sandbox.setup import deps_home
 from workforce.teams import active_teams
 
@@ -44,6 +55,7 @@ class Probes:
 NOT_FROM_HERE = "not from here"
 IN_WORKER = "Run it there: docker compose run --rm worker workforce doctor"
 WAITING = "Waiting for"
+_RECENT_RUNS = 20  # how far back the doctor looks for a check that cannot finish
 
 
 def _compose(command: str) -> str:
@@ -85,6 +97,14 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         on_it = [team for team in teams if team.project_id == project.id]
         if on_it:
             _project(check, probes, project, check_github=github)
+            for name in _keeps_running_out_of_time(session, project):
+                check(
+                    False,
+                    f"{project.name}: the {name!r} check keeps being stopped for time",
+                    "Each try is now given more time than the last, so retry the task once. "
+                    "If it still stops, the check is too slow for this machine: make it "
+                    "faster, or raise WORKFORCE_CHECK_TIMEOUT_SECONDS in workforce.env",
+                )
         for team in on_it:
             _team(check, team.name, [a for a in agents if a.team_id == team.id], roles)
         if on_it:
@@ -106,6 +126,24 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         fix = f"{_compose(f'replan {brief.id} --brief')} once the cause above is fixed"
         check(False, f"Brief {brief.id} could not be planned: {why}", fix)
     return found
+
+
+def _keeps_running_out_of_time(session: Session, project: Project) -> list[str]:
+    """Checks of this project whose latest run was stopped at its time limit.
+
+    A check that cannot finish blocks review however good the work is, and the agent
+    doing the work cannot see why, so it ends up asking the owner.
+    """
+    recent = session.exec(
+        select(RunJob)
+        .where(RunJob.project_id == project.id, RunJob.kind == "check")
+        .order_by(col(RunJob.id).desc())
+        .limit(_RECENT_RUNS)
+    )
+    latest: dict[str, int | None] = {}
+    for job in recent:
+        latest.setdefault(job.name, job.exit_code)
+    return sorted(name for name, code in latest.items() if code == OUT_OF_TIME)
 
 
 Check = Callable[[bool, str, str], bool]

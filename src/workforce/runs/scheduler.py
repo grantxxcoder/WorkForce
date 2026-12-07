@@ -43,14 +43,43 @@ class Estimate:
     guessed: bool  # no earlier run to go by
 
 
+def did_the_work(job: RunJob) -> bool:
+    """The command itself ran and gave its own verdict, so its time means something.
+
+    A shell reports anything from 124 up when the command never really ran: stopped at a
+    time limit (124), not executable (126), missing (127), killed by a signal (128 up).
+    Those finish in no time and would otherwise teach the estimate that the work is
+    instant, which is how a check that failed before its tools were installed can leave
+    every later run of it with too little time.
+    """
+    return job.seconds > 0 and job.exit_code is not None and 0 <= job.exit_code < 124
+
+
+OUT_OF_TIME, OUT_OF_MEMORY = 124, 137  # what the sandbox reports when it stops a run
+
+
 def estimate(earlier: Sequence[RunJob], guess_seconds: int, guess_memory_gb: float) -> Estimate:
-    """What a run will need: measured from its last few runs if there are any."""
-    measured = [job for job in earlier if job.seconds > 0][-_HISTORY:]
+    """What a run will need: measured from its last few runs if there are any.
+
+    A run stopped at its limit says only that the work needs more than it was given, so
+    it raises the next estimate instead of being read as a measurement.
+    """
+    recent = list(earlier)[-_HISTORY:]
+    measured = [job for job in recent if did_the_work(job)]
+    out_of_time = [job for job in recent if job.exit_code == OUT_OF_TIME]
+    out_of_memory = [job for job in recent if job.exit_code == OUT_OF_MEMORY]
+    least_seconds = 2 * max((round(job.seconds) for job in out_of_time), default=0)
+    least_memory = 2 * max((job.memory_gb for job in out_of_memory), default=0.0)
     if not measured:
-        return Estimate(guess_seconds, guess_memory_gb, guessed=True)
-    seconds = median(job.seconds for job in measured) * _HEADROOM
+        memory = max(guess_memory_gb, least_memory)
+        return Estimate(max(guess_seconds, least_seconds), round(memory, 2), guessed=True)
+    took = median(job.seconds for job in measured) * _HEADROOM
     memory = max(job.peak_memory_gb for job in measured) * _HEADROOM
-    return Estimate(max(1, round(seconds)), max(0.25, round(memory, 2)), guessed=False)
+    return Estimate(
+        max(1, round(took), least_seconds),
+        max(0.25, round(memory, 2), least_memory),
+        guessed=False,
+    )
 
 
 def why_it_cannot_fit(
