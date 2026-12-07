@@ -322,6 +322,11 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         def handler(request: httpx.Request) -> httpx.Response:
             if request.method == "GET" and request.url.path.endswith("/check-runs"):
                 return httpx.Response(200, json={"check_runs": checks})
+            if request.method == "GET" and request.url.path.endswith("/pulls"):
+                listed = [p for p in pulls if "head" in p and not p.get("closed")]
+                return httpx.Response(
+                    200, json=[{"head": {"ref": p["head"]}, "html_url": PR_URL} for p in listed]
+                )
             if request.method == "GET" and "/pulls/" in request.url.path:
                 return httpx.Response(200, json={"head": {"sha": "c0ffee"}})
             pulls.append(json.loads(request.content))

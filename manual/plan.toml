@@ -1,0 +1,20 @@
+# The sections the binder should have. The Archivist writes any that are missing.
+# Add a line here when a new part of the company needs its own section.
+
+sections = [
+  { number = 1, title = "The company at a glance", group = "How it works" },
+  { number = 2, title = "Roles & Limits", group = "People & permissions" },
+  { number = 3, title = "Talking to WorkForce", group = "How it works" },
+  { number = 4, title = "The office", group = "Places" },
+  { number = 5, title = "Life of a task", group = "How work moves" },
+  { number = 6, title = "The factory and the run queue", group = "Places" },
+  { number = 7, title = "The sandbox", group = "Safety" },
+  { number = 8, title = "Packages and the Configurator", group = "Safety" },
+  { number = 9, title = "Training and fitness", group = "People & permissions" },
+  { number = 10, title = "The morning brief", group = "How it works" },
+  { number = 11, title = "Internet roles", group = "Safety" },
+  { number = 12, title = "The doctor and troubleshooting", group = "Keeping it running" },
+  { number = 13, title = "Setup and the machine", group = "Keeping it running" },
+  { number = 14, title = "Ideas and roadmap", group = "What's next" },
+  { number = 15, title = "The binder", group = "Keeping it running" },
+]

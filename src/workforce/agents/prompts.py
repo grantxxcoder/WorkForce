@@ -450,3 +450,35 @@ def standard_prompt(*, standard: str, relayed_by: str, roles: str, files: str) -
         f"files:\n{files}",
         f"A reply is marked only by these rule kinds:\n{RULE_HELP}",
     )
+
+
+def binder_prompt(
+    *,
+    rules: str,
+    example: str,
+    job: str,
+    file: str,
+    commit: str,
+    today: str,
+    problems: Sequence[str] = (),
+) -> str:
+    """The Archivist's brief for one section. The rules come from the repository."""
+    retry = ""
+    if problems:
+        listed = "\n".join(f"- {p}" for p in problems)
+        retry = (
+            "\n\nYour last version of this file was refused for breaking these rules. "
+            f"Fix exactly these and nothing else:\n{listed}"
+        )
+    return f"""{job}
+
+Write only `{file}`. Set `reviewed = {today}` and `reviewed_at = "{commit}"`. Leave `badger` out.
+Follow the rules below exactly. Code checks your file against them when you finish.
+
+<rules>
+{rules}
+</rules>
+
+<example file="manual/sections/02-roles.toml">
+{example}
+</example>{retry}"""
