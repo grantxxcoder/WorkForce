@@ -310,7 +310,7 @@ def create_app(
     def copy_team(body: TeamCopies, session: SessionDep) -> dict[str, Any]:
         made = staffing.copy_team(
             session, saved, template_id=body.template_id, count=body.count,
-            project_id=body.project_id,
+            project_id=body.project_id, name=body.name,
         )  # fmt: skip
         return {
             "teams": [team.name for team in made],

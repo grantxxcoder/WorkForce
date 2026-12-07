@@ -175,8 +175,9 @@ const VIEWS = {
       ${back}<h2>Teams</h2>${flash()}${sure}
       <h3>Add teams</h3>
       <form data-form="copy">
+        <label>Name of the new team <input name="name" maxlength="40" placeholder="${escapeHtml(live[0]?.name ?? "")}" required></label>
         <label>Same structure as <select name="template">
-          ${live.map((team) => `<option value="${team.id}" data-members="${team.members}" data-project="${team.project_id}">${escapeHtml(team.name)} (${team.members})</option>`).join("")}
+          ${live.map((team) => `<option value="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${team.members}" data-project="${team.project_id}">${escapeHtml(team.name)} (${team.members})</option>`).join("")}
         </select></label>
         <label>How many <input type="number" name="count" min="1" max="${options.max_copies}" value="1" required></label>
         <label>Working on <select name="project">
@@ -396,10 +397,10 @@ const ACTIONS = {
     view = { name: "teams" };
     return send(`/office/admin/teams/${id}/retire`, {}, (reply) => `${reply.team} removed. ${reply.cancelled} tasks cancelled.`);
   },
-  "copy-sure": ({ template, count, project }) => {
+  "copy-sure": ({ template, name, count, project }) => {
     view = { name: "teams" };
     return send("/office/admin/teams/copy",
-      { template_id: Number(template), count: Number(count), project_id: Number(project) },
+      { template_id: Number(template), name, count: Number(count), project_id: Number(project) },
       (reply) => `Added ${reply.teams.join(", ")}. ${reply.note}`);
   },
   share: ({ percent }) => {
@@ -463,11 +464,16 @@ const FORMS = {
   },
   copy: (data, form) => {
     const chosen = form.elements.template.selectedOptions[0];
+    const name = data.get("name").trim();
+    if (!name) {
+      notice = "Please give the new team a name.";
+      return show({ name: "teams" });
+    }
     const count = Number(data.get("count"));
     const agents = count * Number(chosen.dataset.members);
     return show({ name: "teams", confirm: {
-      text: `Add ${count} team${count > 1 ? "s" : ""} (${agents} agents) like ${chosen.textContent}? They cost nothing until they are given work.`,
-      action: "copy-sure", data: { template: data.get("template"), count, project: data.get("project") } } });
+      text: `Add "${name}"${count > 1 ? ` and ${count - 1} more` : ""} (${agents} agents) like ${chosen.dataset.name}? They cost nothing until they are given work.`,
+      action: "copy-sure", data: { template: data.get("template"), name, count, project: data.get("project") } } });
   },
   role: (data, form) => send(`/office/admin/roles/${form.dataset.id}`, {
     write_scope: data.get("scope").split("\n").map((line) => line.trim()).filter(Boolean),
@@ -502,6 +508,9 @@ sheet.addEventListener("submit", (event) => {
 });
 sheet.addEventListener("change", (event) => {
   if (event.target.dataset.pick === "role") open("roles", { role: event.target.value });
+  if (event.target.name === "template" && event.target.form?.dataset.form === "copy") {
+    event.target.form.elements.name.placeholder = event.target.selectedOptions[0].dataset.name;
+  }
 });
 sheet.addEventListener("input", (event) => {
   const output = event.target.type === "range" && event.target.parentElement.querySelector("output");
