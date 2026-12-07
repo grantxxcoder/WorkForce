@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -99,12 +100,30 @@ def ids() -> Ids:
     return Ids()
 
 
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
+@pytest.fixture(scope="session")
+def _ready_made(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One database with the tables and the seed data, built once and copied per test.
+
+    Creating the tables writes every table and index separately, which on a slow or busy
+    disk costs more than everything else a test does. Copying one finished file costs a
+    single write, and leaves each test with its own file-backed database as before.
+    """
+    database = tmp_path_factory.mktemp("ready-made") / "workforce.db"
+    engine = make_engine(f"sqlite:///{database}")
     init_db(engine)
     with session_scope(engine) as session:
         seed(session, fresh_seed())
+    with engine.connect() as connection:  # fold the write-ahead log in, so one file is all
+        connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    engine.dispose()
+    return database
+
+
+@pytest.fixture
+def engine(tmp_path: Path, _ready_made: Path) -> Iterator[Engine]:
+    database = tmp_path / "test.db"
+    shutil.copyfile(_ready_made, database)
+    engine = make_engine(f"sqlite:///{database}")
     yield engine
     engine.dispose()
 
