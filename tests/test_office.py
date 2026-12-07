@@ -324,3 +324,62 @@ def test_the_whole_office_can_switch_to_the_smart_operator_look(engine):
     refused = client.post("/office/mode", json={"text": "disco"})
     assert refused.status_code == 409 and "Choose one of: default, smart-operator" in refused.text
     assert client.get("/office/state").json()["mode"] == "smart-operator"
+
+
+ARCHIVIST_SEED = {
+    "roles": [
+        {
+            "name": "Archivist",
+            "purpose": "Keep the binder true to the code.",
+            "allowed_tools": ["Read", "Edit", "Write"],
+            "write_scope": ["manual/*"],
+            "instructions": "Write like a manual.",
+            "model": "claude-sonnet-5-5",
+        }
+    ],
+    "agents": [{"name": "Dewey", "kind": "archivist", "role": "Archivist"}],
+}
+
+
+def test_the_burrow_appears_last_with_the_archivist_shown_by_role(engine):
+    from workforce.seed import seed
+
+    with Session(engine) as session:
+        before = [room["id"] for room in office_state(session)["rooms"]]
+        seed(session, json.loads(json.dumps(ARCHIVIST_SEED)))
+        session.commit()
+        rooms = office_state(session)["rooms"]
+
+    assert [room["id"] for room in rooms] == [*before, "burrow"]  # no room moves
+    burrow = rooms[-1]
+    assert burrow["name"] == "The Burrow"
+    assert [agent["label"] for agent in burrow["agents"]] == ["Archivist"]
+    assert [column["key"] for column in burrow["board"]] == ["revisit", "writing", "current"]
+
+
+def test_the_archivist_belongs_to_no_team_and_there_is_only_one(engine):
+    import pytest
+
+    from workforce.seed import SeedError, seed
+
+    on_a_team = json.loads(json.dumps(ARCHIVIST_SEED))
+    on_a_team["agents"][0]["team"] = "Alpha"
+    second = json.loads(json.dumps(ARCHIVIST_SEED))
+    second["agents"][0]["name"] = "Melvil"
+    with Session(engine) as session:
+        with pytest.raises(SeedError, match="no team"):
+            seed(session, on_a_team)
+        session.rollback()
+        seed(session, json.loads(json.dumps(ARCHIVIST_SEED)))
+        with pytest.raises(SeedError, match="only one Archivist"):
+            seed(session, second)
+
+
+def test_the_example_seed_has_an_archivist_who_may_only_write_the_binder():
+    import tomllib
+    from pathlib import Path
+
+    data = tomllib.loads((Path(__file__).parents[1] / "config" / "seed.example.toml").read_text())
+    role = next(r for r in data["roles"] if r["name"] == "Archivist")
+    assert role["write_scope"] == ["manual/*"]
+    assert any(a.get("kind") == "archivist" for a in data["agents"])

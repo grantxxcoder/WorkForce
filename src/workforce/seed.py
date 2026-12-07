@@ -18,6 +18,10 @@ class SeedError(ValueError):
     pass
 
 
+# Serve the whole company, so they belong to no team.
+COMPANY_WIDE = (AgentKind.CAPTAIN, AgentKind.COACH, AgentKind.ARCHIVIST)
+
+
 def seed_from_file(session: Session, path: Path) -> None:
     seed(session, tomllib.loads(path.read_text()))
 
@@ -45,9 +49,10 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         team_name = entry.pop("team", None)
         team = _team(session, team_name) if team_name else None
         kind = AgentKind(entry.get("kind", AgentKind.WORKER))
-        if (kind in (AgentKind.CAPTAIN, AgentKind.COACH)) != (team is None):
+        if (kind in COMPANY_WIDE) != (team is None):
             raise SeedError(
-                f"Agent {entry['name']!r}: the Captain and the Coach have no team; all others do"
+                f"Agent {entry['name']!r}: the Captain, the Coach and the Archivist have no team;"
+                " all others do"
             )
         _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id if team else None})
     _check_structure(session)
@@ -57,8 +62,9 @@ def _check_structure(session: Session) -> None:
     agents = list(session.exec(select(Agent)))
     if sum(agent.kind is AgentKind.CAPTAIN for agent in agents) > 1:
         raise SeedError("There can be only one Captain")
-    if sum(agent.kind is AgentKind.COACH for agent in agents) > 1:
-        raise SeedError("There can be only one Coach")
+    for kind in (AgentKind.COACH, AgentKind.ARCHIVIST):
+        if sum(agent.kind is kind for agent in agents) > 1:
+            raise SeedError(f"There can be only one {kind.value.title()}")
     for team in session.exec(select(Team)):
         members = [agent for agent in agents if agent.team_id == team.id]
         if len(members) > team.max_agents:

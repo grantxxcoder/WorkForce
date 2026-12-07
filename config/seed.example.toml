@@ -134,9 +134,26 @@ model = "claude-sonnet-5-5"
 task_budget_usd = 5.0
 max_turns = 40
 
+[[roles]]
+name = "Archivist"
+purpose = "Keep the WorkForce binder true to the code: one section per part of the company, written like a technical manual."
+instructions = """
+You write for the owner, who has forgotten how this part works. Lead with what it is and
+why; then what has been done, how to use it, and what needs revisiting. Keep every
+heading's explanation to a few plain sentences. Never mention pull request numbers.
+Describe only what the code does today; mark anything planned as planned."""
+output_contract = "The binder sections you changed, and one line on why each changed."
+escalation_rules = "the code and its tests disagree, or you cannot tell whether something is built or only planned."
+allowed_tools = ["Read", "Glob", "Grep", "Edit", "Write"]
+write_scope = ["manual/*"]
+model = "claude-sonnet-5-5"
+task_budget_usd = 2.0
+max_turns = 30
+
 # --- Agents: named individuals -------------------------------------------------------
-# kind is "captain", "coach", "lead" or "worker" (the default). Only the Captain and the
-# Coach have no team. Without a Coach, incidents are recorded but no drills are written.
+# kind is "captain", "coach", "archivist", "lead" or "worker" (the default). Only the
+# Captain, the Coach and the Archivist have no team. Without a Coach, incidents are
+# recorded but no drills are written.
 # Give a personality only to agents you talk to: the Captain and the Leads.
 
 [[agents]]
@@ -149,6 +166,11 @@ role = "Captain"
 name = "Rex"
 kind = "coach"
 role = "Coach"
+
+[[agents]]
+name = "Dewey"  # internal only: everywhere else it is just "Archivist"
+kind = "archivist"
+role = "Archivist"
 
 [[agents]]
 name = "Lena"

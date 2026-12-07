@@ -296,8 +296,10 @@ def add_member(
 
 
 def held_by_named(session: Session) -> set[int]:
-    """Roles held by the Captain, a Lead or the Coach: a new team member never gets one."""
-    named = col(Agent.kind).in_((AgentKind.CAPTAIN, AgentKind.LEAD, AgentKind.COACH))
+    """Roles held by the Captain, a Lead, the Coach or the Archivist: never a team member's."""
+    named = col(Agent.kind).in_(
+        (AgentKind.CAPTAIN, AgentKind.LEAD, AgentKind.COACH, AgentKind.ARCHIVIST)
+    )
     return set(session.exec(select(Agent.role_id).where(named)))
 
 

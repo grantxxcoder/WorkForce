@@ -134,6 +134,20 @@ def wall_board(session: Session, team_id: int | None = None) -> list[dict[str, A
     ]
 
 
+BURROW = "burrow"
+_BINDER_COLUMNS = [("revisit", "Needs revisit"), ("writing", "Writing"), ("current", "Current")]
+
+
+def burrow_board() -> list[dict[str, Any]]:
+    """The Burrow's wall board: binder sections by how true they still are.
+
+    Empty until the binder exists; its sections will fill these columns.
+    """
+    return [
+        {"key": key, "label": label, "cards": [], "hidden": 0} for key, label in _BINDER_COLUMNS
+    ]
+
+
 def training_board(session: Session) -> list[dict[str, Any]]:
     """The Training Room's wall board: incidents on the left, retraining moving right."""
     drills = {drill.id: drill for drill in session.exec(select(CoachDrill))}
@@ -249,6 +263,19 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
                 "paused": team.paused,
                 "agents": members(team.id),
                 "board": wall_board(session, team.id),
+            }
+        )
+    # Last, so adding it never moves a room you already know.
+    archivists = [m for m in members(None) if m["kind"] == AgentKind.ARCHIVIST]
+    if archivists:
+        rooms.append(
+            {
+                "id": BURROW,
+                "name": "The Burrow",
+                "theme": None,
+                "paused": False,
+                "agents": archivists,
+                "board": burrow_board(),
             }
         )
 

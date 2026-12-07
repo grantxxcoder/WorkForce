@@ -28,6 +28,7 @@ class AgentKind(StrEnum):
     LEAD = "lead"
     WORKER = "worker"
     COACH = "coach"
+    ARCHIVIST = "archivist"  # keeps the binder; lives in The Burrow
 
 
 class TaskStatus(StrEnum):

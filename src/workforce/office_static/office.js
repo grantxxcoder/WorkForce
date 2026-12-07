@@ -65,6 +65,12 @@ const THEMES = {
     label: "Smart Operator AI", floor: 0xefead9, wall: 0x5a6048, accent: 0xa7b08a, desk: 0x2a2e23,
     body: 0xb86b3f, rug: 0xe4dec7, screen: 0xf7f5ed,
   },
+  // The Burrow, where the Archivist keeps the binder: earth, lamplight and old paper.
+  // Like the gym, it is not offered as a team theme.
+  burrow: {
+    label: "The Burrow", floor: 0x3b2c20, wall: 0x6e4f36, accent: 0xc48b2b, desk: 0x4a3524,
+    body: 0xb86b3f, rug: 0x8e3b1a, screen: 0xf3e5c6,
+  },
   // The Training Room always looks like this; it is not offered as a team theme.
   "iron-gym": {
     label: "Iron Gym", floor: 0x23262e, wall: 0x3b404d, accent: 0xff4d3d, desk: 0x2b2f3a,
@@ -72,6 +78,7 @@ const THEMES = {
   },
 };
 const TRAINING_ROOM = "training";
+const BURROW = "burrow";
 // What furnishes each theme, beyond the sofa and coffee corner every room has:
 // something against the left wall, something in the corner, and one thing for fun.
 const FURNISHING = {
@@ -80,6 +87,7 @@ const FURNISHING = {
   "retro-terminal": { wall: props.filingCabinets, corner: props.standingLamp, fun: props.vendingMachine },
   "sunset-studio": { wall: props.filingCabinets, corner: props.coatRack, fun: props.beanBags },
   "iron-gym": { wall: props.dumbbellRack, corner: props.punchBag, fun: props.weightBench },
+  burrow: { wall: props.bookshelf, corner: props.standingLamp, fun: props.beanBags },
 };
 const SO_MODE = "smart-operator";
 const SO_POSTER = { background: "#F7F5ED", accent: "#5A6048", text: "#2A2E23", soft: "#A7B08A" };
@@ -172,6 +180,7 @@ function roomSeed(room) {
 
 function furnishingFor(room, key) {
   if (room.id === TRAINING_ROOM) return FURNISHING["iron-gym"];
+  if (room.id === BURROW) return FURNISHING.burrow;
   if (officeMode !== SO_MODE) return FURNISHING[key];
   const seed = roomSeed(room);
   const pick = (list, shift) => list[(seed >>> shift) % list.length];
@@ -423,6 +432,7 @@ const pickable = []; // meshes the pointer can hit
 function themeKey(room) {
   if (officeMode === SO_MODE) return SO_MODE;
   if (room.id === TRAINING_ROOM) return "iron-gym";
+  if (room.id === BURROW) return "burrow";
   const key = room.theme || localStorage.getItem(CAPTAIN_THEME_KEY) || "sunset-studio";
   return THEMES[key] ? key : "midnight-neon";
 }
@@ -560,6 +570,16 @@ function buildRoom(room, index) {
     extras.fame.position.set(-width / 2 + 0.17, 3.05, 3.7);
     group.add(extras.whiteboard, extras.meter, extras.beacon, extras.fame);
   }
+  if (room.id === BURROW) {
+    // More shelves than anywhere else, and a honey badger who has read all of them.
+    extras.shelves = props.bookshelf(theme);
+    extras.shelves.position.set(-width / 2 + 0.5, 0, 0.9);
+    extras.shelves.rotation.y = Math.PI / 2;
+    extras.badger = props.honeyBadger();
+    extras.badger.position.set(-1.6, 0, 3.0);
+    extras.badger.rotation.y = -Math.PI / 4;
+    group.add(extras.shelves, extras.badger);
+  }
   // Every room has an alarm light for urgent work, on the far end of its back wall.
   extras.alarm = props.beacon();
   extras.alarm.position.set(width / 2 - 0.6, wall + 0.1, -front + 0.5);
@@ -630,6 +650,17 @@ function buildDesk(room, agent, theme, seat, count) {
       cylinder(0.26, 0.26, 0.12, flat(0xff4d3d), 0, 1.84, 0),
       box(0.36, 0.04, 0.2, flat(0xff4d3d), 0, 1.8, -0.26),
       blob(0.06, flat(0xffd166), 0, 1.28, -0.3), // the whistle
+    );
+  } else if (agent.kind === "archivist") {
+    const rim = flat(0x2a2e23);
+    const lens = (x) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 4, 10), rim);
+      ring.position.set(x, 1.66, -0.23);
+      return ring;
+    };
+    body.add(
+      lens(-0.09), lens(0.09), // reading glasses
+      box(0.42, 0.03, 0.2, flat(0x5a6048), 0, 1.84, -0.18), // a green visor
     );
   } else if (agent.kind === "lead") {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.04, 4, 8), flat(0xffd166));
@@ -1276,7 +1307,7 @@ function roomPanel(room) {
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
     <p><button type="button" class="action" data-look="1">Look at this room</button></p>
-    ${room.id === TRAINING_ROOM || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
+    ${room.id === TRAINING_ROOM || room.id === BURROW || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
     <h3>Who is here</h3>${members
       ? `<ul class="members">${members}</ul>`
       : '<p class="none">No one is in this room yet.</p>'}`;
@@ -1297,7 +1328,8 @@ function boardPanel(room) {
     return `<h3>${column.label} &middot; ${column.cards.length + (column.hidden || 0)}</h3>
       ${cards ? `<ul class="log cards">${cards}</ul>` : '<p class="none">Nothing here.</p>'}${more}`;
   }).join("");
-  const kind = room.id === TRAINING_ROOM ? "Incidents and retraining" : "Task board";
+  const kind = room.id === TRAINING_ROOM ? "Incidents and retraining"
+    : room.id === BURROW ? "The binder" : "Task board";
   return `<h2>${title}</h2><p class="role">${kind}</p>${columns}`;
 }
 
