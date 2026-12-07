@@ -1,7 +1,7 @@
 """HTTP API for the board. Bind it to localhost or a Tailscale address only."""
 
 import hmac
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -73,6 +73,7 @@ def create_app(
     overlay: Path | None = None,
     github: Callable[[], GitHubClient] | None = None,
     max_running_agents: int = 5,
+    models: Sequence[str] = (),
 ) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
     saved = staffing.Overlay(overlay)
@@ -272,6 +273,7 @@ def create_app(
             "share": round(machine.share(session) * 100),
             "tools": sorted(SUPPORTED_TOOLS),
             "max_copies": staffing.MAX_COPIES,
+            "models": list(models),
             "projects": [
                 {"id": p.id, "name": p.name}
                 for p in session.exec(select(Project).order_by(col(Project.id)))
@@ -293,6 +295,7 @@ def create_app(
                     "name": r.name,
                     "write_scope": r.write_scope,
                     "allowed_tools": r.allowed_tools,
+                    "model": r.model,
                 }
                 for r in session.exec(select(Role).order_by(col(Role.name)))
             ],
@@ -352,6 +355,15 @@ def create_app(
             session, saved, role_id=role_id, write_scope=body.write_scope,
             allowed_tools=body.allowed_tools,
         )  # fmt: skip
+
+    @app.post(_ADMIN + "/agents/{agent_id}/model")
+    def set_agent_model(agent_id: int, body: Reason, session: SessionDep) -> dict[str, Any]:
+        """An empty text puts the agent back on its role's model."""
+        agent = staffing.set_agent_model(
+            session, saved, agent_id=agent_id, model=body.text, offered=list(models)
+        )
+        role = session.get_one(Role, agent.role_id)
+        return {"who": agent_label(session, agent_id), "model": agent.model_under(role)}
 
     @app.post(_ADMIN + "/machine")
     def set_machine_share(body: Text, session: SessionDep) -> dict[str, int]:

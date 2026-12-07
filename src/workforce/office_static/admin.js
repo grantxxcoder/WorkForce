@@ -15,6 +15,7 @@ let notice = "";
 let pending = null; // a change waiting for the password
 
 addEventListener("office:state", (event) => (office = event.detail));
+addEventListener("office:model", (event) => open("agent", { id: event.detail.id }));
 
 function recall() {
   try {
@@ -89,6 +90,7 @@ const VIEWS = {
       <div class="tiles">
         <button type="button" data-go="request">New request</button>
         <button type="button" data-go="waiting">Waiting on you${waiting ? ` <b>${waiting}</b>` : ""}</button>
+        <button type="button" data-go="agents">Agents</button>
         <button type="button" data-go="teams">Teams</button>
         <button type="button" data-go="roles">Roles</button>
         <button type="button" data-go="training">Training${stuck ? ` <b>${stuck}</b>` : ""}</button>
@@ -256,6 +258,44 @@ const VIEWS = {
       <p class="role">${busy ? `In progress: ${busy}. ` : ""}The Training Room's board shows each one.</p>`;
   },
 
+  async agents() {
+    const rooms = (office?.rooms || []).filter((room) => room.agents.length);
+    const status = (agent) => agent.state === "blocked"
+      ? `<span class="dot stuck">blocked</span>`
+      : agent.online
+      ? `<span class="dot on">working</span>`
+      : `<span class="dot">idle</span>`;
+    const count = rooms.reduce((sum, room) => sum + room.agents.length, 0);
+    return `
+      ${back}<h2>Agents</h2>
+      <p class="role">${count} agents. Click one and the view follows them; drag the view to stop.</p>
+      ${rooms.map((room) => `
+        <h3>${escapeHtml(room.name)}</h3>
+        <ul class="people">${room.agents.map((agent) => `
+          <li><button type="button" data-do="track" data-id="${agent.id}">
+            <span>${escapeHtml(agent.name)}${agent.task ? ` <span class="role">#${agent.task.id}</span>` : ""}</span>
+            ${status(agent)}</button></li>`).join("")}
+        </ul>`).join("") || `<p class="none">The office has not loaded yet.</p>`}`;
+  },
+
+  async agent({ id }) {
+    const options = await get("/office/admin/options");
+    const agent = (office?.rooms || []).flatMap((room) => room.agents).find((one) => one.id === Number(id));
+    if (!agent) return `${back}<p class="none">That agent is not in the office.</p>`;
+    const role = options.roles.find((one) => one.name === agent.role);
+    return `
+      ${back}<h2>${escapeHtml(agent.name)}</h2>${flash()}
+      <p class="role">Runs on <b>${escapeHtml(agent.model)}</b>, ${agent.model_own ? "chosen for this agent" : "from its role"}.</p>
+      <form data-form="model" data-id="${agent.id}">
+        <label>Model <select name="model">
+          <option value="">The role's own${role?.model ? ` (${escapeHtml(role.model)})` : ""}</option>
+          ${options.models.map((model) => `<option ${agent.model_own && model === agent.model ? "selected" : ""}>${escapeHtml(model)}</option>`).join("")}
+        </select></label>
+        <button type="submit">Save</button>
+      </form>
+      <p class="role">Applies from this agent's next job. Conversation in Discord stays on the chat model. A bigger model costs more per job.</p>`;
+  },
+
   async machine({ confirm } = {}) {
     const options = await get("/office/admin/options");
     const box = office?.factory?.machine;
@@ -293,6 +333,8 @@ const VIEWS = {
       <h3>In the office</h3>
       <ul class="plain">
         <li><b>Actions</b> (bottom bar): send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
+        <li><b>Agents</b> (bottom bar): everyone in the office; click one and the view follows them.</li>
+        <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
         <li><b>Training:</b> see who is stuck and retrain them, report a mistake, set a standard, remove a lesson or a drill.</li>
@@ -376,6 +418,10 @@ const ACTIONS = {
     view = { name: "training" };
     return send("/office/admin/training/standard", { text }, () => "Passed to the Coach. One agent per role will retrain.");
   },
+  track: ({ id }) => {
+    dispatchEvent(new CustomEvent("office:track", { detail: { id: Number(id) } }));
+    sheet.hidden = true;
+  },
   "run-first": ({ id }) => send(`/office/admin/runs/${id}/first`, {}, () => `Run ${id} goes next.`),
   "run-cancel": ({ id }) => send(`/office/admin/runs/${id}/cancel`, {}, () => `Run ${id} cancelled.`),
 };
@@ -434,6 +480,8 @@ const FORMS = {
   standard: (data) => show({ name: "training", confirm: {
     text: "Set this standard? One agent in each role retrains on it, a few cents per role.",
     action: "standard-sure", data: { text: data.get("text").trim() } } }),
+  model: (data, form) => send(`/office/admin/agents/${form.dataset.id}/model`,
+    { text: data.get("model") }, (reply) => `${reply.who} now runs on ${reply.model}.`),
   machine: (data) => {
     const percent = Number(data.get("percent"));
     return percent >= 100 ? show({ name: "machine", confirm: true }) : ACTIONS.share({ percent });
@@ -487,6 +535,8 @@ function menuFor({ kind, id }) {
     if (room?.id === "training") return [{ label: "Training", run: () => open("training") }, details];
     return [
       ...forTeam(room),
+      { label: "Follow", run: () => ACTIONS.track({ id }) },
+      { label: "Change model", run: () => open("agent", { id }) },
       { label: "Report a mistake", run: () => open("training", { role: agent?.role }) },
       { label: "Roles and limits", run: () => open("roles") },
       details,

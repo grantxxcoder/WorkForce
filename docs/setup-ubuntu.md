@@ -227,6 +227,13 @@ The office can change things as well as show them. Two buttons in the bottom bar
   lessons each role has been given, each removable. The top line says how many drills
   are passing and when the fitness test last ran. Right-click an agent for **Report a
   mistake** with its role filled in.
+- **Agents** (its own button in the bar): everyone in the office by room, with whether
+  they are working, idle or blocked. Click one and the view follows them as they walk;
+  drag the view, or close their panel, to stop.
+- **One agent's model:** click an agent, then **Change model**. That agent runs on the
+  model you pick from its next job; "The role's own" puts it back. Everyone else in the
+  role is untouched. Conversation in Discord stays on the chat model. The list offered is
+  `WORKFORCE_MODELS` in `workforce.env` (a JSON list) if you want to change it.
 - **Roles:** change which files a role may edit and which tools it has. This is how you
   let Documenters edit `CONTRIBUTING.md`, for example. Only tools the system can police
   are offered; secrets files and protected files stay off limits regardless.

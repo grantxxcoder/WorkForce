@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
     # Conversation runs on a cheaper model than planning; real work keeps each role's own.
     chat_model: str = "claude-sonnet-5-5"
+    # The models offered when you change one agent's model in the office.
+    models: list[str] = [
+        "claude-fable-5-2",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    ]
 
     # Needed to change anything from the office view. Empty: its controls stay shut.
     office_password: str = ""

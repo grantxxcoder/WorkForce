@@ -115,6 +115,11 @@ class Agent(SQLModel, table=True):
     personality: str = ""  # only for agents the owner talks to: the Captain and Leads
     role_id: int = Field(foreign_key="role.id")
     team_id: int | None = Field(default=None, foreign_key="team.id")  # None for the Captain
+    model: str = ""  # the owner's choice for this one agent; empty means the role's model
+
+    def model_under(self, role: "Role") -> str:
+        """The model this agent runs on: its own if the owner chose one, else its role's."""
+        return self.model or role.model
 
 
 class Task(SQLModel, table=True):

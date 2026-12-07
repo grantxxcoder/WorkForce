@@ -140,7 +140,7 @@ class Execution:
                     worktree=worktree,
                     allowed_tools=actor.role.allowed_tools,
                     write_scope=actor.role.write_scope,
-                    model=actor.role.model,
+                    model=actor.agent.model_under(actor.role),
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=WorkReport,

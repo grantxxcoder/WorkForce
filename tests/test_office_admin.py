@@ -35,7 +35,13 @@ def saved(tmp_path):
 @pytest.fixture
 def api(engine, saved) -> TestClient:
     return TestClient(
-        create_app(engine, password="open sesame", overlay=saved, max_running_agents=5)
+        create_app(
+            engine,
+            password="open sesame",
+            overlay=saved,
+            max_running_agents=5,
+            models=["big-model", "small-model"],
+        )
     )
 
 
@@ -299,3 +305,35 @@ def test_renaming_from_discord(engine, ids):
         assert commands.handle("/rename Alpha: Night Shift") == "Alpha is now called Night Shift."
         assert commands.handle("/rename Alpha: X").startswith("Not done: There is no team called")
         assert commands.handle("/rename Beta").startswith("Not done: /rename")
+
+
+def test_one_agent_can_be_put_on_a_model_of_its_own(api, engine, ids, saved):
+    def model_of(agent_id):
+        rooms = api.get("/office/state").json()["rooms"]
+        agent = next(a for room in rooms for a in room["agents"] if a["id"] == agent_id)
+        return agent["model"], agent["model_own"]
+
+    with Session(engine) as session:
+        role_model = session.get_one(Role, session.get_one(Agent, ids.ada).role_id).model
+    assert model_of(ids.ada) == (role_model, False)
+
+    url = f"/office/admin/agents/{ids.ada}/model"
+    reply = api.post(url, json={"text": "big-model"}, headers=KEY).json()
+    assert reply == {"who": "Engineer 1", "model": "big-model"}
+    assert model_of(ids.ada) == ("big-model", True)
+    assert model_of(ids.bo) == (role_model, False)  # the other Engineer is untouched
+    assert "not one of the models" in api.post(url, json={"text": "made-up"}, headers=KEY).text
+    assert api.post(url, json={"text": "big-model"}).status_code == 401
+    assert api.get("/office/admin/options").json()["models"] == ["big-model", "small-model"]
+
+    # The choice is what the agent actually runs on, and survives a rebuilt database.
+    with Session(engine) as session:
+        ada = session.get_one(Agent, ids.ada)
+        assert ada.model_under(session.get_one(Role, ada.role_id)) == "big-model"
+    with Session(engine) as session:
+        session.get_one(Agent, ids.ada).model = ""
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        assert session.get_one(Agent, ids.ada).model == "big-model"
+
+    assert api.post(url, json={"text": ""}, headers=KEY).json()["model"] == role_model
+    assert model_of(ids.ada) == (role_model, False)

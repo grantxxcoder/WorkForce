@@ -225,7 +225,13 @@ function setDragTurns(turns) {
   button.setAttribute("aria-pressed", String(turns));
 }
 const dragTurns = () => localStorage.getItem(DRAG_KEY) === "1";
-controls.addEventListener("start", () => (flight = null)); // the user takes over
+controls.addEventListener("start", () => {
+  flight = null; // the user takes over
+  if (tracked !== null) {
+    tracked = null;
+    renderPanel();
+  }
+});
 
 const world = createWorld(scene, camera, controls);
 
@@ -792,6 +798,7 @@ let state = null;
 let layoutKey = "";
 let selected = null; // { kind: "agent" | "room", id }
 let framed = false;
+let tracked = null; // the agent the view is following, if any
 let flight = null; // { target, position } while the camera glides to a room
 
 function layoutSignature(data) {
@@ -1163,6 +1170,7 @@ function renderRoomBar(list) {
     <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
     <span class="gap"></span>
     <button type="button" data-admin="home">Actions</button>
+    <button type="button" data-admin="agents">Agents</button>
     <button type="button" data-admin="info" aria-label="What can I do here?" title="What can I do here?">i</button>
     <span class="gap"></span>
     <button type="button" data-room="all">Whole office</button>
@@ -1240,6 +1248,12 @@ function agentPanel(agent) {
     <h2>${escapeHtml(agent.name)}</h2>
     <p class="role">${escapeHtml(agent.named ? agent.role : "")}</p>
     <p>${status}${blocked}</p>
+    <p class="actions">
+      <button type="button" data-follow="${agent.id}">${tracked === agent.id ? "Stop following" : "Follow"}</button>
+    </p>
+    <h3>Model</h3>
+    <p>${escapeHtml(agent.model)} <span class="none">${agent.model_own ? "chosen for this agent" : "from its role"}</span></p>
+    <p class="actions"><button type="button" data-model="${agent.id}">Change model</button></p>
     <h3>Right now</h3>
     <p>${agent.doing ? escapeHtml(agent.doing) : '<span class="none">Not running.</span>'}</p>
     <h3>Current task</h3>${task}
@@ -1359,6 +1373,7 @@ function renderPanel() {
 }
 
 function select(kind, id) {
+  if (kind !== "agent" || id !== tracked) tracked = null; // looking elsewhere ends a follow
   selected = { kind, id };
   document.getElementById("panel").scrollTop = 0;
   renderPanel();
@@ -1366,6 +1381,7 @@ function select(kind, id) {
 }
 
 function closePanel() {
+  tracked = null;
   selected = null;
   document.getElementById("panel").hidden = true;
 }
@@ -1376,6 +1392,16 @@ addEventListener("keydown", (event) => event.key === "Escape" && closePanel());
 document.getElementById("panel-body").addEventListener("click", async (event) => {
   const agentButton = event.target.closest("[data-agent]");
   if (agentButton) return select("agent", Number(agentButton.dataset.agent));
+  const follow = event.target.closest("[data-follow]");
+  if (follow) {
+    const id = Number(follow.dataset.follow);
+    return tracked === id ? ((tracked = null), renderPanel()) : track(id);
+  }
+  const model = event.target.closest("[data-model]");
+  if (model) {
+    const detail = { id: Number(model.dataset.model) };
+    return dispatchEvent(new CustomEvent("office:model", { detail }));
+  }
   const runButton = event.target.closest("[data-run]");
   if (runButton) return select("run", Number(runButton.dataset.run));
   if (event.target.closest("[data-look]") && selected) return flyToRoom(selected.id);
@@ -1469,6 +1495,7 @@ function animate() {
   factory?.userData.tick(dt, time);
   stepBadger(dt, time);
   stepFlight(dt);
+  stepTracking(dt);
   stepKeys(dt);
   controls.update();
   renderer.render(scene, camera);
@@ -1501,6 +1528,34 @@ function flyToRoom(roomId) {
   if (reducedMotion) return faceRoom(roomId);
   flight = roomView(roomId);
 }
+
+// Following one agent: the view stays on them as they walk, until you drag, look at
+// something else, or close their panel.
+const FOLLOW_DISTANCE = 16;
+
+function track(agentId) {
+  if (!figures.has(agentId)) return;
+  flight = null;
+  select("agent", agentId);
+  tracked = agentId;
+  renderPanel();
+  if (reducedMotion) stepTracking(1000); // no glide: go straight there, once
+}
+
+function stepTracking(dt) {
+  if (tracked === null) return;
+  const figure = figures.get(tracked);
+  if (!figure) return void (tracked = null);
+  const ease = Math.min(1, 1 - Math.exp(-dt * 4.5));
+  const offset = camera.position.clone().sub(controls.target);
+  if (offset.length() > FOLLOW_DISTANCE) {
+    offset.setLength(THREE.MathUtils.lerp(offset.length(), FOLLOW_DISTANCE, ease));
+  }
+  controls.target.lerp(figure.person.getWorldPosition(new THREE.Vector3()), ease);
+  camera.position.copy(controls.target).add(offset);
+  if (reducedMotion) tracked = null;
+}
+addEventListener("office:track", (event) => track(event.detail.id));
 
 function stepFlight(dt) {
   if (!flight) return;
@@ -1578,6 +1633,8 @@ window.workforceOffice = {
   faceRoom,
   flyToRoom,
   isFlying: () => flight !== null,
+  track,
+  tracking: () => tracked,
   badgerAt: () => badger && [badger.mesh.position.x, badger.mesh.position.z],
   badgerAsleep: () => Boolean(badger?.asleep),
   figureAt: (id) => {

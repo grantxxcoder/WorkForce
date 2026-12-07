@@ -95,6 +95,11 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         if team is not None:
             team.retired = bool(row["retired"])
             session.add(team)
+    for row in data.get("agent_models", []):
+        agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
+        if agent is not None:
+            agent.model = row["model"]
+            session.add(agent)
     for row in data.get("renamed", []):
         team = team_keyed(session, row["name"])
         if team is not None and team.name != row["shown"] and not team.retired:
@@ -233,3 +238,19 @@ def crowding_note(session: Session, max_running: int) -> str:
         f"There are now {count} agents and at most {max_running} work at the same time; "
         "the rest wait their turn."
     )
+
+
+def set_agent_model(
+    session: Session, overlay: Overlay, *, agent_id: int, model: str, offered: list[str]
+) -> Agent:
+    """Run one agent on a model of its own; an empty choice puts it back on its role's."""
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise NotFoundError(f"Agent {agent_id} does not exist")
+    chosen = model.strip()
+    if chosen and chosen not in offered:
+        raise BoardError(f"{chosen!r} is not one of the models on offer: {', '.join(offered)}")
+    agent.model = chosen
+    session.add(agent)
+    overlay.add("agent_models", {"name": agent.name, "model": chosen})
+    return agent

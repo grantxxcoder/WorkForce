@@ -309,6 +309,8 @@ def _agent_view(
         "role": role.name,
         "kind": agent.kind.value,
         "label": format_label(agent, role),
+        "model": agent.model_under(role),
+        "model_own": bool(agent.model),  # chosen for this agent, not inherited from its role
         "online": active is not None,
         "training": active is not None and active.about.startswith(_DRILL_JOBS),
         "state": state,

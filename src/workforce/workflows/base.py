@@ -262,7 +262,7 @@ class Staff:
                     worktree=directory,
                     allowed_tools=actor.role.allowed_tools,
                     write_scope=[],
-                    model=model or actor.role.model,
+                    model=model or actor.agent.model_under(actor.role),
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=reply_model,
