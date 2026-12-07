@@ -133,7 +133,7 @@ class FitnessTest:
                     worktree=root,
                     allowed_tools=role.allowed_tools,
                     write_scope=scope,
-                    model=role.model,
+                    model=agent.model_under(role),
                     max_turns=min(role.max_turns, _MAX_TURNS),
                     budget_usd=min(role.task_budget_usd, _MAX_BUDGET_USD),
                     reply_model=drill.reply_model,

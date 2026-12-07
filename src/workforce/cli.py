@@ -104,6 +104,7 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
         overlay=settings.office_changes_path,
         github=lambda: _github(settings),
         max_running_agents=settings.max_running_agents,
+        models=settings.models,
     )
     uvicorn.run(app_, host=host, port=port)
 
