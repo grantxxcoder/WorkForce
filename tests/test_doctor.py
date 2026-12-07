@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlmodel import Session
 
-from workforce.doctor import Probes, examine, report
+from workforce.doctor import NOT_FROM_HERE, Probes, examine, report
 from workforce.models import Brief, PlanStatus, Project, Task, TaskStatus
 from workforce.sandbox.setup import deps_home
 from workforce.workspace.git import GitWorkspace
@@ -81,7 +81,7 @@ def test_each_setup_fault_is_named_with_its_fix(engine, ids, tmp_path):
         "dependencies are installed for the sandbox -> docker compose run --rm sandbox-setup"
         in text
     )
-    assert "someone may run the project's checks -> Office, Actions, Roles: tick Run" in text
+    assert "someone on its teams may run the checks -> Office, Actions, Roles: tick Run" in text
     assert "The sandbox: does not answer (ConnectError) -> docker compose up -d sandbox" in text
     assert "The office has a password -> Add WORKFORCE_OFFICE_PASSWORD" in text
     assert f"Task {blocked.id} is blocked: Agent made no changes. -> /retry {blocked.id}" in text
@@ -158,3 +158,26 @@ def test_dependencies_are_installed_by_themselves_the_first_time_they_are_missin
     (deps_home(tmp_path / "deps", "Demo") / ".venv").mkdir(parents=True)
     staff.ensure_deps(project)  # already there: nothing more is asked of the installer
     assert harness.installer.refreshed == ["Demo"]
+
+
+def test_what_is_not_a_fault_is_not_reported_as_one(engine, ids, tmp_path):
+    """Seen live: a docs team flagged for having no Configurator, a task that was only
+    waiting for its run, and services that simply cannot be reached from that container."""
+    with Session(engine) as session:
+        waiting = Task(project_id=ids.project, team_id=ids.alpha, title="t", created_by="o")
+        waiting.status = TaskStatus.BLOCKED
+        waiting.blocked_reason = "Waiting for the run it asked for: test"
+        session.add(waiting)
+        session.flush()
+        findings = examine(
+            session,
+            probes(
+                tmp_path,
+                sandbox_problem=lambda: NOT_FROM_HERE,
+                installer_problem=lambda: NOT_FROM_HERE,
+            ),
+        )
+        said = report(findings)
+    assert f"OK    Task {waiting.id} is waiting, not stuck: Waiting for the run" in said
+    assert "OK    The sandbox: not checked from this container. Run it there: docker" in said
+    assert not any("sandbox" in what or "Task" in what for what in wrong(findings))
