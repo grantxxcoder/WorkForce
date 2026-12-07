@@ -18,7 +18,7 @@ from workforce.runs import scheduler
 from workforce.runs import service as runs
 from workforce.runs.queue import QueuedSandbox, RunQueue
 from workforce.sandbox.client import Checks, Limits
-from workforce.sandbox.server import RunResult, run_command
+from workforce.sandbox.server import MAX_SECONDS, RunResult, run_command
 from workforce.seed import seed
 
 LAPTOP = Machine(cores=4, memory_gb=16.0, gpu="", gpu_memory_gb=0.0, disk_free_gb=100.0)
@@ -47,8 +47,10 @@ def test_a_run_is_sized_by_its_estimate_and_stopped_at_twice_it():
     assert [scheduler.size_of(seconds) for seconds in (30, 120, 121, 900, 901)] == [
         "quick", "quick", "medium", "medium", "long",
     ]  # fmt: skip
-    assert scheduler.limit_for(300) == 600
-    assert scheduler.limit_for(5) == 60  # never so tight that a slow start trips it
+    assert scheduler.limit_for(300, MAX_SECONDS) == 600
+    assert scheduler.limit_for(5, MAX_SECONDS) == 60  # never so tight a slow start trips it
+    assert scheduler.limit_for(5000, ceiling=600) == 600  # a check may not run past its ceiling
+    assert scheduler.limit_for(9 * 3600, MAX_SECONDS) == MAX_SECONDS  # nor past the sandbox
 
 
 def test_the_first_estimate_is_a_guess_and_later_ones_are_measured():
@@ -76,7 +78,7 @@ def test_a_command_that_never_really_ran_does_not_say_how_long_the_work_takes():
     every later run of it was then given 60 seconds and stopped."""
     broken = [failing(number) for number in range(3)]
     assert scheduler.estimate(broken, 600, 2.0) == scheduler.Estimate(600, 2.0, guessed=True)
-    assert scheduler.limit_for(scheduler.estimate(broken, 600, 2.0).seconds) == 1200
+    assert scheduler.limit_for(scheduler.estimate(broken, 600, 2.0).seconds, MAX_SECONDS) == 1200
     for code in (124, 126, 127, 137):  # stopped, not executable, missing, killed
         assert not scheduler.did_the_work(job(1, seconds=0.1, exit_code=code))
     for code in (0, 1, 2):  # the tool ran and gave its own verdict, pass or fail
@@ -443,3 +445,32 @@ def test_the_factory_knows_what_is_running_waiting_and_overloaded(lab):
     )
     assert waiting["estimate_seconds"] == 300 and waiting["reason"] == WHY
     assert not state["overloaded"], "half the allowance is still free"
+
+
+def test_a_check_is_never_asked_to_run_longer_than_the_owner_allows(engine, ids, tmp_path):
+    """Seen live: three runs stopped in a row pushed the limit to 9600 seconds, which the
+    sandbox refuses outright, so the check stopped running at all."""
+    checks = Checks(commands={"test": "pytest"}, timeout_seconds=600, project_id=ids.project)
+    with Session(engine) as session:
+        for seconds in (60, 600, 2400):  # each try stopped at its limit, asking for more
+            asked = runs.submit_check(session, checks, tmp_path, "test")
+            asked.status, asked.exit_code = RunStatus.STOPPED, scheduler.OUT_OF_TIME
+            asked.seconds, asked.limit_seconds = seconds, seconds
+            session.add(asked)
+        session.flush()
+        last = runs.submit_check(session, checks, tmp_path, "test")
+
+    assert last.limit_seconds == 600  # the owner's check_timeout_seconds, not 9600
+    assert last.limit_seconds <= MAX_SECONDS
+
+
+def test_a_check_that_cannot_finish_in_its_ceiling_says_so_plainly(engine, ids, tmp_path):
+    checks = Checks(commands={"test": "pytest"}, timeout_seconds=600, project_id=ids.project)
+    with Session(engine) as session:
+        asked = runs.submit_check(session, checks, tmp_path, "test")
+        asked.estimate_seconds, asked.limit_seconds = 4800, 600  # held down to the ceiling
+        runs.finished(session, asked, RunResult(exit_code=124, output="", seconds=600,
+                                                timed_out=True))  # fmt: skip
+
+    assert "the longest a check may run here" in asked.detail
+    assert "WORKFORCE_CHECK_TIMEOUT_SECONDS" in asked.detail

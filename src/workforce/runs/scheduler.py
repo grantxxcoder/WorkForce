@@ -25,9 +25,13 @@ def size_of(estimate_seconds: int) -> str:
     return MEDIUM if estimate_seconds <= MEDIUM_SECONDS else LONG
 
 
-def limit_for(estimate_seconds: int) -> int:
-    """A run is stopped at twice its estimate."""
-    return max(_MIN_LIMIT_SECONDS, 2 * estimate_seconds)
+def limit_for(estimate_seconds: int, ceiling: int) -> int:
+    """A run is stopped at twice its estimate, and never past the ceiling given.
+
+    Checks are held to the owner's ``check_timeout_seconds``, so one that cannot finish
+    says so instead of asking for ever longer runs the sandbox would refuse outright.
+    """
+    return min(max(_MIN_LIMIT_SECONDS, 2 * estimate_seconds), ceiling)
 
 
 def heavy_cores(allowed: Allowance) -> int:
