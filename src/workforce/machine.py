@@ -21,6 +21,7 @@ from workforce.models import Setting
 
 _SHARE_KEY = "machine_share"
 _WALLS_KEY = "sandbox_walls"
+_EXACT_KEY = "machine_exact"
 MIN_SHARE, MAX_SHARE = 0.1, 1.0
 _NO_GPU = "none"
 
@@ -114,25 +115,60 @@ def share(session: Session) -> float:
     return min(MAX_SHARE, max(MIN_SHARE, chosen))
 
 
+_CORES = re.compile(r"(\d+)\s*(?:cores?|cpus?)\b", re.IGNORECASE)
+_MEMORY = re.compile(r"(\d+(?:\.\d+)?)\s*(?:gb|g|gigs?|gigabytes?)\b", re.IGNORECASE)
+_HOW = 'Give a share such as "80%", or exact amounts such as "6 cores", "8 GB" or both'
+
+
 def set_share(session: Session, text: str) -> float:
-    """Set the share from words such as "80%", "80" or "0.8"."""
+    """Say what agents' runs may use: a share ("80%"), or exact amounts ("6 cores 8 GB").
+
+    A share sets cores and memory together and clears any exact amounts. An exact amount
+    sets only what it names and leaves the other as it was. Returns the share in force.
+    """
+    cores, memory = _CORES.search(text), _MEMORY.search(text)
+    if cores or memory:
+        if _CORES.sub("", _MEMORY.sub("", text)).strip(" ,and"):
+            raise ValueError(_HOW)
+        box, exact = profile(), _exact(session)
+        wanted_cores = int(cores.group(1)) if cores else exact[0]
+        wanted_memory = float(memory.group(1)) if memory else exact[1]
+        if cores and not 1 <= wanted_cores <= box.cores:
+            raise ValueError(f"This machine has {box.cores} cores; choose between 1 and that")
+        if memory and not 0.5 <= wanted_memory <= box.memory_gb:
+            raise ValueError(f"This machine has {box.memory_gb:g} GB; choose between 0.5 and that")
+        session.merge(Setting(key=_EXACT_KEY, value=f"{wanted_cores} {wanted_memory}"))
+        return share(session)
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(%?)\s*", text)
     if found is None:
-        raise ValueError('Give a share of the machine, such as "80%"')
+        raise ValueError(_HOW)
     number = float(found.group(1))
     wanted = number / 100 if found.group(2) or number > 1 else number
     if not MIN_SHARE <= wanted <= MAX_SHARE:
         raise ValueError("The share must be between 10% and 100%")
     session.merge(Setting(key=_SHARE_KEY, value=str(wanted)))
+    session.merge(Setting(key=_EXACT_KEY, value="0 0"))
     return wanted
+
+
+def _exact(session: Session) -> tuple[int, float]:
+    """The exact cores and memory the owner chose; zero where he chose a share instead."""
+    saved = session.get(Setting, _EXACT_KEY)
+    if saved is None:
+        return 0, 0.0
+    cores, memory = saved.value.split()
+    return int(cores), float(memory)
 
 
 @dataclass(frozen=True)
 class Walls:
-    """The sandbox container's own limits, whatever share the owner chose. Zero: none."""
+    """The sandbox container's own limits, whatever the owner chose, and any exact amounts
+    he chose in place of a share. Zero: none."""
 
     cores: int = 0
     memory_gb: float = 0.0
+    exact_cores: int = 0
+    exact_memory_gb: float = 0.0
 
 
 def remember_walls(session: Session, walls: Walls) -> None:
@@ -142,10 +178,9 @@ def remember_walls(session: Session, walls: Walls) -> None:
 
 def walls(session: Session) -> Walls:
     saved = session.get(Setting, _WALLS_KEY)
-    if saved is None:
-        return Walls()
-    cores, memory = saved.value.split()
-    return Walls(int(cores), float(memory))
+    cores, memory = saved.value.split() if saved else ("0", "0")
+    exact_cores, exact_memory = _exact(session)
+    return Walls(int(cores), float(memory), exact_cores, exact_memory)
 
 
 def allowance(machine: Machine, part: float, within: Walls | None = None) -> Allowance:
@@ -153,6 +188,10 @@ def allowance(machine: Machine, part: float, within: Walls | None = None) -> All
     the sandbox container is itself allowed."""
     cores = max(1, math.floor(machine.cores * part))
     memory = round(machine.memory_gb * part, 1)
+    if within and within.exact_cores:
+        cores = min(machine.cores, within.exact_cores)
+    if within and within.exact_memory_gb:
+        memory = min(machine.memory_gb, within.exact_memory_gb)
     if within and within.cores:
         cores = max(1, min(cores, within.cores))
     if within and within.memory_gb:
@@ -182,8 +221,8 @@ def describe(machine: Machine, part: float, within: Walls | None = None) -> str:
     return (
         f"This machine: {machine.cores} cores, {machine.memory_gb:g} GB memory, "
         f"{_gpu_words(machine)}, {machine.disk_free_gb:g} GB disk free.\n"
-        f"WorkForce may use {part:.0%}: {_cores(allowed.cores)} and {allowed.memory_gb:g} GB "
-        "memory for agents' runs."
+        f"WorkForce may use {_chosen(part, within)}: {_cores(allowed.cores)} and "
+        f"{allowed.memory_gb:g} GB memory for agents' runs."
         + (
             f"\nThe sandbox container itself is limited to {_cores(within.cores)} and "
             f"{within.memory_gb:g} GB (docker-compose.yml), which is what holds this down."
@@ -193,8 +232,22 @@ def describe(machine: Machine, part: float, within: Walls | None = None) -> str:
     )
 
 
+def _chosen(part: float, within: Walls | None) -> str:
+    """How the owner put it: a share, exact amounts, or one of each."""
+    cores = within.exact_cores if within else 0
+    memory = within.exact_memory_gb if within else 0.0
+    if cores and memory:
+        return f"exactly what you set ({_cores(cores)}, {memory:g} GB)"
+    if cores:
+        return f"the {_cores(cores)} you set, and {part:.0%} of the memory"
+    if memory:
+        return f"the {memory:g} GB you set, and {part:.0%} of the cores"
+    return f"{part:.0%}"
+
+
 def _held_down(machine: Machine, part: float, within: Walls) -> bool:
-    return allowance(machine, part, within) != allowance(machine, part)
+    open_walls = Walls(0, 0.0, within.exact_cores, within.exact_memory_gb)
+    return allowance(machine, part, within) != allowance(machine, part, open_walls)
 
 
 def limits_for_agents(machine: Machine, part: float, within: Walls | None = None) -> str:

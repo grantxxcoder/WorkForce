@@ -315,7 +315,7 @@ more, widen its files in the office under **Roles**.
 Start here, every time:
 
 ```bash
-docker compose run --rm api workforce doctor
+docker compose run --rm worker workforce doctor
 ```
 
 It checks the setup by code and prints one line per thing, `OK` or `FIX`, and under each
@@ -324,6 +324,17 @@ repository can be read and has been downloaded, whether each project's dependenc
 installed for the sandbox, whether the sandbox and installer answer, whether every team
 has a Lead, workers, someone who may run checks, and every blocked task and failed brief
 with how to retry it.
+
+A task sent back again and again with "the project's check 'test' failed (exit code
+124)" means the check ran out of time, not that the work is wrong. Each try is given more
+time than the last, up to `WORKFORCE_CHECK_TIMEOUT_SECONDS` (600), and the run then says
+plainly that the check cannot finish in that. At that point the check really is too slow
+for this machine: make it faster, raise that setting, or take it off the project's list
+and let GitHub run it (see "The pull request's own checks"). The doctor names such a check.
+
+A whole test suite is often the one that cannot finish here. Since GitHub runs it on
+every pull request anyway, the usual answer is to leave `test` out of the project's
+checks in `config/seed.toml` and keep only the fast ones, such as lint and types.
 
 A tool reported as "not found" inside a container (`uv: not found`, `exit 127`) after an
 upgrade means that container's image is older than the code. Every service now shares one
@@ -345,6 +356,26 @@ or tell the Captain what to do differently.
 Two things that used to need you no longer do: a project's dependencies are installed by
 themselves the first time a task starts on it, and two agents starting on a new project
 at the same moment no longer collide while downloading it.
+
+## The pull request's own checks
+
+GitHub runs the repository's workflows on every pull request, on a bigger machine than
+this one. WorkForce reads the answer rather than leaving you to notice a red tick.
+
+- When a task reaches sign-off, it waits. **You are not told it is ready** until the
+  pull request's checks pass, so a task you hear about has passed both the checks run
+  here and the ones GitHub runs.
+- **A red pull request goes back to its author** with which check failed and where to
+  read the output, the same as feedback from a reviewer. After the usual number of
+  rounds it stops and asks, as any task does.
+- A repository that runs no checks hands over at once.
+- Checks that have not finished after `WORKFORCE_CI_WAIT_MINUTES` (30) are given up on,
+  and you are told anyway, with a note on the task. Better that than silence.
+- While a task is waiting it sits in the office's **Sign-off** column but stays out of
+  `/inbox` and the morning brief. `WORKFORCE_CI_GATE=false` turns the whole thing off.
+
+GitHub is asked once a minute per waiting task (`WORKFORCE_CI_LOOK_SECONDS`), and being
+unreachable just means it is asked again later.
 
 ## When a task fails
 
@@ -489,6 +520,13 @@ create a file called `.env` beside `docker-compose.yml` with, for example:
 SANDBOX_CPUS=3
 SANDBOX_MEMORY=8g
 ```
+
+**Exact amounts.** Instead of a share you can say exactly what agents' runs may use:
+`/machine 6 cores`, `/machine 8 GB`, `/machine 6 cores 8 GB`, or tell the Captain "use
+six cores". In the office: **Actions**, **Machine share**, "Or exact amounts". An exact
+amount sets only what it names; setting a share again clears both. The sandbox
+container's own limit above still applies on top, so to give runs 6 cores set
+`SANDBOX_CPUS=6` as well, then `docker compose up -d`.
 
 then `docker compose up -d`. Leave at least one core and a few gigabytes for yourself.
 

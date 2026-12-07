@@ -7,7 +7,7 @@ from sqlmodel import Session, col, select
 
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
-from workforce.github.client import GitHubClient
+from workforce.github.client import ChecksState, GitHubClient
 from workforce.models import (
     Brief,
     Directive,
@@ -168,7 +168,12 @@ class OwnerDesk:
         )
         return Inbox(
             questions=ChainOfCommand(self._session).open_for_owner(),
-            awaiting_signoff=board.with_status(TaskStatus.AWAITING_SIGNOFF),
+            # A task whose pull request is still being checked is not his to look at yet.
+            awaiting_signoff=[
+                task
+                for task in board.with_status(TaskStatus.AWAITING_SIGNOFF)
+                if task.ci != ChecksState.WAITING
+            ],
             blocked=list(blocked),
             failed_directives=self._failed(Directive),
             failed_briefs=self._failed(Brief),

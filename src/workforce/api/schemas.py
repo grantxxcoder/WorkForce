@@ -66,6 +66,7 @@ class InboxView(BaseModel):
 
 class TeamCopies(BaseModel):
     template_id: int
+    name: str
     count: int = 1
     project_id: int
 

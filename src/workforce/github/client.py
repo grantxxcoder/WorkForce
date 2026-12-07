@@ -1,6 +1,9 @@
 """The small slice of the GitHub REST API the workforce needs."""
 
 import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 import httpx
 
@@ -9,6 +12,24 @@ from workforce.github.auth import TokenProvider
 _OK = 200
 _UNPROCESSABLE = 422
 _PR_URL = re.compile(r"/([^/]+)/([^/]+)/pull/(\d+)")
+
+
+class ChecksState(StrEnum):
+    """Where a pull request's own checks stand, as GitHub reports them."""
+
+    WAITING = "waiting"  # queued or still running
+    PASSED = "passed"
+    FAILED = "failed"
+    NONE = "none"  # the repository runs no checks on a pull request
+
+
+@dataclass(frozen=True)
+class ChecksVerdict:
+    state: ChecksState
+    report: str = ""  # for a failure: which checks, and where to read the output
+
+
+_BAD = frozenset({"failure", "timed_out", "action_required", "cancelled", "stale"})
 
 
 class GitHubError(RuntimeError):
@@ -60,6 +81,38 @@ class GitHubClient:
         if response.status_code != _OK:
             reason = response.json().get("message", response.text)
             raise GitHubError(f"GitHub refused to merge pull request {number}: {reason}")
+
+    def checks_on(self, pr_url: str) -> ChecksVerdict:
+        """What the repository's own checks say about the latest commit of a pull request.
+
+        Two calls: the pull request, for the commit its checks ran on, then that commit's
+        check runs. A repository with no checks reports none, which is not a failure.
+        """
+        owner, repo, number = _parse_pr_url(pr_url)
+        pull = self._get(f"/repos/{owner}/{repo}/pulls/{number}")
+        head = str(pull.get("head", {}).get("sha", ""))
+        if not head:
+            raise GitHubError(f"Pull request {number} has no commit to check")
+        runs = self._get(f"/repos/{owner}/{repo}/commits/{head}/check-runs").get("check_runs", [])
+        if not runs:
+            return ChecksVerdict(ChecksState.NONE)
+        if any(run.get("status") != "completed" for run in runs):
+            return ChecksVerdict(ChecksState.WAITING)
+        failed = sorted(str(run.get("name", "?")) for run in runs if run.get("conclusion") in _BAD)
+        if not failed:
+            return ChecksVerdict(ChecksState.PASSED)
+        return ChecksVerdict(
+            ChecksState.FAILED,
+            f"{', '.join(failed)} failed on GitHub. Read the output under Checks on "
+            f"{pr_url}, put it right and report again.",
+        )
+
+    def _get(self, path: str) -> dict[str, Any]:
+        response = self._http.get(f"{self._api_url}{path}", headers=self._headers())
+        if not response.is_success:
+            raise GitHubError(f"GitHub refused {path}: {response.status_code}")
+        found = response.json()
+        return found if isinstance(found, dict) else {}
 
     def _find_open_pull_request(self, *, owner: str, repo: str, head: str) -> str | None:
         response = self._http.get(

@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 MAX_OUTPUT_CHARS = 6000
+MAX_SECONDS = 8 * 3600  # the longest this will accept for any one run
 _ENV = {
     "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     "HOME": "/tmp",
@@ -39,7 +40,7 @@ _THREAD_SETTINGS = (
 class RunRequest(BaseModel):
     cwd: str
     command: str
-    timeout_seconds: int = Field(default=600, ge=1, le=3600)
+    timeout_seconds: int = Field(default=600, ge=1, le=MAX_SECONDS)
     links: dict[str, str] = Field(
         default_factory=dict,
         description="Installed dependencies to make visible for the run: name in the "

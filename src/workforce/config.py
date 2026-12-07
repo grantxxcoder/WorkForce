@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     task_retries: int = 1
     model_ladder: list[str] = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
 
+    # The repository's own checks on a pull request. The owner is told a task is ready
+    # only once they pass; after this long they are given up on and he is told anyway.
+    ci_gate: bool = True
+    ci_look_seconds: int = 60
+    ci_wait_minutes: int = 30
+
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3

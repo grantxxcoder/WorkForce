@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -81,6 +81,11 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE task ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE task ADD COLUMN rerouted BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE task ADD COLUMN last_failure VARCHAR NOT NULL DEFAULT ''",
+    ],
+    25: [
+        "ALTER TABLE task ADD COLUMN ci VARCHAR NOT NULL DEFAULT ''",
+        "ALTER TABLE task ADD COLUMN ci_since DATETIME",
+        "ALTER TABLE task ADD COLUMN ci_looked_at DATETIME",
     ],
 }
 _REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists

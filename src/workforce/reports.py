@@ -3,7 +3,8 @@
 from sqlmodel import Session
 
 from workforce.board.service import Board
-from workforce.models import Task, TaskStatus, pk
+from workforce.models import Task, pk
+from workforce.owner import OwnerDesk
 
 NOTHING_TO_CHECK = "QA listed nothing for you to check."
 
@@ -26,5 +27,4 @@ def task_report(session: Session, task: Task) -> str:
 
 def signoff_reports(session: Session) -> list[str]:
     """One report per task waiting for the owner's sign-off, oldest first."""
-    waiting = Board(session).with_status(TaskStatus.AWAITING_SIGNOFF)
-    return [task_report(session, task) for task in waiting]
+    return [task_report(session, task) for task in OwnerDesk(session).inbox().awaiting_signoff]

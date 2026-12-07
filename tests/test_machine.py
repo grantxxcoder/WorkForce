@@ -147,3 +147,46 @@ def test_the_sandbox_reads_its_own_limits(tmp_path):
     (tmp_path / "cpu.max").write_text("max 100000\n")
     (tmp_path / "memory.max").write_text("max\n")
     assert own_limits(tmp_path) == (0, 0.0)
+
+
+def test_exact_cores_and_memory_can_be_set_in_place_of_a_share(engine, say):
+    said = say("/machine 3 cores")
+    assert (
+        "WorkForce may use the 3 cores you set, and 50% of the memory: 3 cores and 7.8 GB" in said
+    )
+    assert "exactly what you set (3 cores, 6 GB): 3 cores and 6 GB" in say("/machine 6 GB")
+    assert "(1 core, 2.5 GB): 1 core and 2.5 GB" in say("/machine use 1 core and 2.5 GB")
+    with Session(engine) as session:
+        allowed = machine.allowed(session)
+        assert (allowed.cores, allowed.memory_gb) == (1, 2.5)
+    # A share is a fresh instruction for both, and clears the exact amounts.
+    assert "WorkForce may use 100%: 4 cores and 15.5 GB" in say("/machine 100%")
+
+
+@pytest.mark.parametrize(
+    ("words", "why"),
+    [("9 cores", "has 4 cores"), ("0 cores", "has 4 cores"), ("64 GB", "has 15.5 GB"),
+     ("3 cores please now", "exact amounts")],
+)  # fmt: skip
+def test_exact_amounts_the_machine_does_not_have_are_refused(say, words, why):
+    assert why in say(f"/machine {words}")
+
+
+def test_the_sandbox_containers_limit_still_holds_exact_amounts_down(engine):
+    with Session(engine) as session:
+        machine.remember_walls(session, machine.Walls(2, 2.0))
+        machine.set_share(session, "4 cores 8 GB")
+        allowed = machine.allowed(session)
+        assert (allowed.cores, allowed.memory_gb) == (2, 1.8)
+        assert "which is what holds this down" in machine.describe(
+            machine.profile(), machine.share(session), machine.walls(session)
+        )
+
+
+def test_saying_a_number_of_cores_to_the_captain_is_applied_by_code(harness, engine, say):
+    said = {"message": "Three cores it is.", "action": "machine", "machine_cores": 3}
+    harness.runner.script("Cap", json.dumps(said))
+    say("you can use 3 cores")
+    harness.drain()
+    with Session(engine) as session:
+        assert machine.allowed(session).cores == 3

@@ -12,7 +12,18 @@ from pathlib import Path
 from sqlmodel import Session, col, select
 
 from workforce.agents.policy import RUN_TOOL
-from workforce.models import Agent, AgentKind, Brief, PlanStatus, Project, Role, Task, TaskStatus
+from workforce.models import (
+    Agent,
+    AgentKind,
+    Brief,
+    PlanStatus,
+    Project,
+    Role,
+    RunJob,
+    Task,
+    TaskStatus,
+)
+from workforce.runs.scheduler import OUT_OF_TIME
 from workforce.sandbox.setup import deps_home
 from workforce.teams import active_teams
 
@@ -41,6 +52,12 @@ class Probes:
     office_password: bool
 
 
+NOT_FROM_HERE = "not from here"
+IN_WORKER = "Run it there: docker compose run --rm worker workforce doctor"
+WAITING = "Waiting for"
+_RECENT_RUNS = 20  # how far back the doctor looks for a check that cannot finish
+
+
 def _compose(command: str) -> str:
     return f"docker compose run --rm api workforce {command}"
 
@@ -53,6 +70,10 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         return ok
 
     def service(name: str, problem: str) -> None:
+        if problem == NOT_FROM_HERE:
+            # Only the worker is on the sandbox's network; from anywhere else this is unknown.
+            check(True, f"The {name}: not checked from this container. {IN_WORKER}", "")
+            return
         what = f"The {name} answers" if not problem else f"The {name}: {problem}"
         check(not problem, what, f"docker compose up -d {name}, then docker compose logs {name}")
 
@@ -76,13 +97,28 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         on_it = [team for team in teams if team.project_id == project.id]
         if on_it:
             _project(check, probes, project, check_github=github)
+            for name in _keeps_running_out_of_time(session, project):
+                check(
+                    False,
+                    f"{project.name}: the {name!r} check keeps being stopped for time",
+                    "Each try is now given more time than the last, so retry the task once. "
+                    "If it still stops, the check is too slow for this machine: make it "
+                    "faster, or raise WORKFORCE_CHECK_TIMEOUT_SECONDS in workforce.env",
+                )
         for team in on_it:
-            _team(check, team.name, project, [a for a in agents if a.team_id == team.id], roles)
+            _team(check, team.name, [a for a in agents if a.team_id == team.id], roles)
+        if on_it:
+            ids = {team.id for team in on_it}
+            _cover(check, project, [a for a in agents if a.team_id in ids], roles)
 
     fix = "Add WORKFORCE_OFFICE_PASSWORD=... to workforce.env, then docker compose up -d"
     check(probes.office_password, "The office has a password", fix)
     for task in session.exec(select(Task).where(Task.status == TaskStatus.BLOCKED)):
         why = (task.blocked_reason or "no reason recorded").splitlines()[0][:110]
+        if why.startswith(WAITING):
+            # Not stuck: it resumes by itself when the answer, package or run arrives.
+            check(True, f"Task {task.id} is waiting, not stuck: {why}", "")
+            continue
         fix = f"/retry {task.id} once the cause above is fixed, or /cancel {task.id}"
         check(False, f"Task {task.id} is blocked: {why}", fix)
     for brief in session.exec(select(Brief).where(Brief.status == PlanStatus.FAILED)):
@@ -90,6 +126,24 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         fix = f"{_compose(f'replan {brief.id} --brief')} once the cause above is fixed"
         check(False, f"Brief {brief.id} could not be planned: {why}", fix)
     return found
+
+
+def _keeps_running_out_of_time(session: Session, project: Project) -> list[str]:
+    """Checks of this project whose latest run was stopped at its time limit.
+
+    A check that cannot finish blocks review however good the work is, and the agent
+    doing the work cannot see why, so it ends up asking the owner.
+    """
+    recent = session.exec(
+        select(RunJob)
+        .where(RunJob.project_id == project.id, RunJob.kind == "check")
+        .order_by(col(RunJob.id).desc())
+        .limit(_RECENT_RUNS)
+    )
+    latest: dict[str, int | None] = {}
+    for job in recent:
+        latest.setdefault(job.name, job.exit_code)
+    return sorted(name for name, code in latest.items() if code == OUT_OF_TIME)
 
 
 Check = Callable[[bool, str, str], bool]
@@ -121,23 +175,28 @@ def _project(check: Check, probes: Probes, project: Project, *, check_github: bo
         check(not missing, f"{name}: dependencies are installed for the sandbox", fix)
 
 
-def _team(
-    check: Check, name: str, project: Project, members: list[Agent], roles: dict[int | None, Role]
-) -> None:
+def _team(check: Check, name: str, members: list[Agent], roles: dict[int | None, Role]) -> None:
     fix = "Add a Lead for this team in config/seed.toml, or copy a full team in the office"
     check(any(a.kind is AgentKind.LEAD for a in members), f"{name}: has a Lead", fix)
     workers = [a for a in members if a.kind is AgentKind.WORKER]
     builders = [a for a in workers if not roles[a.role_id].can_review]
     fix = "Add a worker (an engineer or a documenter) to this team"
     check(bool(builders), f"{name}: has someone who can take tasks", fix)
+
+
+def _cover(
+    check: Check, project: Project, members: list[Agent], roles: dict[int | None, Role]
+) -> None:
+    """What a project needs from its teams taken together. A docs team needs neither."""
+    workers = [a for a in members if a.kind is AgentKind.WORKER]
     if project.checks:
         can_run = any(RUN_TOOL in roles[a.role_id].allowed_tools for a in workers)
         fix = "Office, Actions, Roles: tick Run for the engineer and QA roles"
-        check(can_run, f"{name}: someone may run the project's checks", fix)
+        check(can_run, f"{project.name}: someone on its teams may run the checks", fix)
     if project.protected:
-        fix = "Add an agent whose role has config_editor = true to this team"
+        fix = "Add an agent whose role has config_editor = true to one of its teams"
         has = any(roles[a.role_id].config_editor for a in workers)
-        check(has, f"{name}: has a Configurator for the protected files", fix)
+        check(has, f"{project.name}: a Configurator can change its protected files", fix)
 
 
 def report(findings: list[Finding]) -> str:

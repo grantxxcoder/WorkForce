@@ -46,14 +46,15 @@ def api(engine, saved) -> TestClient:
 
 
 def copy(api, ids, count=2, **more):
-    body = {"template_id": ids.alpha, "count": count, "project_id": ids.project, **more}
+    body = {"template_id": ids.alpha, "name": "Crew", "count": count, "project_id": ids.project}
+    body.update(more)
     return api.post("/office/admin/teams/copy", json=body, headers=KEY)
 
 
 def test_nothing_is_changed_without_the_password(api, ids):
     assert copy(api, ids).status_code == 201
     for headers in ({}, {PASSWORD_HEADER: "guess"}):
-        body = {"template_id": ids.alpha, "count": 1, "project_id": ids.project}
+        body = {"template_id": ids.alpha, "name": "Crew 9", "count": 1, "project_id": ids.project}
         assert api.post("/office/admin/teams/copy", json=body, headers=headers).status_code == 401
         assert api.post("/directives", json={"text": "x"}, headers=headers).status_code == 401
     assert api.post("/office/admin/unlock", headers=KEY).json() == {"ok": True}
@@ -72,7 +73,7 @@ def test_with_no_password_set_the_controls_stay_shut_and_say_how_to_open_them(en
 def test_copying_a_team_makes_the_same_structure_with_new_people(api, engine, ids, saved):
     reply = copy(api, ids, count=2).json()
 
-    assert reply["teams"] == ["Alpha 1", "Alpha 2"]
+    assert reply["teams"] == ["Crew", "Crew 2"]
     assert "at most 5 work at the same time" in reply["note"]
     with Session(engine) as session:
         roles = {r.id: r.name for r in session.exec(select(Role))}
@@ -82,24 +83,49 @@ def test_copying_a_team_makes_the_same_structure_with_new_people(api, engine, id
             people = session.exec(select(Agent).where(Agent.team_id == team.id))
             return sorted((roles[a.role_id], a.kind) for a in people)
 
-        assert shape("Alpha 1") == shape("Alpha") == shape("Alpha 2")
+        assert shape("Crew") == shape("Alpha") == shape("Crew 2")
         names = [a.name for a in session.exec(select(Agent))]
         assert len(names) == len(set(names))
         lead = session.exec(
-            select(Agent).join(Team).where(Team.name == "Alpha 1", Agent.kind == AgentKind.LEAD)
+            select(Agent).join(Team).where(Team.name == "Crew", Agent.kind == AgentKind.LEAD)
         ).one()
         assert lead.personality  # the people he talks to get a voice of their own
-    assert copy(api, ids, count=1).json()["teams"] == ["Alpha 3"]  # never reuses a name
+    assert copy(api, ids, count=2, name="Crew").status_code == 409  # taken: nothing is made
+    assert copy(api, ids, count=1, name="Crew 3").json()["teams"] == ["Crew 3"]
+    assert copy(api, ids, count=2, name="Crew 2x").json()["teams"] == ["Crew 2x", "Crew 2x 2"]
     rooms = [room["name"] for room in api.get("/office/state").json()["rooms"]]
-    assert {"Alpha 1", "Alpha 2", "Alpha 3"} <= set(rooms)
-    assert len(tomllib.loads(saved.read_text())["teams"]) == 3
+    assert {"Crew", "Crew 2", "Crew 3", "Crew 2x"} <= set(rooms)
+    assert len(tomllib.loads(saved.read_text())["teams"]) == 5
+
+
+def test_the_typed_name_is_saved_exactly_and_survives_a_reseed(api, engine, ids, saved):
+    assert copy(api, ids, count=1, name="  Night   Owls ").json()["teams"] == ["Night Owls"]
+    assert [t["name"] for t in tomllib.loads(saved.read_text())["teams"]] == ["Night Owls"]
+    with Session(engine) as session:
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        session.commit()
+        assert session.exec(select(Team).where(Team.name == "Night Owls")).one().key == "Night Owls"
+
+
+def test_more_copies_are_numbered_from_two_skipping_names_in_use(api, ids):
+    assert copy(api, ids, count=1, name="Crew 2").status_code == 201
+    assert copy(api, ids, count=3, name="Crew").json()["teams"] == ["Crew", "Crew 3", "Crew 4"]
+
+
+def test_a_copy_needs_a_name_and_an_unused_one(api, engine, ids):
+    for blank in ("", "   "):
+        assert copy(api, ids, name=blank).status_code == 409
+    assert "give the new team a name" in copy(api, ids, name=" ").json()["detail"]
+    assert copy(api, ids, name="Alpha").status_code == 409
+    assert "already a team called alpha" in copy(api, ids, name="alpha").json()["detail"]
+    with Session(engine) as session:
+        assert [t.name for t in session.exec(select(Team))] == ["Alpha", "Beta"]
 
 
 def test_copies_are_limited_and_need_a_real_team(api, ids):
     assert copy(api, ids, count=0).status_code == 409
     assert copy(api, ids, count=11).status_code == 409
-    missing = {"template_id": 999, "count": 1, "project_id": ids.project}
-    assert api.post("/office/admin/teams/copy", json=missing, headers=KEY).status_code == 404
+    assert copy(api, ids, template_id=999).status_code == 404
 
 
 def test_what_was_done_in_the_office_survives_a_reseed_and_a_new_database(
@@ -108,7 +134,7 @@ def test_what_was_done_in_the_office_survives_a_reseed_and_a_new_database(
     copy(api, ids, count=1)
     with Session(engine) as session:
         engineer = session.exec(select(Role).where(Role.name == "Engineer")).one()
-        new_team = session.exec(select(Team).where(Team.name == "Alpha 1")).one()
+        new_team = session.exec(select(Team).where(Team.name == "Crew")).one()
     change = {"write_scope": ["src/*", "CONTRIBUTING.md"], "allowed_tools": ["Read", "Edit"]}
     assert (
         api.post(f"/office/admin/roles/{engineer.id}", json=change, headers=KEY).status_code == 200
@@ -119,7 +145,7 @@ def test_what_was_done_in_the_office_survives_a_reseed_and_a_new_database(
         role = session.get_one(Role, engineer.id)
         role.write_scope = ["src/*"]
         session.add(role)
-        for team in session.exec(select(Team).where(Team.name == "Alpha 1")):
+        for team in session.exec(select(Team).where(Team.name == "Crew")):
             team.retired = False
             session.add(team)
         staffing.apply_overlay(session, staffing.Overlay(saved))  # ...then this is applied
@@ -153,9 +179,10 @@ def test_teams_can_be_paused_retired_and_brought_back(api, engine, ids):
 
 
 def test_the_machine_share_is_set_from_the_office(api):
-    assert api.post("/office/admin/machine", json={"text": "80%"}, headers=KEY).json() == {
-        "share": 80
-    }
+    set_share = api.post("/office/admin/machine", json={"text": "80%"}, headers=KEY).json()
+    assert set_share["share"] == 80
+    exact = api.post("/office/admin/machine", json={"text": "1 cores"}, headers=KEY).json()
+    assert (exact["share"], exact["cores"]) == (80, 1)
     assert api.get("/office/admin/options").json()["share"] == 80
     assert api.post("/office/admin/machine", json={"text": "5%"}, headers=KEY).status_code == 409
 
@@ -287,15 +314,15 @@ def test_a_removed_rooms_name_can_be_used_again(api, engine, ids):
 
 
 def test_copies_reuse_the_name_of_a_removed_copy(api, engine, ids, saved):
-    assert copy(api, ids, count=1).json()["teams"] == ["Alpha 1"]
+    assert copy(api, ids, count=1).json()["teams"] == ["Crew"]
     with Session(engine) as session:
-        made = session.exec(select(Team).where(Team.name == "Alpha 1")).one().id
+        made = session.exec(select(Team).where(Team.name == "Crew")).one().id
     api.post(f"/office/admin/teams/{made}/retire", headers=KEY)
 
-    assert copy(api, ids, count=1).json()["teams"] == ["Alpha 1"]  # the name is free again
+    assert copy(api, ids, count=1).json()["teams"] == ["Crew"]  # the name is free again
     with Session(engine) as session:
-        keys = sorted(t.key for t in session.exec(select(Team)) if t.key.startswith("Alpha 1"))
-        assert keys == ["Alpha 1", "Alpha 1 #2"]  # but the two stay distinct underneath
+        keys = sorted(t.key for t in session.exec(select(Team)) if t.key.startswith("Crew"))
+        assert keys == ["Crew", "Crew #2"]  # but the two stay distinct underneath
     assert len(tomllib.loads(saved.read_text())["teams"]) == 2
 
 

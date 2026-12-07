@@ -191,8 +191,9 @@ const VIEWS = {
       ${back}<h2>Teams</h2>${flash()}${sure}
       <h3>Add teams</h3>
       <form data-form="copy">
+        <label>Name of the new team <input name="name" maxlength="40" placeholder="${escapeHtml(live[0]?.name ?? "")}" required></label>
         <label>Same structure as <select name="template">
-          ${live.map((team) => `<option value="${team.id}" data-members="${count(team)}" data-project="${team.project_id}">${escapeHtml(team.name)} (${count(team)})</option>`).join("")}
+          ${live.map((team) => `<option value="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}" data-project="${team.project_id}">${escapeHtml(team.name)} (${count(team)})</option>`).join("")}
         </select></label>
         <label>How many <input type="number" name="count" min="1" max="${options.max_copies}" value="1" required></label>
         <label>Working on <select name="project">
@@ -325,7 +326,14 @@ const VIEWS = {
         <label>Share agents may use: <output>${options.share}%</output>
           <input type="range" name="percent" min="10" max="100" step="5" value="${options.share}"></label>
         <button type="submit">Set</button>
-      </form>`;
+      </form>
+      <h3>Or exact amounts</h3>
+      <form data-form="exact">
+        <label>Cores <input type="number" name="cores" min="1" ${box ? `max="${box.cores}"` : ""} placeholder="leave empty to keep"></label>
+        <label>Memory, GB <input type="number" name="memory" min="0.5" step="0.5" ${box ? `max="${box.memory_gb}"` : ""} placeholder="leave empty to keep"></label>
+        <button type="submit">Set exactly</button>
+      </form>
+      <p class="role">Setting a share again clears exact amounts. The sandbox container's own limit (SANDBOX_CPUS, SANDBOX_MEMORY) still applies on top.</p>`;
   },
 
   async runs() {
@@ -419,10 +427,10 @@ const ACTIONS = {
     view = { name: "teams" };
     return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
   },
-  "copy-sure": ({ template, count, project }) => {
+  "copy-sure": ({ template, name, count, project }) => {
     view = { name: "teams" };
     return send("/office/admin/teams/copy",
-      { template_id: Number(template), count: Number(count), project_id: Number(project) },
+      { template_id: Number(template), name, count: Number(count), project_id: Number(project) },
       (reply) => `Added ${reply.teams.join(", ")}. ${reply.note}`);
   },
   share: ({ percent }) => {
@@ -492,11 +500,16 @@ const FORMS = {
   },
   copy: (data, form) => {
     const chosen = form.elements.template.selectedOptions[0];
+    const name = data.get("name").trim();
+    if (!name) {
+      notice = "Please give the new team a name.";
+      return show({ name: "teams" });
+    }
     const count = Number(data.get("count"));
     const agents = count * Number(chosen.dataset.members);
     return show({ name: "teams", confirm: {
-      text: `Add ${count} team${count > 1 ? "s" : ""} (${agents} agents) like ${chosen.textContent}? They cost nothing until they are given work.`,
-      action: "copy-sure", data: { template: data.get("template"), count, project: data.get("project") } } });
+      text: `Add "${name}"${count > 1 ? ` and ${count - 1} more` : ""} (${agents} agents) like ${chosen.dataset.name}? They cost nothing until they are given work.`,
+      action: "copy-sure", data: { template: data.get("template"), name, count, project: data.get("project") } } });
   },
   role: (data, form) => send(`/office/admin/roles/${form.dataset.id}`, {
     write_scope: data.get("scope").split("\n").map((line) => line.trim()).filter(Boolean),
@@ -511,6 +524,14 @@ const FORMS = {
     action: "standard-sure", data: { text: data.get("text").trim() } } }),
   model: (data, form) => send(`/office/admin/agents/${form.dataset.id}/model`,
     { text: data.get("model") }, (reply) => `${reply.who} now runs on ${reply.model}.`),
+  exact: (data) => {
+    const words = [data.get("cores") && `${data.get("cores")} cores`, data.get("memory") && `${data.get("memory")} GB`].filter(Boolean).join(" ");
+    if (!words) {
+      notice = "Give a number of cores, memory, or both.";
+      return show(view);
+    }
+    return send("/office/admin/machine", { text: words }, (reply) => `Agents' runs may now use ${reply.cores} cores and ${reply.memory_gb} GB.`);
+  },
   machine: (data) => {
     const percent = Number(data.get("percent"));
     return percent >= 100 ? show({ name: "machine", confirm: true }) : ACTIONS.share({ percent });
@@ -531,6 +552,9 @@ sheet.addEventListener("submit", (event) => {
 });
 sheet.addEventListener("change", (event) => {
   if (event.target.dataset.pick === "role") open("roles", { role: event.target.value });
+  if (event.target.name === "template" && event.target.form?.dataset.form === "copy") {
+    event.target.form.elements.name.placeholder = event.target.selectedOptions[0].dataset.name;
+  }
 });
 sheet.addEventListener("input", (event) => {
   const output = event.target.type === "range" && event.target.parentElement.querySelector("output");

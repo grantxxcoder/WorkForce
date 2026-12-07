@@ -100,10 +100,19 @@ class Briefing:
             elif reply.action == "cancel":
                 desk.cancel(reply.task_id, "Dropped by the owner in conversation")
             elif reply.action == "machine":
-                machine.set_share(session, f"{reply.machine_percent}%")
+                machine.set_share(session, _machine_words(reply))
         except (BoardError, ValueError) as exc:
             return f"That did not go through: {exc}"
         return None
+
+
+def _machine_words(reply: ChatReply) -> str:
+    """What he allowed, in the words ``machine.set_share`` reads. Exact amounts win."""
+    exact = [
+        f"{reply.machine_cores} cores" if reply.machine_cores else "",
+        f"{reply.machine_memory_gb:g} GB" if reply.machine_memory_gb else "",
+    ]
+    return " ".join(part for part in exact if part) or f"{reply.machine_percent}%"
 
 
 def _earlier(session: Session, chat: ChatMessage) -> list[tuple[str, str]]:
