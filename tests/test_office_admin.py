@@ -410,9 +410,7 @@ def test_a_member_can_be_taken_off_a_team_and_stays_off_after_a_reseed(
     assert hire(api, ids.beta, "Dot", role_id(engine, "Engineer")).status_code == 201
 
 
-def test_a_removed_name_that_is_hired_again_is_not_removed_by_the_saved_file(
-    engine, ids, saved
-):
+def test_a_removed_name_that_is_hired_again_is_not_removed_by_the_saved_file(engine, ids, saved):
     overlay = staffing.Overlay(saved)
     with Session(engine) as session:
         staffing.add_member(
@@ -458,9 +456,7 @@ def test_somebody_with_open_tasks_cannot_be_removed_until_they_are_done(api, eng
                 )
             )
         session.commit()
-        open_id = session.exec(
-            select(Task).where(Task.status == TaskStatus.IN_PROGRESS)
-        ).one().id
+        open_id = session.exec(select(Task).where(Task.status == TaskStatus.IN_PROGRESS)).one().id
 
     message = refused(api, f"/office/admin/agents/{ids.ada}/remove")
     assert f"#{open_id}" in message and "reassign" in message
