@@ -226,6 +226,24 @@ def the_run(harness, number: int = 1) -> RunJob:
         return session.get_one(RunJob, number)
 
 
+def test_work_saved_before_a_run_counts_when_the_agent_only_reports_afterwards(lab):
+    """Seen live, as tasks 17 and 21: the agent wrote its files, asked for a run, and on
+    being resumed only read the result and reported. Its work was on the branch and the
+    worktree was clean, so the task was blocked as though it had done nothing."""
+    lab.runner.script("Ada", writes("src/exp.py", ask()), "The run passed. Nothing more to change.")
+    lab.runner.script("Quinn", "APPROVE: fine")
+    lab.runner.script("Lena", "APPROVE")
+    say(lab, "/task Ada: Try the new loss")
+    lab.drain()
+    assert lab.queue_tick() == 1
+
+    lab.drain()
+
+    task = lab.task(1)
+    assert task.status is S.AWAITING_SIGNOFF, task.blocked_reason
+    assert len(lab.pulls) == 1  # the pull request holds what it wrote before the run
+
+
 def test_an_experiment_is_queued_run_on_the_agents_code_and_its_result_resumes_the_task(lab):
     lab.runner.script("Ada", writes("src/exp.py", ask()), writes("src/model.py", "Tuned it."))
     lab.runner.script("Quinn", "APPROVE: fine")
