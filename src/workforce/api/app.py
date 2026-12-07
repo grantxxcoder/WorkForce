@@ -366,9 +366,15 @@ def create_app(
         return {"who": agent_label(session, agent_id), "model": agent.model_under(role)}
 
     @app.post(_ADMIN + "/machine")
-    def set_machine_share(body: Text, session: SessionDep) -> dict[str, int]:
+    def set_machine_share(body: Text, session: SessionDep) -> dict[str, float]:
         try:
-            return {"share": round(machine.set_share(session, body.text) * 100)}
+            part = machine.set_share(session, body.text)
+            allowed = machine.allowed(session)
+            return {
+                "share": round(part * 100),
+                "cores": allowed.cores,
+                "memory_gb": allowed.memory_gb,
+            }
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

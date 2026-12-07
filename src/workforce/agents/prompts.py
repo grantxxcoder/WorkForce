@@ -388,7 +388,8 @@ def chat_prompt(
         "are on it. For anything large or costly, do not start: say what you would do and "
         "ask him to confirm first; start once he says yes.\n"
         '- "answer": what he said answers one of the questions waiting for him.\n'
-        '- "machine": he says how much of the machine may be used.\n'
+        '- "machine": he says how much of the machine may be used: a share ("80%"), or '
+        'exact amounts ("6 cores", "8 GB"). Give what he gave, and nothing he did not.\n'
         '- "cancel": he says to drop, cancel or forget one task. Give its number. It is '
         "cancelled the moment you reply, by the system, so say it is done, not that you "
         'will tell someone. If you cannot tell which task he means, ask. Never use "request" '

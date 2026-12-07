@@ -304,7 +304,14 @@ class ChatReply(Reply):
     )
     answer: str = Field(default="", description="When action is answer: his answer, his words.")
     machine_percent: int = Field(
-        default=0, description="When action is machine: the percentage he allowed, 10 to 100."
+        default=0,
+        description="When action is machine and he gave a share: the percentage, 10 to 100.",
+    )
+    machine_cores: int = Field(
+        default=0, description="When action is machine and he gave a number of cores: that number."
+    )
+    machine_memory_gb: float = Field(
+        default=0, description="When action is machine and he gave memory in GB: that number."
     )
     task_id: int = Field(
         default=0, description="When action is cancel: the number of the task he wants dropped."
@@ -321,8 +328,10 @@ class ChatReply(Reply):
         if self.action == "cancel":
             self._require(self.task_id > 0, "action is cancel but task_id is missing")
         if self.action == "machine":
+            exact = self.machine_cores > 0 or self.machine_memory_gb > 0
             self._require(
-                10 <= self.machine_percent <= 100, "machine_percent must be between 10 and 100"
+                exact or 10 <= self.machine_percent <= 100,
+                "action is machine but there is no share from 10 to 100, no cores and no memory",
             )
         return self
 

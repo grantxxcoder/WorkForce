@@ -153,9 +153,10 @@ def test_teams_can_be_paused_retired_and_brought_back(api, engine, ids):
 
 
 def test_the_machine_share_is_set_from_the_office(api):
-    assert api.post("/office/admin/machine", json={"text": "80%"}, headers=KEY).json() == {
-        "share": 80
-    }
+    set_share = api.post("/office/admin/machine", json={"text": "80%"}, headers=KEY).json()
+    assert set_share["share"] == 80
+    exact = api.post("/office/admin/machine", json={"text": "1 cores"}, headers=KEY).json()
+    assert (exact["share"], exact["cores"]) == (80, 1)
     assert api.get("/office/admin/options").json()["share"] == 80
     assert api.post("/office/admin/machine", json={"text": "5%"}, headers=KEY).status_code == 409
 
