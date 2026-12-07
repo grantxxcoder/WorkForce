@@ -1270,13 +1270,16 @@ function roomPanel(room) {
   }).join("");
   const members = room.agents.map((agent) => `
     <li><button type="button" data-agent="${agent.id}">${escapeHtml(agent.name)}</button>
-      <span class="none">${escapeHtml(agent.named ? agent.role : "")}</span></li>`).join("");
+      <span class="none">${escapeHtml(agent.named ? agent.role : "")}</span>
+      <span class="project">${escapeHtml(agent.project || "No project")}</span></li>`).join("");
   return `
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
     <p><button type="button" class="action" data-look="1">Look at this room</button></p>
     ${room.id === TRAINING_ROOM || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
-    <h3>Who is here</h3><ul class="members">${members}</ul>`;
+    <h3>Who is here</h3>${members
+      ? `<ul class="members">${members}</ul>`
+      : '<p class="none">No one is in this room yet.</p>'}`;
 }
 
 function boardPanel(room) {
