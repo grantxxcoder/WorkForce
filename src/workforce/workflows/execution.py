@@ -130,6 +130,7 @@ class Execution:
         clone = deps.git.sync_clone(
             project.repo_owner, project.repo_name, token=deps.tokens.token()
         )
+        self._staff.ensure_deps(project)
         resuming = deps.git.remote_branch_exists(clone, branch)
         worktree = deps.git.add_worktree(
             clone,

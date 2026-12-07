@@ -14,6 +14,7 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
+from workforce import doctor as health
 from workforce import machine, staffing, teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
@@ -162,6 +163,44 @@ def fetch(project: str) -> None:
         )
         raise typer.Exit(1) from exc
     typer.echo(f"Downloaded {owner}/{repo} to {clone}")
+
+
+@app.command()
+def doctor() -> None:
+    """Check the setup and say what to fix: GitHub, repositories, dependencies, teams."""
+    settings = get_settings()
+    http = httpx.Client(timeout=15)
+    tokens = build_token_provider(settings, http)
+    git = GitWorkspace(
+        repos_dir=settings.repos_dir.resolve(),
+        worktrees_dir=settings.worktrees_dir.resolve(),
+        remote_base=settings.github_base_url,
+    )
+
+    def answers(url: str, path: str) -> str:
+        if not url:
+            return "is not set up (no address in the settings)"
+        try:
+            http.get(f"{url.rstrip('/')}/{path}").raise_for_status()
+        except httpx.HTTPError as exc:
+            return f"does not answer ({type(exc).__name__})"
+        return ""
+
+    probes = health.Probes(
+        github_token=tokens.token,
+        repo_problem=lambda owner, repo: git.reachable(owner, repo, token=tokens.token()),
+        is_cloned=git.is_cloned,
+        sandbox_problem=lambda: answers(settings.sandbox_url, "limits"),
+        installer_problem=lambda: answers(settings.installer_url, "health"),
+        deps_dir=settings.deps_dir,
+        repos_dir=settings.repos_dir,
+        office_password=bool(settings.office_password),
+    )
+    with session_scope(_engine(settings)) as session:
+        findings = health.examine(session, probes)
+    typer.echo(health.report(findings))
+    if any(not finding.ok for finding in findings):
+        raise typer.Exit(1)
 
 
 @app.command("sandbox-setup")

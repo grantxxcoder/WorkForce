@@ -1,9 +1,12 @@
 """Git plumbing: one clone per repo, one isolated worktree and branch per task."""
 
 import base64
+import fcntl
 import os
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -18,15 +21,34 @@ class GitWorkspace:
         self._remote_base = remote_base.rstrip("/")
 
     def sync_clone(self, owner: str, repo: str, *, token: str) -> Path:
-        """Clone the repo on first use, otherwise fetch. Returns the clone path."""
+        """Clone the repo on first use, otherwise fetch. Returns the clone path.
+
+        One at a time per repository: two agents starting on a new project at the same
+        moment would otherwise both clone into the same scratch folder and wreck it.
+        """
         clone = self._repos_dir / owner / repo
-        if clone.exists() and not self._is_healthy(clone):
-            shutil.rmtree(clone)  # left broken by an interrupted run; start again
-        if clone.exists():
-            self._git(clone, "fetch", "--prune", "origin", token=token)
-        else:
-            self._clone(f"{self._remote_base}/{owner}/{repo}", clone, token=token)
+        with _locked(clone.with_name(f"{clone.name}.lock")):
+            if clone.exists() and not self._is_healthy(clone):
+                shutil.rmtree(clone)  # left broken by an interrupted run; start again
+            if clone.exists():
+                self._git(clone, "fetch", "--prune", "origin", token=token)
+            else:
+                self._clone(f"{self._remote_base}/{owner}/{repo}", clone, token=token)
         return clone
+
+    def reachable(self, owner: str, repo: str, *, token: str) -> str:
+        """Empty if the repository can be read with this token; otherwise what git said."""
+        self._repos_dir.mkdir(parents=True, exist_ok=True)
+        url = f"{self._remote_base}/{owner}/{repo}"
+        try:
+            self._git(self._repos_dir, "ls-remote", "--heads", url, token=token)
+        except GitError as exc:
+            return str(exc)
+        return ""
+
+    def is_cloned(self, owner: str, repo: str) -> bool:
+        clone = self.clone_path(owner, repo)
+        return clone.exists() and self._is_healthy(clone)
 
     def _clone(self, url: str, clone: Path, *, token: str) -> None:
         """Clone into a scratch directory and rename, so a clone is never half there."""
@@ -135,6 +157,18 @@ class GitWorkspace:
         if result.returncode != 0:
             raise GitError(f"git {args[0]} failed: {result.stderr.strip()}")
         return result.stdout
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Hold a lock file, across threads and across the containers that share the folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _git_env(token: str) -> dict[str, str]:

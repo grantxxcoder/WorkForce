@@ -1,0 +1,160 @@
+"""The health check: what is wrong with the setup, and how to fix it."""
+
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from sqlmodel import Session
+
+from workforce.doctor import Probes, examine, report
+from workforce.models import Brief, PlanStatus, Project, Task, TaskStatus
+from workforce.sandbox.setup import deps_home
+from workforce.workspace.git import GitWorkspace
+
+
+def probes(tmp_path: Path, **changes) -> Probes:
+    healthy = {
+        "github_token": lambda: "token",
+        "repo_problem": lambda owner, repo: "",
+        "is_cloned": lambda owner, repo: True,
+        "sandbox_problem": lambda: "",
+        "installer_problem": lambda: "",
+        "deps_dir": tmp_path / "deps",
+        "repos_dir": tmp_path / "repos",
+        "office_password": True,
+    }
+    return Probes(**{**healthy, **changes})
+
+
+def wrong(findings) -> list[str]:
+    return [finding.what for finding in findings if not finding.ok]
+
+
+def test_a_healthy_setup_says_so(engine, ids, tmp_path):
+    with Session(engine) as session:
+        findings = examine(session, probes(tmp_path))
+    # The test company has no Coach, a project with no checks and a team with no Lead.
+    assert wrong(findings) == [
+        "There is a Coach",
+        "Demo: has no checks, so nothing proves a change works",
+        "Beta: has a Lead",
+    ]
+    assert "3 thing(s) to fix." in report(findings)
+    assert "OK    GitHub accepts the App's credentials" in report(findings)
+
+
+def test_each_setup_fault_is_named_with_its_fix(engine, ids, tmp_path):
+    (tmp_path / "repos" / "acme").mkdir(parents=True)
+    with Session(engine) as session:
+        project = session.get_one(Project, ids.project)
+        project.checks, project.deps, project.setup_command = {"test": "t"}, [".venv"], "s"
+        owner, repo = project.repo_owner, project.repo_name
+        (tmp_path / "repos" / owner).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "repos" / owner / f"{repo}.partial").mkdir()
+        blocked = Task(project_id=ids.project, team_id=ids.alpha, title="t", created_by="o")
+        blocked.status, blocked.blocked_reason = TaskStatus.BLOCKED, "Agent made no changes."
+        session.add(blocked)
+        failed = Brief(team_id=ids.alpha, text="b", created_by="owner")
+        failed.status, failed.detail = PlanStatus.FAILED, "GitError: git clone failed"
+        session.add(failed)
+        session.flush()
+        findings = examine(
+            session,
+            probes(
+                tmp_path,
+                repo_problem=lambda owner, repo: "git ls-remote failed: Repository not found",
+                is_cloned=lambda owner, repo: False,
+                sandbox_problem=lambda: "does not answer (ConnectError)",
+                office_password=False,
+            ),
+        )
+        by_what = {finding.what: finding.fix for finding in findings if not finding.ok}
+
+    text = "\n".join(f"{what} -> {fix}" for what, fix in by_what.items())
+    assert "cannot be read (git ls-remote failed: Repository not found) -> GitHub, Settings" in text
+    assert (
+        "there is a copy of the repository -> docker compose run --rm api workforce fetch" in text
+    )
+    assert "no half-finished download is lying about -> rm -rf data/repos/" in text
+    assert (
+        "dependencies are installed for the sandbox -> docker compose run --rm sandbox-setup"
+        in text
+    )
+    assert "someone may run the project's checks -> Office, Actions, Roles: tick Run" in text
+    assert "The sandbox: does not answer (ConnectError) -> docker compose up -d sandbox" in text
+    assert "The office has a password -> Add WORKFORCE_OFFICE_PASSWORD" in text
+    assert f"Task {blocked.id} is blocked: Agent made no changes. -> /retry {blocked.id}" in text
+    assert "could not be planned: GitError: git clone failed -> " in text and "--brief" in text
+
+
+def test_github_refusing_is_reported_once_and_repositories_are_not_tried(engine, ids, tmp_path):
+    def refuse() -> str:
+        raise RuntimeError("401 Bad credentials")
+
+    tried = []
+    with Session(engine) as session:
+        findings = examine(
+            session,
+            probes(tmp_path, github_token=refuse, repo_problem=lambda *a: tried.append(a) or ""),
+        )
+    assert "GitHub refused the App's credentials: 401 Bad credentials" in wrong(findings)
+    assert tried == []
+
+
+def test_two_agents_starting_on_a_new_project_do_not_wreck_each_others_download(
+    remote: Path, tmp_path: Path
+):
+    """Seen live: two briefs for a project nobody had worked on yet, planned together."""
+    git = GitWorkspace(
+        repos_dir=tmp_path / "repos",
+        worktrees_dir=tmp_path / "worktrees",
+        remote_base=str(remote.parent.parent),
+    )
+    owner, repo = remote.parent.name, remote.name
+    slow, real = [], git._clone
+
+    def slow_clone(url, clone, *, token):
+        slow.append(1)
+        time.sleep(0.3)  # long enough for the other to arrive mid-download
+        real(url, clone, token=token)
+
+    git._clone = slow_clone
+    errors: list[Exception] = []
+
+    def go():
+        try:
+            git.sync_clone(owner, repo, token="")
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=go) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert len(slow) == 1  # the others waited, then found it already there
+    assert git.is_cloned(owner, repo)
+
+
+def test_dependencies_are_installed_by_themselves_the_first_time_they_are_missing(
+    harness, engine, ids, tmp_path
+):
+    """Seen live: a first task failed its checks because nobody had run sandbox-setup."""
+    staff = harness.staff
+    staff.deps = replace(staff.deps, deps_dir=tmp_path / "deps")
+    with Session(engine) as session:
+        project = session.get_one(Project, ids.project)
+        session.expunge(project)
+    staff.ensure_deps(project)  # nothing to install for a project with no setup command
+    assert harness.installer.refreshed == []
+
+    project.setup_command, project.deps = "uv sync", [".venv"]
+    staff.ensure_deps(project)
+    assert harness.installer.refreshed == ["Demo"]
+
+    (deps_home(tmp_path / "deps", "Demo") / ".venv").mkdir(parents=True)
+    staff.ensure_deps(project)  # already there: nothing more is asked of the installer
+    assert harness.installer.refreshed == ["Demo"]

@@ -1,0 +1,146 @@
+"""A health check the owner can run: what is wrong with the setup, and the fix for each.
+
+Everything here is looked at by code. It answers "why did that fail?" for the failures
+that come from setup rather than from the work: a repository that cannot be reached, a
+project whose dependencies were never installed, a team with nobody to lead it.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlmodel import Session, col, select
+
+from workforce.agents.policy import RUN_TOOL
+from workforce.models import Agent, AgentKind, Brief, PlanStatus, Project, Role, Task, TaskStatus
+from workforce.sandbox.setup import deps_home
+from workforce.teams import active_teams
+
+
+@dataclass(frozen=True)
+class Finding:
+    ok: bool
+    what: str
+    fix: str = ""
+
+    def line(self) -> str:
+        return f"OK    {self.what}" if self.ok else f"FIX   {self.what}\n      -> {self.fix}"
+
+
+@dataclass(frozen=True)
+class Probes:
+    """The outside world, so the checks themselves can be tested without it."""
+
+    github_token: Callable[[], str]  # raises if GitHub will not give one
+    repo_problem: Callable[[str, str], str]  # owner, repo -> "" or what git said
+    is_cloned: Callable[[str, str], bool]
+    sandbox_problem: Callable[[], str]
+    installer_problem: Callable[[], str]
+    deps_dir: Path
+    repos_dir: Path
+    office_password: bool
+
+
+def _compose(command: str) -> str:
+    return f"docker compose run --rm api workforce {command}"
+
+
+def examine(session: Session, probes: Probes) -> list[Finding]:
+    found: list[Finding] = []
+
+    def check(ok: bool, what: str, fix: str) -> bool:
+        found.append(Finding(ok, what, "" if ok else fix))
+        return ok
+
+    def service(name: str, problem: str) -> None:
+        what = f"The {name} answers" if not problem else f"The {name}: {problem}"
+        check(not problem, what, f"docker compose up -d {name}, then docker compose logs {name}")
+
+    try:
+        probes.github_token()
+        github = check(True, "GitHub accepts the App's credentials", "")
+    except Exception as exc:
+        fix = "Check the App id, installation id and private key in workforce.env"
+        github = check(False, f"GitHub refused the App's credentials: {exc}", fix)
+    service("sandbox", probes.sandbox_problem())
+    service("installer", probes.installer_problem())
+
+    agents = list(session.exec(select(Agent)))
+    roles = {role.id: role for role in session.exec(select(Role))}
+    for kind in (AgentKind.CAPTAIN, AgentKind.COACH):
+        fix = f'Add an agent with kind = "{kind.value}" to config/seed.toml and seed again'
+        check(any(a.kind is kind for a in agents), f"There is a {kind.value.title()}", fix)
+
+    teams = active_teams(session)
+    for project in session.exec(select(Project).order_by(col(Project.id))):
+        on_it = [team for team in teams if team.project_id == project.id]
+        if on_it:
+            _project(check, probes, project, check_github=github)
+        for team in on_it:
+            _team(check, team.name, project, [a for a in agents if a.team_id == team.id], roles)
+
+    fix = "Add WORKFORCE_OFFICE_PASSWORD=... to workforce.env, then docker compose up -d"
+    check(probes.office_password, "The office has a password", fix)
+    for task in session.exec(select(Task).where(Task.status == TaskStatus.BLOCKED)):
+        why = (task.blocked_reason or "no reason recorded").splitlines()[0][:110]
+        fix = f"/retry {task.id} once the cause above is fixed, or /cancel {task.id}"
+        check(False, f"Task {task.id} is blocked: {why}", fix)
+    for brief in session.exec(select(Brief).where(Brief.status == PlanStatus.FAILED)):
+        why = (brief.detail or "no reason recorded").splitlines()[0][:110]
+        fix = f"{_compose(f'replan {brief.id} --brief')} once the cause above is fixed"
+        check(False, f"Brief {brief.id} could not be planned: {why}", fix)
+    return found
+
+
+Check = Callable[[bool, str, str], bool]
+
+
+def _project(check: Check, probes: Probes, project: Project, *, check_github: bool) -> None:
+    name, owner, repo = project.name, project.repo_owner, project.repo_name
+    if check_github:
+        problem = probes.repo_problem(owner, repo)
+        last = problem.splitlines()[-1] if problem else ""
+        what = f"{owner}/{repo} can be read" if not problem else f"cannot be read ({last})"
+        fix = "GitHub, Settings, Applications, your App, Configure: add this repository"
+        check(not problem, f"{name}: {what}", fix)
+    fix = f"{_compose(f'fetch {name}')}  (or it is downloaded with the first task)"
+    check(probes.is_cloned(owner, repo), f"{name}: there is a copy of the repository", fix)
+    stale = probes.repos_dir / owner / f"{repo}.partial"
+    fix = f"rm -rf data/repos/{owner}/{repo}.partial"
+    check(not stale.exists(), f"{name}: no half-finished download is lying about", fix)
+    if not project.checks:
+        fix = "Add [projects.checks] (test, lint) to its entry in config/seed.toml"
+        check(False, f"{name}: has no checks, so nothing proves a change works", fix)
+    elif project.deps:
+        home = deps_home(probes.deps_dir, name)
+        missing = ", ".join(dep for dep in project.deps if not (home / dep).exists())
+        fix = (
+            f"docker compose run --rm sandbox-setup {name}  (missing: {missing}; it is "
+            "also done by itself when the next task starts)"
+        )
+        check(not missing, f"{name}: dependencies are installed for the sandbox", fix)
+
+
+def _team(
+    check: Check, name: str, project: Project, members: list[Agent], roles: dict[int | None, Role]
+) -> None:
+    fix = "Add a Lead for this team in config/seed.toml, or copy a full team in the office"
+    check(any(a.kind is AgentKind.LEAD for a in members), f"{name}: has a Lead", fix)
+    workers = [a for a in members if a.kind is AgentKind.WORKER]
+    builders = [a for a in workers if not roles[a.role_id].can_review]
+    fix = "Add a worker (an engineer or a documenter) to this team"
+    check(bool(builders), f"{name}: has someone who can take tasks", fix)
+    if project.checks:
+        can_run = any(RUN_TOOL in roles[a.role_id].allowed_tools for a in workers)
+        fix = "Office, Actions, Roles: tick Run for the engineer and QA roles"
+        check(can_run, f"{name}: someone may run the project's checks", fix)
+    if project.protected:
+        fix = "Add an agent whose role has config_editor = true to this team"
+        has = any(roles[a.role_id].config_editor for a in workers)
+        check(has, f"{name}: has a Configurator for the protected files", fix)
+
+
+def report(findings: list[Finding]) -> str:
+    wrong = [finding for finding in findings if not finding.ok]
+    verdict = "Everything checks out." if not wrong else f"{len(wrong)} thing(s) to fix."
+    return "\n".join([*(finding.line() for finding in findings), "", verdict])

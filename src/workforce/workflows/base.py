@@ -1,7 +1,9 @@
 """Shared machinery for every workflow: who is acting, and how an agent is consulted."""
 
+import logging
 import re
 import tempfile
+import threading
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -34,6 +36,10 @@ _MAX_DIFF_CHARS = 20_000
 # Jobs done on the owner's projects. Only these may raise something for his attention;
 # drills, coaching and conversation never do.
 _REAL_WORK = ("task:", "qa:", "approval:", "brief:", "directive:", "question:")
+
+
+log = logging.getLogger(__name__)
+_INSTALLING = threading.Lock()  # one install at a time: they are large and slow
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,24 @@ class Staff:
             if actor.team is not None:
                 self.deps.memory.remember_for_team(actor.team.name, reply.team_notes, source=about)
         return Run(outcome, reply)
+
+    def ensure_deps(self, project: Project) -> None:
+        """Install a project's dependencies for the sandbox if they are not there yet.
+
+        Done by the installer service the first time anyone works on a project, so nobody
+        has to remember a setup command, and a check never fails for want of them.
+        """
+        deps = self.deps
+        if deps.installer is None or deps.deps_dir is None:
+            return
+        if not project.setup_command or not project.deps:
+            return
+        home = deps_home(deps.deps_dir, project.name)
+        with _INSTALLING:
+            if all((home / name).exists() for name in project.deps):
+                return
+            log.info("Installing dependencies for %s", project.name)
+            deps.installer.refresh(project.name)
 
     def checks_for(self, actor: Actor) -> Checks:
         """The project's checks, if this agent's role may run them and a sandbox exists."""
