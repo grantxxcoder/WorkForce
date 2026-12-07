@@ -117,7 +117,7 @@ def test_a_copy_needs_a_name_and_an_unused_one(api, engine, ids):
         assert copy(api, ids, name=blank).status_code == 409
     assert "give the new team a name" in copy(api, ids, name=" ").json()["detail"]
     assert copy(api, ids, name="Alpha").status_code == 409
-    assert "already a team called Alpha" in copy(api, ids, name="alpha").json()["detail"]
+    assert "already a team called alpha" in copy(api, ids, name="alpha").json()["detail"]
     with Session(engine) as session:
         assert [t.name for t in session.exec(select(Team))] == ["Alpha", "Beta"]
 
