@@ -6,7 +6,6 @@ applies after the seed file, so a re-seed or a rebuilt database keeps what was d
 """
 
 import json
-import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -107,9 +106,15 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
 
 
 def copy_team(
-    session: Session, overlay: Overlay, *, template_id: int, count: int, project_id: int
+    session: Session, overlay: Overlay, *, template_id: int, count: int, project_id: int, name: str
 ) -> list[Team]:
-    """Make ``count`` new teams with the template's structure: same roles, new people."""
+    """Make ``count`` new teams with the template's structure: same roles, new people.
+
+    The first is called ``name``; any more are called "name 2", "name 3" and so on.
+    """
+    wanted = " ".join(name.split())
+    if not wanted:
+        raise BoardError("Please give the new team a name.")
     template = session.get(Team, template_id)
     project = session.get(Project, project_id)
     if template is None or project is None:
@@ -126,12 +131,18 @@ def copy_team(
     taken_teams = {team.name.lower() for team in active_teams(session)}
     taken_keys = {key_of(team).lower() for team in session.exec(select(Team))}
     taken_names = {agent.name.lower() for agent in session.exec(select(Agent))}
-    stem = re.sub(r"\s*\d+$", "", template.name)
+    if wanted.lower() in taken_teams:
+        raise BoardError(f"There is already a team called {wanted}. Please choose another name.")
     made, number = [], 1
-    for _ in range(count):
-        while f"{stem} {number}".lower() in taken_teams:
+    for index in range(count):
+        if index == 0:
+            candidate = wanted
+        else:
             number += 1
-        room = free_name(session, f"{stem} {number}")
+            while f"{wanted} {number}".lower() in taken_teams:
+                number += 1
+            candidate = f"{wanted} {number}"
+        room = free_name(session, candidate)
         key, extra = room, 1
         while key.lower() in taken_keys:
             extra += 1
