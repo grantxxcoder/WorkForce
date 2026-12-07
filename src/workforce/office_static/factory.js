@@ -99,17 +99,24 @@ function drawGauge(panel, state) {
     ctx.font = `600 ${h * 0.09}px ${MONO}`;
     ctx.fillText(label, w * 0.04, y);
     ctx.fillStyle = "#232838";
-    ctx.fillRect(w * 0.24, y - h * 0.055, w * 0.5, h * 0.11);
+    ctx.fillRect(w * 0.24, y - h * 0.055, w * 0.32, h * 0.11);
     ctx.fillStyle = colour;
-    ctx.fillRect(w * 0.24, y - h * 0.055, w * 0.5 * part, h * 0.11);
+    ctx.fillRect(w * 0.24, y - h * 0.055, w * 0.32 * part, h * 0.11);
     if (total && allowed) {
-      const mark = w * 0.24 + w * 0.5 * Math.min(1, allowed / total);
+      const mark = w * 0.24 + w * 0.32 * Math.min(1, allowed / total);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(mark - 1, y - h * 0.07, 2, h * 0.14);
     }
     ctx.fillStyle = "#ffffff";
-    ctx.font = `600 ${h * 0.075}px ${MONO}`;
-    ctx.fillText(`${used} / ${total}${unit} (max ${allowed})`, w * 0.76, y);
+    const text = `${used} / ${total}${unit} (max ${allowed})`;
+    const room = w * 0.96 - w * 0.58; // the label must end inside the gauge
+    let size = h * 0.075;
+    ctx.font = `600 ${size}px ${MONO}`;
+    while (ctx.measureText(text).width > room && size > 8) {
+      size -= 1;
+      ctx.font = `600 ${size}px ${MONO}`;
+    }
+    ctx.fillText(text, w * 0.58, y);
   };
   bar("CORES", state.used.cores, box_.cores, box_.allowed_cores, "", h * 0.48);
   bar("MEMORY", state.used.memory_gb, box_.memory_gb, box_.allowed_memory_gb, " GB", h * 0.68);
