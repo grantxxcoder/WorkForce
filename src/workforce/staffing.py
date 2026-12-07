@@ -123,6 +123,7 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         team = team_keyed(session, row["name"])
         if team is not None and team.name != row["shown"] and not team.retired:
             rename(session, pk(team), row["shown"])
+    # Last, so neither the seed file nor the steps above put a removed person back on a team.
     for row in data.get("removed_agents", []):
         agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
         if agent is not None:
