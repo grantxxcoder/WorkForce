@@ -682,3 +682,55 @@ def worker() -> None:
         queue = RunQueue(engine, sandbox_client, staff.deps.git)
         threading.Thread(target=queue.run_forever, args=(stop,), name="run-queue").start()
     dispatcher.run_forever(stop)
+
+
+manual_app = typer.Typer(no_args_is_help=True, help="The WorkForce binder.")
+app.add_typer(manual_app, name="manual")
+_REPO = Annotated[Path, typer.Option(help="The repository whose manual folder to use")]
+
+
+@manual_app.command("check")
+def manual_check(repo: _REPO = Path()) -> None:
+    """Which sections break a rule, and which no longer match the code."""
+    from workforce.manual.binder import check
+    from workforce.manual.sections import SectionError
+
+    broken = False
+    try:
+        reports = check(repo)
+    except SectionError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    for report in reports:
+        name = f"{report.section.number:02} {report.section.title}"
+        state = "current" if report.fresh.current else "NEEDS REVISIT"
+        typer.echo(f"{name}: {state}")
+        for change in report.fresh.changes:
+            typer.echo(f"    changed: {change}")
+        for problem in report.problems:
+            typer.echo(f"    rule: {problem}")
+            broken = True
+    if broken:
+        raise typer.Exit(1)
+
+
+@manual_app.command("build")
+def manual_build(repo: _REPO = Path()) -> None:
+    """Build manual/WorkForce Binder.pdf from the sections."""
+    from workforce.manual.binder import OutOfBadgersError, build
+    from workforce.manual.sections import SectionError
+
+    try:
+        typer.echo(f"Built {build(repo)}")
+    except (SectionError, OutOfBadgersError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
+@manual_app.command("badgers")
+def manual_badgers(repo: _REPO = Path()) -> None:
+    """Write the twenty generated medallions into manual/badgers, keeping any there."""
+    from workforce.manual.badgers import write_all
+
+    written = write_all(repo / "manual" / "badgers")
+    typer.echo(f"Wrote {len(written)} medallions")

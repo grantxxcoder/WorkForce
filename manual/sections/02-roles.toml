@@ -1,0 +1,140 @@
+number = 2
+title = "Roles & Limits"
+strap = "Who does what, who may touch what, and why nobody can quietly do more."
+group = "People & permissions"
+colour = "sage"
+badger = "01"
+covers = [
+  "config/seed.example.toml",
+  "src/workforce/agents/policy.py",
+  "src/workforce/routing.py",
+  "src/workforce/labels.py",
+  "src/workforce/staffing.py",
+]
+reviewed = 2026-12-07
+reviewed_at = "b015abe24676c74003d266da2fae51742259a75d"
+about = """A role is a job description that code enforces. It says what an agent is for, which tools it may hold, and which files it may change. Every agent has exactly one role; a team is a handful of roles under one Lead. Because the limits live in code rather than in the agent's good intentions, a role stays in its lane even when an instruction in a file, a web page or a chat message tells it otherwise."""
+quick = [
+  "Work goes down one step and questions go up one step; nobody skips a rung.",
+  "What a role may change is enforced by code; anything outside its scope is thrown away and reported.",
+  "Only the Captain and the Leads have names; everyone else is their role.",
+]
+
+done = [
+  "Roles defined once in the seed file and shared by everyone who holds them",
+  "Tools limited to those the system can check; a shell is refused for every role",
+  "Write scopes enforced on every change; anything outside is discarded and reported",
+  "Protected files open to the Configurator alone",
+  "Only the Captain and Leads have names; everyone else is shown by role",
+  "Tasks routed by code to someone allowed to change their files, split when needed",
+  "A role's scope and tools editable from the office, kept through a re-seed",
+  "One agent's model can differ from its role's, set from its panel",
+  "Members added and removed from the office; only worker roles can be hired onto a team",
+  "Internet roles limited to the sites listed on the role",
+]
+
+[[parts]]
+kind = "figure"
+heading = "The chain of command"
+intro = "Work travels down one step at a time and questions travel up one step at a time. A worker never asks the Captain directly, and the Captain never hands a task straight to a worker. That keeps every decision with whoever has the context for it, and means a question reaches you only after everyone below has tried."
+figure = "chain.svg"
+caption = "The Coach and the Archivist sit beside the Captain: they serve the whole company, not one team."
+
+[[parts]]
+kind = "table"
+heading = "Who's who"
+intro = "Only the Captain and the Leads have names, because they are the ones you talk to. Everyone else is known by their role, and numbered when a team has two of the same: \"Software Engineer 2\". Each agent keeps a hidden internal name for its memory and branches."
+columns = ["Role", "What it is for", "Changes files?"]
+rows = [
+  ["Captain", "Turns your requests into briefs for the right teams; answers what it can so you don't have to.", "no:Never"],
+  ["Team Lead", "Breaks a brief into small tasks, answers its team's questions, gives final approval.", "no:Reads only"],
+  ["Software Engineer", "Makes one small, reviewable change per task.", "yes:Its scope"],
+  ["Documenter", "Keeps docs and the README true to the code.", "yes:docs/ and README"],
+  ["QA Reviewer", "Checks finished work against its task before anyone relies on it.", "no:Reads only"],
+  ["Configurator", "The only role that may change protected files such as package lists.", "yes:Protected files"],
+  ["Researcher", "Reads the web, but only the sites its role lists.", "yes:Its scope"],
+  ["Coach", "Turns mistakes into drills and lessons for a whole role.", "no:Never"],
+  ["Archivist", "Keeps this binder true to the code, from The Burrow.", "yes:manual/ only"],
+]
+
+[[parts]]
+kind = "code"
+heading = "Anatomy of a role"
+intro = "Roles are defined once in `config/seed.toml` and shared by every agent that holds them. The numbered lines are the ones that decide behaviour; the rest is description."
+code = """[[roles]]
+name          = "Documenter"
+purpose       = "Keep the docs true to the code."
+(1)model         = "claude-sonnet-5-5"
+(2)allowed_tools = ["Read", "Edit", "Write"]
+(3)write_scope   = ["docs/*", "README.md"]
+(4)can_review    = false
+(5)config_editor = false
+(6)task_budget_usd = 1.0"""
+notes = [
+  "Model: the default for the role. One agent can be moved to another model from its panel in the office.",
+  "Tools: only tools the system can police: Read, Glob, Grep, Edit, Write, Run. A shell is refused for every role.",
+  "Write scope: file patterns it may change. Anything outside is discarded and logged as an incident.",
+  "Reviewer: reviewers judge work; they are never given build tasks.",
+  "Config editor: unlocks the project's protected files. One role per project, and its changes always reach you.",
+  "Budget: what one task may cost before the Lead must justify more.",
+]
+
+[[parts]]
+kind = "table"
+heading = "Who may touch what"
+intro = "The same rules read the other way: for each part of a project, which roles can change it. Two things are off limits to everyone, whatever a role says: the secrets file, and running a shell."
+columns = ["", "src/", "tests/", "docs/ · README", "Package files", ".env", "The web"]
+rows = [
+  ["Software Engineer", "●", "●", "○", "○", "✕", "✕"],
+  ["Documenter", "○", "○", "●", "○", "✕", "✕"],
+  ["QA Reviewer", "○", "○", "○", "○", "✕", "✕"],
+  ["Configurator", "○", "○", "○", "●", "✕", "✕"],
+  ["Researcher", "○", "○", "●", "○", "✕", "◐"],
+]
+key = "● may change · ○ may read · ◐ listed sites only · ✕ never. Shown with the example scopes; each project sets its own."
+
+[[parts]]
+kind = "steps"
+heading = "How work finds the right role"
+intro = "A Lead plans by what must change, not by who should change it. Code then picks the person, so a task can never land on someone who is not allowed to do it."
+steps = [
+  { title = "The Lead lists the files", text = "Each task names what it will touch. The Lead may add a preference." },
+  { title = "Code picks the person", text = "Someone allowed to change all of them, least busy first, or the task is split." },
+  { title = "Nobody allowed?", text = "The plan goes back to the Lead once with the reason. Only then does it reach you." },
+]
+
+[[use]]
+how = "Office › Actions › Roles"
+does = "let a role change more files, or give it a tool"
+
+[[use]]
+how = "Office › Actions › Teams"
+does = "add or remove a team member by role"
+
+[[use]]
+how = "Click an agent › Change model"
+does = "run one agent on a bigger or cheaper model"
+
+[[use]]
+how = "/reassign 14 Software Engineer 2"
+does = "hand a task to a particular person"
+
+[[use]]
+how = "config/seed.toml"
+does = "add a new role, then run `workforce seed /config/seed.toml`"
+
+[[revisit]]
+tag = "planned"
+text = "The Captain proposing new roles and hires for you to approve"
+
+[[revisit]]
+tag = "planned"
+text = "A Tester role that writes and runs tests beside the engineers"
+
+[[revisit]]
+tag = "revisit"
+text = "New roles start with only the generic drills for their kind of work"
+
+[[revisit]]
+tag = "revisit"
+text = "Only scope and tools can be edited in the office; the rest needs the seed file"

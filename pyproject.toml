@@ -20,6 +20,7 @@ dependencies = [
     "typer>=0.12",
     "tzdata>=2024.1",
     "uvicorn>=0.30",
+    "weasyprint>=66",  # the binder PDF
 ]
 
 [project.optional-dependencies]
