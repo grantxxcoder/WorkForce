@@ -310,6 +310,38 @@ Code decides, from the files the task will change.
 So a task can no longer reach someone who is not allowed to do it. To let a role change
 more, widen its files in the office under **Roles**.
 
+## When something goes wrong
+
+Start here, every time:
+
+```bash
+docker compose run --rm api workforce doctor
+```
+
+It checks the setup by code and prints one line per thing, `OK` or `FIX`, and under each
+`FIX` the command or click that puts it right: GitHub credentials, whether each
+repository can be read and has been downloaded, whether each project's dependencies are
+installed for the sandbox, whether the sandbox and installer answer, whether every team
+has a Lead, workers, someone who may run checks, and every blocked task and failed brief
+with how to retry it.
+
+If the doctor finds nothing, the fault is in the work, not the setup. Then:
+
+1. `docker compose run --rm api workforce log --limit 40` shows what each agent was
+   asked and what it replied, word for word, in order.
+2. The agent's panel in the office shows what it last said, word for word.
+3. `docker compose logs --tail 100 worker` shows errors from the system itself.
+
+Reading an error message: the first words are the kind (`GitError`, `InstallerError`,
+"Agent made no changes"), the rest is what the tool said. A message that mentions a
+missing folder or program (`No such file`, `exit 127`) is almost always setup, so run
+the doctor. A message that quotes the agent is about the work: `/retry` after reading it,
+or tell the Captain what to do differently.
+
+Two things that used to need you no longer do: a project's dependencies are installed by
+themselves the first time a task starts on it, and two agents starting on a new project
+at the same moment no longer collide while downloading it.
+
 ## When a task fails
 
 A failed task climbs a ladder, cheapest remedy first, and you hear only if it reaches
