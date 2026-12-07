@@ -325,6 +325,10 @@ installed for the sandbox, whether the sandbox and installer answer, whether eve
 has a Lead, workers, someone who may run checks, and every blocked task and failed brief
 with how to retry it.
 
+A tool reported as "not found" inside a container (`uv: not found`, `exit 127`) after an
+upgrade means that container's image is older than the code. Every service now shares one
+image, so `docker compose up -d --build` refreshes them all, including `sandbox-setup`.
+
 If the doctor finds nothing, the fault is in the work, not the setup. Then:
 
 1. `docker compose run --rm api workforce log --limit 40` shows what each agent was
