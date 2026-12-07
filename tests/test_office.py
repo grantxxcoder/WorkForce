@@ -158,6 +158,16 @@ def test_the_office_page_and_its_files_are_served(api):
         assert "http://" not in text and "https://" not in text  # nothing loaded from outside
 
 
+def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
+    script = api.get("/office/static/factory.js").text
+    cores = next(line for line in script.splitlines() if line.strip().startswith('bar("CORES"'))
+    memory = next(line for line in script.splitlines() if line.strip().startswith('bar("MEMORY"'))
+    assert "state.used.cores, box_.cores," in cores
+    assert "state.used.memory_gb, box_.memory_gb," in memory
+    assert "state.used.cores, box_.allowed_cores" not in cores
+    assert "state.used.memory_gb, box_.allowed_memory_gb" not in memory
+
+
 def test_a_room_theme_can_be_changed_and_is_remembered(api, engine, ids):
     changed = api.post(f"/office/teams/{ids.alpha}/theme", json={"text": "retro-terminal"})
     assert changed.json()["theme"] == "retro-terminal"
