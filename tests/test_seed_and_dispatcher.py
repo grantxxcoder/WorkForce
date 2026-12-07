@@ -85,7 +85,15 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
         for column in ("paused", "theme", "retired", "key"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
-        for column in ("files", "attempts", "rerouted", "last_failure"):
+        for column in (
+            "files",
+            "attempts",
+            "rerouted",
+            "last_failure",
+            "ci",
+            "ci_since",
+            "ci_looked_at",
+        ):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
@@ -155,7 +163,15 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN key")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
-        for column in ("files", "attempts", "rerouted", "last_failure"):
+        for column in (
+            "files",
+            "attempts",
+            "rerouted",
+            "last_failure",
+            "ci",
+            "ci_since",
+            "ci_looked_at",
+        ):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
@@ -272,7 +288,15 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
         run("ALTER TABLE team DROP COLUMN key")
         run("ALTER TABLE agent DROP COLUMN model")
-        for column in ("files", "attempts", "rerouted", "last_failure"):
+        for column in (
+            "files",
+            "attempts",
+            "rerouted",
+            "last_failure",
+            "ci",
+            "ci_since",
+            "ci_looked_at",
+        ):
             run(f"ALTER TABLE task DROP COLUMN {column}")
         run("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         run("ALTER TABLE role DROP COLUMN web_domains")

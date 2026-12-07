@@ -58,6 +58,9 @@ class Deps:
     chat_model: str | None = None  # a cheaper model for conversation; None: the role's own
     owner_name: str = ""  # what agents call the owner when they speak to him
     ladder: bool = False  # failed tasks climb the ladder before anyone is told
+    ci_gate: bool = False  # wait for the repository's own checks before the owner is told
+    ci_look_seconds: int = 60
+    ci_wait_minutes: int = 30
     retries: int = 1  # plain retries on the ladder, before the one on a larger model
     model_ladder: tuple[str, ...] = ()  # smallest first; a last retry goes one step up
     # (kind of project, name, version) -> what is publicly known about the package

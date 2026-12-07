@@ -50,6 +50,7 @@ from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
+from workforce.workflows.integration import Integration
 from workforce.workflows.morning import Morning
 from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
@@ -627,6 +628,9 @@ def worker() -> None:
         Deps(
             runner=ClaudeAgentRunner(QueuedSandbox(engine) if sandbox_client else None, fetcher),
             ladder=True,
+            ci_gate=settings.ci_gate,
+            ci_look_seconds=settings.ci_look_seconds,
+            ci_wait_minutes=settings.ci_wait_minutes,
             retries=settings.task_retries,
             model_ladder=tuple(settings.model_ladder),
             git=GitWorkspace(
@@ -655,6 +659,7 @@ def worker() -> None:
             Answering(engine, staff),
             Packages(engine, staff),
             Review(engine, staff),
+            Integration(engine, staff),
             Training(engine, staff),  # retraining goes ahead of new work
             Briefing(engine, staff),
             Morning(

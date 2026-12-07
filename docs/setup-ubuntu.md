@@ -352,6 +352,26 @@ Two things that used to need you no longer do: a project's dependencies are inst
 themselves the first time a task starts on it, and two agents starting on a new project
 at the same moment no longer collide while downloading it.
 
+## The pull request's own checks
+
+GitHub runs the repository's workflows on every pull request, on a bigger machine than
+this one. WorkForce reads the answer rather than leaving you to notice a red tick.
+
+- When a task reaches sign-off, it waits. **You are not told it is ready** until the
+  pull request's checks pass, so a task you hear about has passed both the checks run
+  here and the ones GitHub runs.
+- **A red pull request goes back to its author** with which check failed and where to
+  read the output, the same as feedback from a reviewer. After the usual number of
+  rounds it stops and asks, as any task does.
+- A repository that runs no checks hands over at once.
+- Checks that have not finished after `WORKFORCE_CI_WAIT_MINUTES` (30) are given up on,
+  and you are told anyway, with a note on the task. Better that than silence.
+- While a task is waiting it sits in the office's **Sign-off** column but stays out of
+  `/inbox` and the morning brief. `WORKFORCE_CI_GATE=false` turns the whole thing off.
+
+GitHub is asked once a minute per waiting task (`WORKFORCE_CI_LOOK_SECONDS`), and being
+unreachable just means it is asked again later.
+
 ## When a task fails
 
 A failed task climbs a ladder, cheapest remedy first, and you hear only if it reaches
