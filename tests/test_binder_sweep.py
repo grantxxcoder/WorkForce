@@ -207,3 +207,25 @@ def test_nothing_to_do_means_no_run_and_a_short_note(harness, sweep, binder_repo
 
     assert "all 1 sections match the code" in note.text
     assert harness.runner.calls == [] and harness.pulls == []
+
+
+def test_no_new_sweep_while_the_last_ones_pull_request_waits(harness, sweep):
+    from workforce.workflows.binder import ask_for_one_now
+
+    harness.runner.script("Dewey", writes_section(section_three()))
+    sweep(17, 5)
+    with Session(harness.engine) as session:
+        ask_for_one_now(session)
+        session.commit()
+
+    notes = sweep(17, 40)
+
+    assert "still waiting for you" in notes[-1].text
+    assert len(harness.pulls) == 1 and len(harness.runner.calls) == 1
+
+    harness.pulls[0]["closed"] = True  # merged
+    with Session(harness.engine) as session:
+        ask_for_one_now(session)
+        session.commit()
+    harness.runner.script("Dewey", writes_section(section_three()))  # main never got it
+    assert "1 sections written" in sweep(17, 50)[-1].text

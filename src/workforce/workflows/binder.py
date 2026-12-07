@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 _LAST = "binder_sweep_last"  # the day of the latest sweep
 _WANTED = "binder_sweep_wanted"  # set when the owner asks for one now
 SECTIONS = "manual/sections/"
+_BRANCHES = "wf/archivist/binder-"
 _TOOLS = ("Read", "Glob", "Grep", "Edit", "Write")  # whatever the role says, nothing more
 
 
@@ -123,7 +124,7 @@ class Binder:
             project.repo_owner, project.repo_name, token=deps.tokens.token()
         )
         stamp = self._clock().strftime("%H%M")
-        branch = f"wf/archivist/binder-{today.isoformat()}-{stamp}"
+        branch = f"{_BRANCHES}{today.isoformat()}-{stamp}"
         worktree = deps.git.add_worktree(
             clone,
             name=f"archivist/binder-{project.id}-{stamp}",
@@ -133,6 +134,16 @@ class Binder:
         try:
             if not (worktree / SECTIONS).is_dir():
                 return "", ""  # this project keeps no binder
+            waiting = deps.github.open_pull_request_from(
+                owner=project.repo_owner, repo=project.repo_name, prefix=_BRANCHES
+            )
+            if waiting:
+                # Writing again before it is merged would only write the same sections twice.
+                return (
+                    f"{project.name}: the last sweep's pull request is still waiting for you, "
+                    f"so nothing new was written: {waiting}",
+                    "",
+                )
             reports = check(worktree)
             items = _to_do(worktree, reports)
             if not items:
