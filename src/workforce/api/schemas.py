@@ -72,7 +72,7 @@ class TeamCopies(BaseModel):
 
 
 class NewMember(BaseModel):
-    name: str
+    name: str = ""  # empty: an internal name is chosen; only Leads are shown by name
     role_id: int
 
 

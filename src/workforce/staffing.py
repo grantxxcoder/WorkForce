@@ -273,14 +273,17 @@ def add_member(
         raise NotFoundError(f"Team {team_id} does not exist")
     if team.retired:
         raise BoardError(f"{team.name} is retired, so nobody can join it")
-    name = name.strip()
-    if not name:
-        raise BoardError("A new member needs a name")
-    if any(agent.name.lower() == name.lower() for agent in session.exec(select(Agent))):
-        raise BoardError(f"Somebody is already called {name}")
     role = session.get(Role, role_id)
     if role is None:
         raise BoardError(f"Role {role_id} does not exist")
+    if role_id in held_by_named(session):
+        raise BoardError(f"{role.name} is not a role a team member can hold")
+    taken = {agent.name.lower() for agent in session.exec(select(Agent))}
+    name = " ".join(name.split())
+    if not name:
+        name = _free_name(taken)
+    elif name.lower() in taken:
+        raise BoardError(f"Somebody is already called {name}")
     count = len(list(session.exec(select(Agent).where(Agent.team_id == team.id))))
     if count >= team.max_agents:
         raise BoardError(f"{team.name} is full: it can have at most {team.max_agents} members")
@@ -290,6 +293,12 @@ def add_member(
     overlay.drop("removed_agents", name)
     overlay.add("agents", {"name": name, "role": role.name, "team": key_of(team)})
     return agent
+
+
+def held_by_named(session: Session) -> set[int]:
+    """Roles held by the Captain, a Lead or the Coach: a new team member never gets one."""
+    named = col(Agent.kind).in_((AgentKind.CAPTAIN, AgentKind.LEAD, AgentKind.COACH))
+    return set(session.exec(select(Agent.role_id).where(named)))
 
 
 def remove_member(session: Session, overlay: Overlay, *, agent_id: int) -> Agent:
