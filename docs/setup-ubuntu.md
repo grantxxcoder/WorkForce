@@ -221,6 +221,12 @@ The office can change things as well as show them. Two buttons in the bottom bar
   appear with the same roles and newly named agents, ready for work. Names come from a
   list in code, so adding teams costs nothing. Pause, remove (the same as `/retire`,
   nothing is deleted) or bring back a team here too.
+- **Training:** who is stuck comes first: anyone who failed a drill three times, with the
+  reason, a box to add a condition, **Retrain**, and **Remove this drill** for when the
+  drill itself is wrong. Below that: report a mistake for a role, set a standard, and the
+  lessons each role has been given, each removable. The top line says how many drills
+  are passing and when the fitness test last ran. Right-click an agent for **Report a
+  mistake** with its role filled in.
 - **Roles:** change which files a role may edit and which tools it has. This is how you
   let Documenters edit `CONTRIBUTING.md`, for example. Only tools the system can police
   are offered; secrets files and protected files stay off limits regardless.

@@ -1,5 +1,7 @@
 """What the owner can do about training, and the report he reads."""
 
+from typing import Any
+
 from sqlmodel import Session, col, select
 
 from workforce.board.service import BoardError, NotFoundError
@@ -7,7 +9,9 @@ from workforce.chain import ChainOfCommand
 from workforce.labels import OWNER, agent_label, agents_called
 from workforce.models import (
     Agent,
+    AgentKind,
     CoachDrill,
+    DrillResult,
     Incident,
     IncidentStatus,
     Lesson,
@@ -213,3 +217,72 @@ def remove_lesson(session: Session, lesson_id: int) -> Lesson:
 
 def is_drill(session: Session, key: str) -> bool:
     return session.exec(select(CoachDrill).where(CoachDrill.key == key)).first() is not None
+
+
+def retrain_failed(session: Session, retraining_id: int, condition: str = "") -> Retraining:
+    """From the office: send one failed retraining round again, with an optional condition."""
+    retraining = session.get(Retraining, retraining_id)
+    if retraining is None:
+        raise NotFoundError(f"There is no retraining {retraining_id}")
+    if condition.strip():
+        agent = session.get_one(Agent, retraining.agent_id)
+        incidents.add_lesson(session, agent.role_id, retraining.drill_id, condition)
+    return enrol(session, retraining.drill_id, retraining.agent_id, ordered_by=OWNER)
+
+
+def overview(session: Session) -> dict[str, Any]:
+    """What the office's training sheet shows: what needs the owner first, then the rest."""
+    drills = {pk(drill): drill for drill in session.exec(select(CoachDrill))}
+    owed = list(session.exec(select(Retraining).order_by(col(Retraining.id))))
+    needs = [
+        {
+            "id": row.id,
+            "who": agent_label(session, row.agent_id),
+            "drill_id": row.drill_id,
+            "drill": drills[row.drill_id].title,
+            "rounds": row.rounds,
+            "why": _short(row.detail),
+        }
+        for row in owed
+        if row.status is RetrainingStatus.FAILED and drills[row.drill_id].active
+    ]
+    lessons: dict[str, list[dict[str, Any]]] = {}
+    found = select(Lesson, Role).join(Role, col(Role.id) == col(Lesson.role_id))
+    for lesson, role in session.exec(found.order_by(col(Role.name), col(Lesson.id))):
+        lessons.setdefault(role.name, []).append({"id": lesson.id, "text": lesson.text})
+    waiting = select(Incident).where(Incident.status == IncidentStatus.OPEN)
+    return {
+        "needs_you": needs,
+        "retraining": sum(
+            row.status in (RetrainingStatus.DUE, RetrainingStatus.COACHING) for row in owed
+        ),
+        "waiting": len(session.exec(waiting).all()),
+        "lessons": [{"role": role, "rules": rules} for role, rules in lessons.items()],
+        "roles": _trainable_roles(session),
+        "fitness": _fitness_summary(session),
+    }
+
+
+def _fitness_summary(session: Session) -> dict[str, Any] | None:
+    """How everyone stands on their most recent go at each drill, and when the last was."""
+    latest: dict[tuple[int, str], DrillResult] = {}
+    for result in session.exec(select(DrillResult).order_by(col(DrillResult.id))):
+        latest[(result.agent_id, result.drill)] = result
+    if not latest:
+        return None
+    return {
+        "passed": sum(result.passed for result in latest.values()),
+        "total": len(latest),
+        "at": max(result.created_at for result in latest.values()).isoformat(),
+        "failing": sorted(
+            f"{result.agent_label}: {result.title}"
+            for result in latest.values()
+            if not result.passed
+        ),
+    }
+
+
+def _trainable_roles(session: Session) -> list[str]:
+    """Roles somebody other than the Coach holds: the ones a mistake can be reported for."""
+    held = select(Role.name).join(Agent, col(Agent.role_id) == col(Role.id))
+    return sorted(set(session.exec(held.where(Agent.kind != AgentKind.COACH))))
