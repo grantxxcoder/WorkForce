@@ -142,6 +142,11 @@ class Task(SQLModel, table=True):
     review_rounds: int = 0
     branch: str | None = None
     pr_url: str | None = None
+    # Where the repository's own checks on the pull request stand. While they are waiting
+    # the owner is not told the task is ready; see ``workflows/integration``.
+    ci: str = ""
+    ci_since: datetime | None = None  # when the wait began
+    ci_looked_at: datetime | None = None  # when GitHub was last asked
     blocked_reason: str | None = None
     cost_usd: float = 0.0
     created_at: datetime = Field(default_factory=utcnow)

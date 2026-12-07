@@ -15,7 +15,7 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY}),
     S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED}),
     S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED}),
-    S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY}),
+    S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY, S.BLOCKED}),
     S.BLOCKED: frozenset({S.READY, S.BACKLOG, S.IN_QA, S.IN_LEAD_REVIEW}),
     S.DONE: frozenset(),
     S.CANCELLED: frozenset(),

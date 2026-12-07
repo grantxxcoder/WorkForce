@@ -13,9 +13,9 @@ from workforce.agents.protocol import Verdict
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.github.client import GitHubError
+from workforce.github.client import ChecksState, GitHubError
 from workforce.labels import agent_label
-from workforce.models import Agent, Project, Role, Task, TaskStatus, pk
+from workforce.models import Agent, Project, Role, Task, TaskStatus, pk, utcnow
 from workforce.sandbox.client import SandboxError
 from workforce.training import incidents
 from workforce.workflows.base import Job, Staff, load_actor
@@ -121,7 +121,7 @@ class Review:
                     "protected file was changed.",
                 )
                 board.transition(task_id, S.AWAITING_SIGNOFF, actor=CHECKS, detail="Approved")
-                self._put_checks_on_pull_request(session, task)
+                self._hand_over(session, task)
 
     def _run_checks(self, task: Task, project: Project) -> "_Gate | None":
         """Run the project's checks on the finished branch. ``None`` if there is nothing
@@ -173,28 +173,17 @@ class Review:
                 board.log(task, name, "checks", "\n".join(verdict.checks))
             board.transition(task.id, next_status, actor=name, detail="Approved")
             if next_status is S.AWAITING_SIGNOFF:
-                self._put_checks_on_pull_request(session, task)
+                self._hand_over(session, task)
             return
-        task.review_rounds += 1
-        board.log(task, name, "feedback", verdict.report)
-        if task.review_rounds < self._staff.deps.max_review_rounds:
-            board.transition(task.id, S.READY, actor=name, detail="Changes requested")
-            return
-        reason = f"Sent back {task.review_rounds} times in review"
-        board.transition(task.id, S.BLOCKED, actor=name, detail=reason)
-        incidents.report(
-            session,
-            task.assignee_id,
-            incidents.REVIEW,
-            f"{reason} on task {task.title!r}. Latest feedback: {verdict.report}",
-            task_id=task.id,
-        )
-        assignee = session.get_one(Agent, task.assignee_id)
-        ChainOfCommand(session).ask(
-            assignee,
-            f"{reason}. Latest feedback: {verdict.report}\nHow should this task proceed?",
-            task_id=task.id,
-        )
+        send_back(session, task, name, verdict.report, self._staff.deps.max_review_rounds)
+
+    def _hand_over(self, session: Session, task: Task) -> None:
+        """A task has reached the owner: put the checklist on its pull request, and, where
+        the gate is on, wait for the repository's own checks before he is told."""
+        self._put_checks_on_pull_request(session, task)
+        if self._staff.deps.ci_gate and task.pr_url:
+            task.ci, task.ci_since, task.ci_looked_at = ChecksState.WAITING, utcnow(), None
+            session.add(task)
 
     def _put_checks_on_pull_request(self, session: Session, task: Task) -> None:
         """Best effort: the checklist is also in the inbox, so a GitHub failure is not fatal."""
@@ -207,6 +196,33 @@ class Review:
             self._staff.deps.github.update_pull_request_body(task.pr_url, body)
         except GitHubError:
             log.warning("Could not add the checklist to %s", task.pr_url, exc_info=True)
+
+
+def send_back(session: Session, task: Task, by: str, report: str, max_rounds: int) -> None:
+    """Work that did not pass goes back to its author with the reason. Too many rounds of
+    that and it stops, with a question for whoever can break the deadlock."""
+    board = Board(session)
+    assert task.id is not None and task.assignee_id is not None
+    task.review_rounds += 1
+    board.log(task, by, "feedback", report)
+    if task.review_rounds < max_rounds:
+        board.transition(task.id, S.READY, actor=by, detail="Changes requested")
+        return
+    reason = f"Sent back {task.review_rounds} times in review"
+    board.transition(task.id, S.BLOCKED, actor=by, detail=reason)
+    incidents.report(
+        session,
+        task.assignee_id,
+        incidents.REVIEW,
+        f"{reason} on task {task.title!r}. Latest feedback: {report}",
+        task_id=task.id,
+    )
+    assignee = session.get_one(Agent, task.assignee_id)
+    ChainOfCommand(session).ask(
+        assignee,
+        f"{reason}. Latest feedback: {report}\nHow should this task proceed?",
+        task_id=task.id,
+    )
 
 
 def checklist(checks: list[str]) -> str:

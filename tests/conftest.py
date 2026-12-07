@@ -37,6 +37,7 @@ from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
 from workforce.workflows.execution import Execution
+from workforce.workflows.integration import Integration
 from workforce.workflows.packages import Packages
 from workforce.workflows.planning import Planning
 from workforce.workflows.review import Review
@@ -287,6 +288,7 @@ class Harness:
     pulls: list[dict] = field(default_factory=list)
     installer: FakeInstaller = field(default_factory=FakeInstaller)
     facts: dict[str, str] = field(default_factory=dict)  # package name -> what is "known"
+    checks: list[dict] = field(default_factory=list)  # what GitHub reports on a pull request
 
     def drain(self) -> None:
         """Run the dispatcher until there is nothing left to start."""
@@ -308,11 +310,20 @@ class Harness:
 @pytest.fixture
 def make_harness(engine, remote: Path, tmp_path: Path):
     def build(
-        *, max_review_rounds: int = 3, ladder: bool = False, model_ladder: tuple[str, ...] = ()
+        *,
+        max_review_rounds: int = 3,
+        ladder: bool = False,
+        model_ladder: tuple[str, ...] = (),
+        ci_gate: bool = False,
     ) -> Harness:
         pulls: list[dict] = []
+        checks: list[dict] = []  # what GitHub says ran on the pull request; set by tests
 
         def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET" and request.url.path.endswith("/check-runs"):
+                return httpx.Response(200, json={"check_runs": checks})
+            if request.method == "GET" and "/pulls/" in request.url.path:
+                return httpx.Response(200, json={"head": {"sha": "c0ffee"}})
             pulls.append(json.loads(request.content))
             return httpx.Response(201, json={"html_url": PR_URL})
 
@@ -335,6 +346,9 @@ def make_harness(engine, remote: Path, tmp_path: Path):
                 max_review_rounds=max_review_rounds,
                 ladder=ladder,
                 model_ladder=model_ladder,
+                ci_gate=ci_gate,
+                ci_look_seconds=60,
+                ci_wait_minutes=30,
                 installer=installer,
                 package_facts=lambda _kind, name, _version: facts.get(name, UNSURE_FACTS),
             ),
@@ -343,6 +357,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
             Answering(engine, staff),
             Packages(engine, staff),
             Review(engine, staff),
+            Integration(engine, staff),
             Training(engine, staff),
             Briefing(engine, staff),
             Planning(engine, staff),
@@ -350,7 +365,16 @@ def make_harness(engine, remote: Path, tmp_path: Path):
         ]
         dispatcher = Dispatcher(engine, workflows, max_running=1, poll_interval=0.01)
         return Harness(
-            engine, runner, staff, dispatcher, remote, tmp_path / "memory", pulls, installer, facts
+            engine,
+            runner,
+            staff,
+            dispatcher,
+            remote,
+            tmp_path / "memory",
+            pulls,
+            installer,
+            facts,
+            checks,
         )
 
     return build
