@@ -30,7 +30,7 @@ from workforce.github.auth import build_token_provider
 from workforce.github.client import GitHubClient
 from workforce.labels import agent_label
 from workforce.memory import MemoryStore
-from workforce.models import TaskStatus, Transcript, pk
+from workforce.models import Project, TaskStatus, Transcript, pk
 from workforce.office_life import Weather
 from workforce.owner import OwnerDesk
 from workforce.packages import registry
@@ -130,6 +130,37 @@ def installer(
         repos_dir=settings.repos_dir, deps_dir=settings.deps_dir, seed_file=seed_file
     )
     uvicorn.run(app_, host=host, port=port)
+
+
+@app.command()
+def fetch(project: str) -> None:
+    """Download a project's repository now, instead of waiting for its first task."""
+    settings = get_settings()
+    with session_scope(_engine(settings)) as session:
+        wanted = project.strip().lower()
+        found = next((p for p in session.exec(select(Project)) if p.name.lower() == wanted), None)
+        if found is None:
+            typer.echo(
+                f"Not done: there is no project called {project!r}. Seed it first.", err=True
+            )
+            raise typer.Exit(1)
+        owner, repo = found.repo_owner, found.repo_name
+    http = httpx.Client(timeout=30)
+    git = GitWorkspace(
+        repos_dir=settings.repos_dir.resolve(),
+        worktrees_dir=settings.worktrees_dir.resolve(),
+        remote_base=settings.github_base_url,
+    )
+    try:
+        clone = git.sync_clone(owner, repo, token=build_token_provider(settings, http).token())
+    except Exception as exc:  # whatever git or GitHub said, the owner needs to read it
+        typer.echo(
+            f"Not done: could not download {owner}/{repo}: {exc}\n"
+            "Check that your GitHub App has access to this repository.",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
+    typer.echo(f"Downloaded {owner}/{repo} to {clone}")
 
 
 @app.command("sandbox-setup")

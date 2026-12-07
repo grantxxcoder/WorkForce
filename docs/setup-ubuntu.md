@@ -276,6 +276,17 @@ docker compose up -d
 | Training report | `docker compose run --rm api workforce training` (see below) |
 | Fitness test | `docker compose run --rm api workforce fitness` (see below) |
 
+## Renaming a room
+
+A team's room is called whatever you like. In the office: **Actions**, **Teams**,
+**Rename**, or right-click the room. In Discord: `/rename GymGrowth Dev: Night Shift`.
+
+- Names are unique among the rooms in the office, at most 40 characters.
+- The seed file keeps its own name for the team and still finds it, so a re-seed does
+  not undo a rename or make a second team.
+- Removing a team frees its name. The removed team is kept as "Name (removed)" and gets
+  its name back when you bring it back, if nothing else has taken it.
+
 ## Who has a name
 
 Only the Captain and the Leads have names. Everyone else is known by their role, in the
@@ -668,7 +679,9 @@ The agents can work on this repository like any other Python project.
    team for it (or copy a team in the office and choose WorkForce as its project).
 2. In the GitHub App's settings, give it access to the WorkForce repository.
 3. `docker compose run --rm api workforce seed /config/seed.toml`
-4. `docker compose run --rm sandbox-setup WorkForce` (about 650 MB, a few minutes).
+4. `docker compose run --rm api workforce fetch WorkForce` downloads the repository.
+   (Otherwise it is downloaded when the first task starts, which is too late for step 5.)
+5. `docker compose run --rm sandbox-setup WorkForce` (about 650 MB, a few minutes).
 
 What to know:
 

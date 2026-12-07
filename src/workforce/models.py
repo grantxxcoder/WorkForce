@@ -75,7 +75,10 @@ class Project(SQLModel, table=True):
 
 class Team(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
-    name: str = Field(unique=True, index=True)
+    name: str = Field(unique=True, index=True)  # what the room is called; the owner may change it
+    # What the seed file and the office's saved changes call it. Never changes. Empty means
+    # "the same as the name", which is how every team starts.
+    key: str = ""
     type: TeamType
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5

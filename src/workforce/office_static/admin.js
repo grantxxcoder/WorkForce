@@ -145,7 +145,7 @@ const VIEWS = {
       ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
   },
 
-  async teams({ confirm } = {}) {
+  async teams({ confirm, rename } = {}) {
     const options = await get("/office/admin/options");
     const live = options.teams.filter((team) => !team.retired);
     const rows = options.teams.map((team) => `
@@ -153,7 +153,14 @@ const VIEWS = {
         <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.members} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
           ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>`
+          : String(team.id) === String(rename)
+          ? `<form data-form="rename" data-id="${team.id}">
+               <input name="text" value="${escapeHtml(team.name)}" maxlength="40" aria-label="New name for ${escapeHtml(team.name)}" required>
+               <button type="submit">Save name</button>
+             </form>
+             <button type="button" data-go="teams">Cancel</button>`
           : `<button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
+             <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
              <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
       </div>`);
     const sure = confirm ? `
@@ -286,7 +293,7 @@ const VIEWS = {
       <h3>In the office</h3>
       <ul class="plain">
         <li><b>Actions</b> (bottom bar): send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
-        <li><b>Teams:</b> add several teams with the same structure as one you have; pause, remove or bring back a team.</li>
+        <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
         <li><b>Training:</b> see who is stuck and retrain them, report a mistake, set a standard, remove a lesson or a drill.</li>
         <li><b>Machine share:</b> how much of the machine agents' runs may use.</li>
@@ -302,7 +309,7 @@ const VIEWS = {
         <li><code>/approve 12</code>, <code>/reject 12 what to change</code>, <code>/cancel 12</code>, <code>/retry 12</code>, <code>/reassign 12 Ada</code>.</li>
         <li><code>/runs</code>, <code>/run first 3</code>, <code>/run cancel 3</code>, <code>/machine 80%</code>.</li>
         <li><code>/packages</code>, <code>/package approve 2</code>.</li>
-        <li><code>/pause Team</code>, <code>/resume Team</code>, <code>/retire Team</code>, <code>/restore Team</code>.</li>
+        <li><code>/pause Team</code>, <code>/resume Team</code>, <code>/retire Team</code>, <code>/restore Team</code>, <code>/rename Team: New name</code>.</li>
         <li><code>/incident Ada: what went wrong</code>, <code>/standard a rule</code>, <code>/training</code>, <code>/lessons</code>.</li>
         <li><code>/help</code> lists everything.</li>
       </ul>`;
@@ -338,6 +345,7 @@ const ACTIONS = {
   "cancel-task": ({ id }) => send(`/tasks/${id}/cancel`, { text: "Dropped from the office" }, () => `Task ${id} dropped.`),
   pause: ({ id }) => send(`/office/admin/teams/${id}/pause`, {}, (reply) => `${reply.team} is paused.`),
   resume: ({ id }) => send(`/office/admin/teams/${id}/resume`, {}, (reply) => `${reply.team} is working again.`),
+  rename: ({ id }) => show({ name: "teams", rename: id }),
   restore: ({ id }) => send(`/office/admin/teams/${id}/restore`, {}, (reply) => `${reply.team} is back.`),
   retire: ({ id, name }) => show({ name: "teams", confirm: {
     text: `Remove ${name}? Its unfinished tasks are cancelled and its room leaves the office. Nothing is deleted; it can be brought back.`,
@@ -393,6 +401,10 @@ const FORMS = {
     return team
       ? send("/briefs", { team_id: Number(team), text }, () => "Sent to the team's Lead.")
       : send("/directives", { text }, () => "Sent to the Captain.");
+  },
+  rename: (data, form) => {
+    view = { name: "teams" };
+    return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
   },
   answer: (data, form) => send(`/questions/${form.dataset.id}/answer`, { text: data.get("text").trim() }, () => "Answer sent."),
   changes: (data, form) => {
@@ -465,6 +477,7 @@ function menuFor({ kind, id }) {
     ? [
         { label: `New request for ${room.name}`, run: () => open("request", { team: room.id }) },
         { label: room.paused ? "Resume this team" : "Pause this team", run: () => ACTIONS[room.paused ? "resume" : "pause"]({ id: room.id }) },
+        { label: "Rename this room", run: () => ACTIONS.rename({ id: room.id }) },
         { label: "Remove this team", run: () => ACTIONS.retire({ id: room.id, name: room.name }) },
       ]
     : [{ label: "New request to the Captain", run: () => open("request") }]);

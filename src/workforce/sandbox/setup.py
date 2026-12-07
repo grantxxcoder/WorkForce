@@ -55,8 +55,9 @@ def install(project: ProjectSetup, *, repos_dir: Path, deps_dir: Path) -> Path:
     clone = repos_dir / project.repo_owner / project.repo_name
     if not clone.exists():
         raise SetupError(
-            f"There is no copy of {project.repo_name} yet. It is downloaded the first time "
-            "an agent works on the project; give the team a task first."
+            f"There is no copy of {project.repo_name} yet. Download it first:\n"
+            f"  docker compose run --rm api workforce fetch {project.name}\n"
+            "then run this again."
         )
     home = deps_home(deps_dir, project.name)
     # Built beside the current copy and swapped in at the end, so a failed install

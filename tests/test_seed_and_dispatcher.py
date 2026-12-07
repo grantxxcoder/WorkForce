@@ -82,7 +82,7 @@ def test_database_from_too_old_a_version_is_refused(tmp_path):
 def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
     """Rebuild what version 3 looked like, then check the upgrade."""
     with engine.connect() as connection:
-        for column in ("paused", "theme", "retired"):
+        for column in ("paused", "theme", "retired", "key"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
@@ -150,6 +150,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
             "brief_id INTEGER NOT NULL REFERENCES brief (id))"
         )
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
+        connection.exec_driver_sql("ALTER TABLE team DROP COLUMN key")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         connection.exec_driver_sql("ALTER TABLE chatmessage DROP COLUMN agent_id")
@@ -263,6 +264,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
             f"files, rules, roles, active, created_at) VALUES ({blank_drill})"
         )
         run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
+        run("ALTER TABLE team DROP COLUMN key")
         run("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         run("ALTER TABLE role DROP COLUMN web_domains")
         run("ALTER TABLE chatmessage DROP COLUMN agent_id")
@@ -283,3 +285,18 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         connection.exec_driver_sql(
             "INSERT INTO lesson VALUES (8, 1, NULL, 'Mine.', '2026-12-05 10:00:00')"
         )  # the link is optional now
+
+
+def test_sandbox_setup_says_how_to_download_a_project_it_has_no_copy_of(tmp_path):
+    from workforce.sandbox.setup import ProjectSetup, SetupError, install
+
+    project = ProjectSetup(
+        name="WorkForce",
+        repo_owner="o",
+        repo_name="WorkForce",
+        default_branch="main",
+        setup_command="true",
+        deps=[],
+    )
+    with pytest.raises(SetupError, match="workforce fetch WorkForce"):
+        install(project, repos_dir=tmp_path / "repos", deps_dir=tmp_path / "deps")

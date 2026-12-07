@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from workforce import staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
+from workforce.chat.commands import OwnerCommands
 from workforce.models import (
     Agent,
     AgentKind,
@@ -226,3 +227,75 @@ def test_the_training_sheet_puts_what_needs_the_owner_first(api, engine, ids):
     assert api.post("/office/admin/training/incident", json=mistake, headers=KEY).status_code == 201
     assert api.post("/office/admin/training/incident", json=mistake).status_code == 401
     assert api.post("/office/admin/training/retrain/999", json={}, headers=KEY).status_code == 404
+
+
+def rename(api, team_id, name):
+    return api.post(f"/office/admin/teams/{team_id}/rename", json={"text": name}, headers=KEY)
+
+
+def test_a_room_can_be_renamed_and_everything_follows(api, engine, ids, saved):
+    assert rename(api, ids.alpha, "  Night   Shift ").json() == {"team": "Night Shift"}
+
+    rooms = [room["name"] for room in api.get("/office/state").json()["rooms"]]
+    assert "Night Shift" in rooms and "Alpha" not in rooms
+    again = {"name": "Alpha", "type": "code", "project": "Demo", "max_agents": 6}
+    with Session(engine) as session:
+        team = session.get_one(Team, ids.alpha)
+        assert (team.name, team.key) == ("Night Shift", "Alpha")
+        # The seed file still calls it Alpha: a re-seed updates the same team and keeps the name.
+        seed(session, {"teams": [again]})
+        session.commit()
+        same = session.exec(select(Team).where(Team.key == "Alpha")).all()
+        assert [(t.name, t.max_agents) for t in same] == [("Night Shift", 6)]
+        assert (
+            OwnerCommands(session, None)
+            .handle("/pause night shift")
+            .startswith("Paused: Night Shift.")
+        )
+    renamed = tomllib.loads(saved.read_text())["renamed"]
+    assert renamed == [{"name": "Alpha", "shown": "Night Shift"}]
+
+
+def test_room_names_are_unique_and_sensible(api, ids):
+    assert "already a room called Beta" in rename(api, ids.alpha, "beta").json()["detail"]
+    assert rename(api, ids.alpha, "Alpha").status_code == 200  # its own name is fine
+    for bad in ("   ", "x" * 41, "Factory", "Ops: night", "/pause"):
+        assert rename(api, ids.alpha, bad).status_code == 409, bad
+    assert rename(api, 999, "Anything").status_code == 404
+
+
+def test_a_removed_rooms_name_can_be_used_again(api, engine, ids):
+    api.post(f"/office/admin/teams/{ids.beta}/retire", headers=KEY)
+
+    assert rename(api, ids.alpha, "Beta").json() == {"team": "Beta"}  # freed by the removal
+    with Session(engine) as session:
+        assert session.get_one(Team, ids.beta).name == "Beta (removed)"
+        assert session.get_one(Team, ids.beta).key == "Beta"
+
+    # Brought back while its name is in use, it keeps the stand-in name until that is free.
+    api.post(f"/office/admin/teams/{ids.beta}/restore", headers=KEY)
+    with Session(engine) as session:
+        assert session.get_one(Team, ids.beta).name == "Beta (removed)"
+    rename(api, ids.alpha, "Alpha")
+    assert rename(api, ids.beta, "Beta").json() == {"team": "Beta"}
+
+
+def test_copies_reuse_the_name_of_a_removed_copy(api, engine, ids, saved):
+    assert copy(api, ids, count=1).json()["teams"] == ["Alpha 1"]
+    with Session(engine) as session:
+        made = session.exec(select(Team).where(Team.name == "Alpha 1")).one().id
+    api.post(f"/office/admin/teams/{made}/retire", headers=KEY)
+
+    assert copy(api, ids, count=1).json()["teams"] == ["Alpha 1"]  # the name is free again
+    with Session(engine) as session:
+        keys = sorted(t.key for t in session.exec(select(Team)) if t.key.startswith("Alpha 1"))
+        assert keys == ["Alpha 1", "Alpha 1 #2"]  # but the two stay distinct underneath
+    assert len(tomllib.loads(saved.read_text())["teams"]) == 2
+
+
+def test_renaming_from_discord(engine, ids):
+    with Session(engine) as session:
+        commands = OwnerCommands(session, None)
+        assert commands.handle("/rename Alpha: Night Shift") == "Alpha is now called Night Shift."
+        assert commands.handle("/rename Alpha: X").startswith("Not done: There is no team called")
+        assert commands.handle("/rename Beta").startswith("Not done: /rename")

@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -70,6 +70,10 @@ MIGRATIONS: dict[int, list[str]] = {
     20: [
         "ALTER TABLE chatmessage ADD COLUMN agent_id INTEGER",
         "ALTER TABLE notification ADD COLUMN attachment VARCHAR NOT NULL DEFAULT ''",
+    ],
+    21: [
+        "ALTER TABLE team ADD COLUMN key VARCHAR NOT NULL DEFAULT ''",
+        "UPDATE team SET key = name",
     ],
 }
 _REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists

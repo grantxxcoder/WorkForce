@@ -6,7 +6,9 @@ from typing import Any, TypeVar
 
 from sqlmodel import Session, SQLModel, select
 
+from workforce import teams
 from workforce.agents.policy import ANY_SITE, unsupported_tools
+from workforce.board.service import BoardError
 from workforce.models import Agent, AgentKind, Project, Role, Team
 
 T = TypeVar("T", bound=SQLModel)
@@ -25,7 +27,7 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         _upsert(session, Project, entry)
     for entry in data.get("teams", []):
         project = _require(session, Project, entry.pop("project"))
-        _upsert(session, Team, {**entry, "project_id": project.id})
+        _upsert_team(session, {**entry, "project_id": project.id})
     for entry in data.get("roles", []):
         refused = unsupported_tools(entry.get("allowed_tools", []))
         if refused:
@@ -41,7 +43,7 @@ def seed(session: Session, data: dict[str, Any]) -> None:
     for entry in data.get("agents", []):
         role = _require(session, Role, entry.pop("role"))
         team_name = entry.pop("team", None)
-        team = _require(session, Team, team_name) if team_name else None
+        team = _team(session, team_name) if team_name else None
         kind = AgentKind(entry.get("kind", AgentKind.WORKER))
         if (kind in (AgentKind.CAPTAIN, AgentKind.COACH)) != (team is None):
             raise SeedError(
@@ -63,6 +65,32 @@ def _check_structure(session: Session) -> None:
             raise SeedError(f"Team {team.name!r} is capped at {team.max_agents} agents")
         if sum(agent.kind is AgentKind.LEAD for agent in members) > 1:
             raise SeedError(f"Team {team.name!r} can have only one Lead")
+
+
+def _team(session: Session, key: str) -> Team:
+    found = teams.team_keyed(session, key)
+    if found is None:
+        raise SeedError(f"Team {key!r} is not defined")
+    return found
+
+
+def _upsert_team(session: Session, values: dict[str, Any]) -> Team:
+    """Teams are matched by the name the seed file gave them first, so a room the owner
+    has renamed in the office is updated, not made a second time, and keeps its new name."""
+    key = values["name"]
+    existing = teams.team_keyed(session, key)
+    if existing is not None:
+        values = {**values, "name": existing.name}
+    else:
+        try:
+            teams.free_name(session, key)
+        except BoardError as exc:
+            raise SeedError(f"Team {key!r}: {exc}") from exc
+    team = _upsert(session, Team, values)
+    team.key = key
+    session.add(team)
+    session.flush()
+    return team
 
 
 def _require(session: Session, model: type[T], name: str) -> T:

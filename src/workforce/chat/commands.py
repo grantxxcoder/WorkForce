@@ -60,7 +60,8 @@ The commands below are shortcuts.
 /brief <team name>: <what to deliver> - brief a Team Lead directly
 /pause <team name|all> and /resume <team name|all>
 /retire <team name> - a team you no longer need: no more work, gone from the office,
-  history kept; /restore <team name> brings it back"""
+  history kept; /restore <team name> brings it back
+/rename <room's name now>: <new name> - call a team's room something else"""
 
 
 class CommandError(ValueError):
@@ -160,6 +161,7 @@ class OwnerCommands:
             "/resume": lambda argument: self._set_paused(argument, False),
             "/retire": self._retire,
             "/restore": self._restore,
+            "/rename": self._rename,
         }
 
     def _inbox(self) -> str:
@@ -407,6 +409,15 @@ class OwnerCommands:
         if not argument:
             raise CommandError("/restore <team name>")
         return f"{teams.restore(self._session, argument).name} is back."
+
+    def _rename(self, argument: str) -> str:
+        old, _, new = argument.partition(":")
+        if not new.strip():
+            raise CommandError("/rename <room's name now>: <new name>")
+        team = self._team_named(old)
+        was = team.name
+        teams.rename(self._session, _pk(team), new)
+        return f"{was} is now called {team.name}."
 
     def _agent_named(self, name: str, team_id: int | None = None) -> Agent:
         return one_agent(self._session, name, team_id)
