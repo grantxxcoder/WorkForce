@@ -233,6 +233,11 @@ class Execution:
             return _Result(TaskStatus.BLOCKED, waiting.strip(), cost, run=wanted_run, branch=branch)
         description = f"{signature}\n\n{report.summary}"
         changed = deps.git.changed_files(worktree)
+        # Work it saved before asking for a run is already on the branch, so the worktree
+        # itself is clean when the task resumes. That is finished work, not an empty hand.
+        done_before = deps.git.files_changed(
+            worktree, base=f"origin/{project.default_branch}", head="HEAD"
+        )
         if not changed and task.pr_url:
             # A rework where the files were already right and only the report needed
             # correcting: keep the branch as it is and put the new report on the PR.
@@ -245,7 +250,7 @@ class Execution:
                 branch=branch,
                 pr_url=task.pr_url,
             )
-        if not changed:
+        if not changed and not done_before:
             # Often the sign of a task given to someone who may not change its files.
             cannot = out_of_scope(
                 task.files, actor.role.write_scope, self._staff.protected_from(actor)
@@ -255,12 +260,13 @@ class Execution:
         if problem:
             return blocked(problem, outside)
 
-        deps.git.commit_all(
-            worktree,
-            message=f"{task.title}\n\n{signature}",
-            author=actor.label,
-            email=f"{slug(actor.agent.name)}@workforce.invalid",
-        )
+        if changed:
+            deps.git.commit_all(
+                worktree,
+                message=f"{task.title}\n\n{signature}",
+                author=actor.label,
+                email=f"{slug(actor.agent.name)}@workforce.invalid",
+            )
         deps.git.push(worktree, branch, token=deps.tokens.token())
         pr_url = deps.github.open_pull_request(
             owner=project.repo_owner,
