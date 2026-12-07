@@ -40,7 +40,12 @@ def test_rooms_are_the_captains_office_then_one_per_team(engine):
         (2, "Beta"),
     ]
     assert [a["label"] for a in state["rooms"][0]["agents"]] == ["Cap (Captain)"]
-    assert [a["name"] for a in state["rooms"][1]["agents"]] == ["Ada", "Bo", "Lena", "Quinn"]
+    assert [a["name"] for a in state["rooms"][1]["agents"]] == [
+        "Engineer 1",
+        "Engineer 2",
+        "Lena",
+        "QA",
+    ]
     assert state["rooms"][1]["theme"] == "midnight-neon" and state["rooms"][0]["theme"] is None
     assert state["themes"] == list(THEMES) and len(THEMES) == 4
 
@@ -54,7 +59,9 @@ def test_agent_states_follow_what_is_running_and_what_is_blocked(engine, ids):
         session.commit()
         state = office_state(session)
 
-    ada, bo, quinn, lena = (agent_in(state, name) for name in ("Ada", "Bo", "Quinn", "Lena"))
+    ada, bo, quinn, lena = (
+        agent_in(state, name) for name in ("Engineer 1", "Engineer 2", "QA", "Lena")
+    )
     assert (ada["online"], ada["state"], ada["doing"]) == (True, "working", "Working on task #1")
     assert ada["task"] == {"id": 1, "title": "Build it", "status": "in_progress"}
     assert (bo["online"], bo["state"], bo["task"]["status"]) == (False, "blocked", "blocked")
@@ -95,7 +102,7 @@ def test_recent_output_is_newest_first_and_readable(engine, ids):
         session.commit()
         state = office_state(session)
 
-    log = agent_in(state, "Ada")["log"]
+    log = agent_in(state, "Engineer 1")["log"]
     assert [entry["about"] for entry in log] == [
         "Working on task #4",
         "Working on task #3",
@@ -258,7 +265,7 @@ def test_the_training_room_appears_with_a_coach_and_shows_who_is_training(engine
         "training",
         "Training Room",
     )
-    assert [agent["label"] for agent in training["agents"]] == ["Rex (Coach)"]
+    assert [agent["label"] for agent in training["agents"]] == ["Coach"]
     cards = {c["key"]: [(x["id"], x["blocked"]) for x in c["cards"]] for c in training["board"]}
     assert cards == {
         "incident": [(f"I{waiting.id}", False)],
@@ -267,7 +274,7 @@ def test_the_training_room_appears_with_a_coach_and_shows_who_is_training(engine
         "passed": [],
         "failed": [(f"R{failed.id}", True)],
     }
-    ada, bo = agent_in(state, "Ada"), agent_in(state, "Bo")
+    ada, bo = agent_in(state, "Engineer 1"), agent_in(state, "Engineer 2")
     assert (ada["training"], ada["doing"], bo["training"]) == (
         True,
         "Taking a training drill",

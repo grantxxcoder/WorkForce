@@ -193,7 +193,8 @@ class Training:
             agent = session.get_one(Agent, retraining.agent_id)
             role = session.get_one(Role, agent.role_id)
             lessons = lessons_for(session, pk(role))
-        outcome = self._gym.sit(agent, role, to_drill(row), lessons)
+            label = format_label(agent, role)
+        outcome = self._gym.sit(agent, role, to_drill(row), lessons, label)
         self._gym.record([outcome])
 
         with session_scope(self._engine) as session:

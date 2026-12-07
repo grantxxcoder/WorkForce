@@ -250,7 +250,7 @@ resize();
 // ---------------------------------------------------------------- labels
 const agentLabelLines = (agent) => [
   { text: agent.name, font: "700 44px system-ui, sans-serif", color: "#ffffff" },
-  { text: agent.role, font: "400 26px system-ui, sans-serif", color: "#aab3c5" },
+  { text: agent.named ? agent.role : "", font: "400 26px system-ui, sans-serif", color: "#aab3c5" },
   agent.online
     ? { text: "[ONLINE]", font: `700 34px ${MONO}`, color: "#3dff8f", glow: "#3dff8f" }
     : { text: "[OFFLINE]", font: `700 34px ${MONO}`, color: "#ff5468", glow: "#ff5468" },
@@ -1238,7 +1238,7 @@ function agentPanel(agent) {
     : '<p class="none">Nothing yet.</p>';
   return `
     <h2>${escapeHtml(agent.name)}</h2>
-    <p class="role">${escapeHtml(agent.role)}</p>
+    <p class="role">${escapeHtml(agent.named ? agent.role : "")}</p>
     <p>${status}${blocked}</p>
     <h3>Right now</h3>
     <p>${agent.doing ? escapeHtml(agent.doing) : '<span class="none">Not running.</span>'}</p>
@@ -1256,7 +1256,7 @@ function roomPanel(room) {
   }).join("");
   const members = room.agents.map((agent) => `
     <li><button type="button" data-agent="${agent.id}">${escapeHtml(agent.name)}</button>
-      <span class="none">${escapeHtml(agent.role)}</span></li>`).join("");
+      <span class="none">${escapeHtml(agent.named ? agent.role : "")}</span></li>`).join("");
   return `
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>

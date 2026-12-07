@@ -34,13 +34,13 @@ def test_successful_task_goes_to_qa_with_a_pull_request(harness, task_id):
     assert task.summary == "Added it."
     assert task.cost_usd == pytest.approx(0.25)
     assert git(harness.remote, "show", f"{branch}:src/greeting.py") == "hello\n"
-    assert git(harness.remote, "log", "-1", "--format=%an", branch).strip() == "Ada"
+    assert git(harness.remote, "log", "-1", "--format=%an", branch).strip() == "Engineer 1"
     assert harness.pulls == [
         {
             "head": branch,
             "base": "main",
             "title": "Add greeting!",
-            "body": f"Task #{task_id}, by Ada (Engineer).\n\nAdded it.",
+            "body": f"Task #{task_id}, by Engineer 1.\n\nAdded it.",
         }
     ]
 

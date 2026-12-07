@@ -7,7 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, func, select
 
 from workforce.board.service import Board, BoardError, NotFoundError
-from workforce.labels import format_label
+from workforce.labels import NAMED, format_label, shown_name
 from workforce.models import (
     Activity,
     Agent,
@@ -304,7 +304,8 @@ def _agent_view(
     )
     return {
         "id": agent.id,
-        "name": agent.name,
+        "name": shown_name(agent, role),
+        "named": agent.kind in NAMED,  # only the Captain and Leads have a name to show
         "role": role.name,
         "kind": agent.kind.value,
         "label": format_label(agent, role),

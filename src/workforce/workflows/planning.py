@@ -13,7 +13,7 @@ from workforce.agents.protocol import CaptainPlan, LeadPlan
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.labels import format_label
+from workforce.labels import agents_called, format_label
 from workforce.models import (
     Agent,
     AgentKind,
@@ -218,17 +218,13 @@ def _open(session: Session, model: type[P]) -> list[P]:
 
 def _worker_named(session: Session, team_id: int, name: str) -> Agent:
     """The worker a Lead assigned a task to. Reviewers only review, so they are refused."""
-    query = (
-        select(Agent, Role)
-        .join(Role, col(Role.id) == col(Agent.role_id))
-        .where(Agent.team_id == team_id, Agent.name == name, Agent.kind == AgentKind.WORKER)
-    )
-    found = session.exec(query).first()
-    if found is None:
+    workers = [a for a in agents_called(session, name, team_id) if a.kind is AgentKind.WORKER]
+    if len(workers) != 1:
         raise PlanningError(
-            f"The Lead assigned a task to {name!r}, who is not a worker on the team"
+            f"The Lead assigned a task to {name!r}, who is not one worker on the team"
         )
-    agent, role = found
+    agent = workers[0]
+    role = session.get_one(Role, agent.role_id)
     if role.can_review:
         raise PlanningError(
             f"The Lead assigned a task to {format_label(agent, role)}, who only reviews. "

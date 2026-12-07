@@ -87,10 +87,10 @@ def test_at_seven_the_captain_picks_the_points_and_the_report_is_attached(harnes
 
     asked = harness.runner.requests_for("Cap")[0]
     assert asked.model == "cheap-model"
-    assert f"- Ada (Engineer): {FINDING}" in asked.prompt, "what agents flagged leads the facts"
+    assert f"- Engineer 1: {FINDING}" in asked.prompt, "what agents flagged leads the facts"
     assert f"A decision for Cap (Captain) (question {question})" in asked.prompt
     assert "Your sign-off on task 1: Add greeting" in asked.prompt
-    assert "python for Ada (Engineer): passed in 11 min. si_sdr=14.1 delay_ms=20" in asked.prompt
+    assert "python for Engineer 1: passed in 11 min. si_sdr=14.1 delay_ms=20" in asked.prompt
     assert "at most five points" in asked.prompt and "chosen and why" in asked.prompt
     assert "Anything that needs him comes first." in asked.prompt
 
@@ -117,7 +117,7 @@ def test_if_the_captain_cannot_be_asked_the_first_few_facts_are_sent(harness, id
     at(7, 1)
     (message,) = sent()
     assert "- Your sign-off on task 1: Add greeting" in message.text
-    assert f"- Ada (Engineer): {FINDING}" in message.text
+    assert f"- Engineer 1: {FINDING}" in message.text
     assert Path(message.attachment).is_file()
 
 

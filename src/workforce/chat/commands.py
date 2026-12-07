@@ -12,7 +12,7 @@ from workforce import machine, teams
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
-from workforce.labels import agent_label
+from workforce.labels import agent_label, one_agent
 from workforce.models import Agent, AgentKind, ChatMessage, Task, TaskStatus, Team
 from workforce.owner import OwnerDesk
 from workforce.packages import service as packages
@@ -315,9 +315,15 @@ class OwnerCommands:
         raise CommandError(f"Usage: {usage}")
 
     def _retrain(self, argument: str) -> str:
-        name, drill, condition = [*argument.split(maxsplit=2), "", "", ""][:3]
+        words = argument.split()
+        # A role can be several words ("Software Engineer 2"): the drill's key ends the name.
+        at = next(
+            (i for i, word in enumerate(words) if i and admin.is_drill(self._session, word)), 1
+        )
+        name, drill = " ".join(words[:at]), " ".join(words[at : at + 1])
+        condition = " ".join(words[at + 1 :])
         if not drill:
-            raise CommandError("Use: /retrain <agent name> <drill> [condition]")
+            raise CommandError("Use: /retrain <agent name or role> <drill> [condition]")
         admin.retrain(self._session, name, drill, condition)
         return f"{name} will take {drill} at their next free moment."
 
@@ -343,7 +349,7 @@ class OwnerCommands:
 
     def _reassign(self, argument: str) -> str:
         task_id, name = _id_and_text(argument, "/reassign <task id> <agent name>")
-        agent = self._agent_named(name)
+        agent = self._agent_named(name, self._board.get_task(task_id).team_id)
         self._board.assign(task_id, _pk(agent), actor=OWNER)
         return f"Task {task_id} is now assigned to {agent_label(self._session, agent.id)}."
 
@@ -351,7 +357,7 @@ class OwnerCommands:
         name, title = _name_and_text(argument, "/task <agent name>: <title>")
         agent = self._agent_named(name)
         if agent.kind is not AgentKind.WORKER or agent.team_id is None:
-            raise CommandError(f"{agent.name} is not a worker; tasks go to workers")
+            raise CommandError(f"{name} is not a worker; tasks go to workers")
         task = self._board.create_task(team_id=agent.team_id, title=title, created_by=OWNER)
         self._board.assign(_pk(task), _pk(agent), actor=OWNER)
         self._board.transition(_pk(task), TaskStatus.READY, actor=OWNER)
@@ -402,11 +408,8 @@ class OwnerCommands:
             raise CommandError("/restore <team name>")
         return f"{teams.restore(self._session, argument).name} is back."
 
-    def _agent_named(self, name: str) -> Agent:
-        agent = self._session.exec(select(Agent).where(col(Agent.name).ilike(name.strip()))).first()
-        if agent is None:
-            raise CommandError(f"There is no agent called {name.strip()!r}")
-        return agent
+    def _agent_named(self, name: str, team_id: int | None = None) -> Agent:
+        return one_agent(self._session, name, team_id)
 
     def _team_named(self, name: str) -> Team:
         team = self._session.exec(select(Team).where(col(Team.name).ilike(name.strip()))).first()

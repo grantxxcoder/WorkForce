@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from workforce.agents.policy import ANY_SITE, RUN_TOOL
 from workforce.agents.protocol import MAX_CHECKS, RULE_HELP
+from workforce.labels import NAMED
 from workforce.models import Agent, Role, Task
 from workforce.sandbox.client import Checks
 
@@ -60,7 +61,11 @@ def build_system_prompt(
     machine_limits: str = "",
 ) -> str:
     sections = [
-        f"You are {agent.name}, a {role.name}. {agent.personality}".strip(),
+        (
+            f"You are {agent.name}, a {role.name}. {agent.personality}"
+            if agent.kind in NAMED
+            else f"You are the team's {role.name}. You are known by your role, not by a name."
+        ).strip(),
         f"Purpose: {role.purpose}",
         role.instructions,
         f"What you must hand back: {role.output_contract}" if role.output_contract else "",

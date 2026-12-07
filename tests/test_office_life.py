@@ -88,7 +88,7 @@ def test_a_lead_working_on_a_brief_is_in_a_meeting_with_the_captain(engine, ids)
         assert meeting == {
             "Cap": "Add the guided tour",
             "Lena": "Add the guided tour",
-            "Ada": None, "Bo": None, "Quinn": None, "Cy": None,
+            "Engineer 1": None, "Engineer 2": None, "QA": None, "Engineer": None,
         }  # fmt: skip
 
 
