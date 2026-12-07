@@ -310,6 +310,22 @@ Code decides, from the files the task will change.
 So a task can no longer reach someone who is not allowed to do it. To let a role change
 more, widen its files in the office under **Roles**.
 
+## When a task fails
+
+A failed task climbs a ladder, cheapest remedy first, and you hear only if it reaches
+the top. Code decides every step.
+
+1. **Handed on.** If it failed because its owner may not change the files it needs, it
+   goes to a teammate who may. Once per task.
+2. **Tried again**, with what went wrong told to the agent. `WORKFORCE_TASK_RETRIES`
+   sets how many times (1).
+3. **Tried once on a larger model**, the next one up `WORKFORCE_MODEL_LADDER`
+   (haiku, sonnet, opus). Skipped if the agent is already on the largest.
+4. **Blocked**, and you are told, with the last reason.
+
+Waiting for an answer, a package or a run is not a failure and does not climb. Each rung
+that runs an agent costs one more run of that task, so at most two extra.
+
 ## Who has a name
 
 Only the Captain and the Leads have names. Everyone else is known by their role, in the

@@ -51,6 +51,9 @@ class Deps:
     sandbox: Sandbox | None = None  # where the system itself runs a project's checks
     chat_model: str | None = None  # a cheaper model for conversation; None: the role's own
     owner_name: str = ""  # what agents call the owner when they speak to him
+    ladder: bool = False  # failed tasks climb the ladder before anyone is told
+    retries: int = 1  # plain retries on the ladder, before the one on a larger model
+    model_ladder: tuple[str, ...] = ()  # smallest first; a last retry goes one step up
     # (kind of project, name, version) -> what is publicly known about the package
     package_facts: Callable[[str, str, str], str] | None = None
 

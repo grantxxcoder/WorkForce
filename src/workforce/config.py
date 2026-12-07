@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     # Needed to change anything from the office view. Empty: its controls stay shut.
     office_password: str = ""
 
+    # When a task fails: this many plain retries, then one on the next model up this
+    # list, and only then is anyone told.
+    task_retries: int = 1
+    model_ladder: list[str] = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+
     max_running_agents: int = 5
     monthly_cap_usd: float = 100.0  # shown in the office; not yet enforced
     max_review_rounds: int = 3

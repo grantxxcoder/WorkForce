@@ -587,6 +587,9 @@ def worker() -> None:
         engine,
         Deps(
             runner=ClaudeAgentRunner(QueuedSandbox(engine) if sandbox_client else None, fetcher),
+            ladder=True,
+            retries=settings.task_retries,
+            model_ladder=tuple(settings.model_ladder),
             git=GitWorkspace(
                 repos_dir=settings.repos_dir.resolve(),
                 worktrees_dir=settings.worktrees_dir.resolve(),

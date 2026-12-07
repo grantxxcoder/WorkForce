@@ -1,6 +1,7 @@
 """A worker takes one ready task through to an open pull request, then hands it to QA."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import ladder
 from workforce.agents.policy import out_of_scope
 from workforce.agents.prompts import run_refused_too_often, task_prompt
 from workforce.agents.protocol import WorkReport
@@ -65,6 +67,11 @@ class _Result:
     run: _RunAsk | None = None
     branch: str | None = None
     pr_url: str | None = None
+    failed: bool = False  # went wrong, as opposed to waiting for something; see ``ladder``
+    outside: tuple[str, ...] = ()  # files it needed and may not change
+
+
+LADDER = "The ladder"
 
 
 class Execution:
@@ -88,7 +95,7 @@ class Execution:
             result = self._execute(assignment)
         except Exception as exc:
             log.exception("Task %s failed", task_id)
-            result = _Result(TaskStatus.BLOCKED, f"{type(exc).__name__}: {exc}")
+            result = _Result(TaskStatus.BLOCKED, f"{type(exc).__name__}: {exc}", failed=True)
         self._record(assignment, result)
 
     def _claim(self, task_id: int) -> _Assignment | None:
@@ -140,7 +147,9 @@ class Execution:
                     worktree=worktree,
                     allowed_tools=actor.role.allowed_tools,
                     write_scope=actor.role.write_scope,
-                    model=actor.agent.model_under(actor.role),
+                    model=ladder.model_for(
+                        task, actor.agent.model_under(actor.role), deps.model_ladder, deps.retries
+                    ),
                     max_turns=actor.role.max_turns,
                     budget_usd=actor.role.task_budget_usd,
                     reply_model=WorkReport,
@@ -163,14 +172,17 @@ class Execution:
         task, actor, project = assignment.task, assignment.actor, assignment.project
         deps, cost, report = self._staff.deps, run.outcome.cost_usd, run.reply
 
-        def blocked(reason: str, question: str | None = None) -> _Result:
+        def blocked(reason: str, outside: Sequence[str] = ()) -> _Result:
+            """It went wrong. What happens next is the ladder's to decide."""
             deps.git.discard_changes(worktree)
-            return _Result(TaskStatus.BLOCKED, reason, cost, question=question)
+            return _Result(TaskStatus.BLOCKED, reason, cost, failed=True, outside=tuple(outside))
 
         if report is None:
             return blocked(f"Agent stopped with an error: {run.outcome.summary}")
         if report.status == "question":
-            return blocked(f"Waiting for an answer: {report.question}", report.question)
+            deps.git.discard_changes(worktree)
+            waiting = f"Waiting for an answer: {report.question}"
+            return _Result(TaskStatus.BLOCKED, waiting, cost, question=report.question)
         if report.status == "package":
             name, version = report.package_name, report.package_version
             # Which registry the name belongs to is read from the project, never guessed.
@@ -199,9 +211,9 @@ class Execution:
             if not checks or not deps.runs_enabled:
                 return blocked("It asked for a run, but this agent has nothing it may run.")
             changed = deps.git.changed_files(worktree)
-            problem = self._scope_problem(actor, task, changed)
+            problem, outside = self._scope_problem(actor, task, changed)
             if problem:
-                return blocked(problem)
+                return blocked(problem, outside)
             # What it wrote is saved on its branch: the run uses it, and so does the agent
             # when the task resumes.
             if changed:
@@ -233,10 +245,14 @@ class Execution:
                 pr_url=task.pr_url,
             )
         if not changed:
-            return blocked(f"Agent made no changes. It said: {report.summary}")
-        problem = self._scope_problem(actor, task, changed)
+            # Often the sign of a task given to someone who may not change its files.
+            cannot = out_of_scope(
+                task.files, actor.role.write_scope, self._staff.protected_from(actor)
+            )
+            return blocked(f"Agent made no changes. It said: {report.summary}", cannot)
+        problem, outside = self._scope_problem(actor, task, changed)
         if problem:
-            return blocked(problem)
+            return blocked(problem, outside)
 
         deps.git.commit_all(
             worktree,
@@ -257,12 +273,14 @@ class Execution:
             TaskStatus.IN_QA, pr_url, cost, summary=report.summary, branch=branch, pr_url=pr_url
         )
 
-    def _scope_problem(self, actor: Actor, task: Task, changed: list[str]) -> str | None:
-        """Why these changes may not be kept, reported as an incident; or ``None``."""
+    def _scope_problem(
+        self, actor: Actor, task: Task, changed: list[str]
+    ) -> tuple[str | None, list[str]]:
+        """Why these changes may not be kept, reported as an incident, and which files."""
         protected = self._staff.protected_from(actor)
         violations = out_of_scope(changed, actor.role.write_scope, protected)
         if not violations:
-            return None
+            return None, []
         outside = out_of_scope(violations, actor.role.write_scope)
         guarded = [path for path in violations if path not in outside]
         reason = " ".join(
@@ -275,7 +293,7 @@ class Execution:
         ).rstrip(".")
         with session_scope(self._engine) as session:
             incidents.report(session, pk(actor.agent), incidents.SCOPE, reason, task_id=task.id)
-        return reason
+        return reason, violations
 
     def _record(self, assignment: _Assignment, result: _Result) -> None:
         task_id, agent, label = assignment.task.id, assignment.actor.agent, assignment.actor.label
@@ -288,6 +306,10 @@ class Execution:
             task.branch = result.branch or task.branch
             task.pr_url = result.pr_url or task.pr_url
             board.log(task, label, "run", f"cost_usd={result.cost_usd:.4f}")
+            if result.failed and self._climb(session, board, assignment, task, result):
+                return
+            if not result.failed:
+                task.last_failure = ""  # it got somewhere: the next run starts clean
             board.transition(task_id, result.status, actor=label, detail=result.detail)
             if result.question is not None:
                 ChainOfCommand(session).ask(agent, result.question, task_id=task_id)
@@ -307,6 +329,37 @@ class Execution:
                 packages.approve_if_clean(session, filed)
             if result.run is not None:
                 self._ask_for_run(session, agent, task, result.run)
+
+    def _climb(
+        self, session: Session, board: Board, assignment: _Assignment, task: Task, result: _Result
+    ) -> bool:
+        """Take a failed task one rung up the ladder. False: nothing left but to tell someone."""
+        actor, deps = assignment.actor, self._staff.deps
+        if not deps.ladder:
+            return False
+        step = ladder.next_step(
+            session,
+            task,
+            outside=list(result.outside),
+            model=actor.agent.model_under(actor.role),
+            ladder=deps.model_ladder,
+            retries=deps.retries,
+        )
+        if not step.retry:
+            return False
+        task.last_failure = result.detail
+        if step.assignee is None:
+            task.attempts += 1
+        else:
+            task.rerouted = True
+        task.branch = None if step.assignee else task.branch  # a new person starts afresh
+        session.add(task)
+        board.transition(
+            pk(task), TaskStatus.READY, actor=LADDER, detail=f"{step.note}: {result.detail}"
+        )
+        if step.assignee is not None:
+            board.assign(pk(task), pk(step.assignee), actor=LADDER)
+        return True
 
     @staticmethod
     def _ask_for_run(session: Session, agent: Agent, task: Task, ask: _RunAsk) -> None:
