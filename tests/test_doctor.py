@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlmodel import Session
 
 from workforce.doctor import NOT_FROM_HERE, Probes, examine, report
-from workforce.models import Brief, PlanStatus, Project, Task, TaskStatus
+from workforce.models import Brief, PlanStatus, Project, RunJob, RunStatus, Task, TaskStatus
 from workforce.sandbox.setup import deps_home
 from workforce.workspace.git import GitWorkspace
 
@@ -181,3 +181,27 @@ def test_what_is_not_a_fault_is_not_reported_as_one(engine, ids, tmp_path):
     assert f"OK    Task {waiting.id} is waiting, not stuck: Waiting for the run" in said
     assert "OK    The sandbox: not checked from this container. Run it there: docker" in said
     assert not any("sandbox" in what or "Task" in what for what in wrong(findings))
+
+
+def test_a_check_that_cannot_finish_in_time_is_named(engine, ids, tmp_path):
+    """Seen live: three tasks reached the owner because the test check kept being stopped
+    at 60 seconds, and nobody below him could see why."""
+    with Session(engine) as session:
+        for code in (0, 124, 124):  # lint passes; test keeps being stopped
+            session.add(
+                RunJob(
+                    project_id=ids.project,
+                    name="lint" if code == 0 else "test",
+                    key="k",
+                    command="c",
+                    kind="check",
+                    exit_code=code,
+                    seconds=60,
+                    status=RunStatus.DONE if code == 0 else RunStatus.STOPPED,
+                )
+            )
+        session.flush()
+        said = report(examine(session, probes(tmp_path)))
+    assert "FIX   Demo: the 'test' check keeps being stopped for time" in said
+    assert "raise WORKFORCE_CHECK_TIMEOUT_SECONDS" in said
+    assert "'lint'" not in said

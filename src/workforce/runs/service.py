@@ -41,8 +41,13 @@ class RunError(BoardError):
     """A run that cannot be asked for; the text says why."""
 
 
+_FINISHED = (RunStatus.DONE, RunStatus.STOPPED)
+
+
 def _earlier(session: Session, key: str) -> list[RunJob]:
-    query = select(RunJob).where(RunJob.key == key, RunJob.status == RunStatus.DONE)
+    """Runs of the same thing before this one. Stopped ones are kept: they are what says
+    the work needs more time than it was given."""
+    query = select(RunJob).where(RunJob.key == key, col(RunJob.status).in_(_FINISHED))
     return list(session.exec(query.order_by(col(RunJob.id))))
 
 

@@ -325,6 +325,12 @@ installed for the sandbox, whether the sandbox and installer answer, whether eve
 has a Lead, workers, someone who may run checks, and every blocked task and failed brief
 with how to retry it.
 
+A task sent back again and again with "the project's check 'test' failed (exit code
+124)" means the check ran out of time, not that the work is wrong. Each try is now given
+more time than the last, so `/retry` it once. If it still stops, the check is genuinely
+too slow for this machine: make it faster, or raise `WORKFORCE_CHECK_TIMEOUT_SECONDS` in
+`workforce.env`. The doctor names such a check.
+
 A tool reported as "not found" inside a container (`uv: not found`, `exit 127`) after an
 upgrade means that container's image is older than the code. Every service now shares one
 image, so `docker compose up -d --build` refreshes them all, including `sandbox-setup`.
