@@ -1,5 +1,6 @@
 # Secrets live outside the repository. Override the location with WORKFORCE_SECRETS_DIR.
 x-common: &common
+  image: workforce:local  # one image for every service, so a rebuild reaches them all
   build: .
   env_file: ${WORKFORCE_SECRETS_DIR:-${HOME}/.config/workforce}/workforce.env
   restart: unless-stopped
@@ -26,6 +27,7 @@ services:
   # Where agents' checks run. No secrets, no internet, limited CPU and memory. It sees
   # only the agents' checkouts and the dependencies you installed.
   sandbox:
+    image: workforce:local
     build: .
     command: ["workforce", "sandbox"]
     restart: unless-stopped
@@ -46,6 +48,7 @@ services:
   # Installs a project's dependencies for the sandbox. Has internet but no secrets.
   # Run it yourself:  docker compose run --rm sandbox-setup GymGrowth
   sandbox-setup:
+    image: workforce:local
     build: .
     profiles: ["setup"]
     entrypoint: ["workforce", "sandbox-setup"]
@@ -57,6 +60,7 @@ services:
   # Looks a package up once it is approved, and reinstalls dependencies after you sign the
   # change off. It has internet, so it has no secrets and cannot see agents' checkouts.
   installer:
+    image: workforce:local
     build: .
     command: ["workforce", "installer"]
     restart: unless-stopped
