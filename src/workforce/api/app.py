@@ -19,6 +19,7 @@ from workforce.api.schemas import (
     BriefCreate,
     InboxView,
     Mistake,
+    NewMember,
     QuestionView,
     Reason,
     RoleChange,
@@ -265,9 +266,19 @@ def create_app(
     @app.get(_ADMIN + "/options")
     def admin_options(session: SessionDep) -> dict[str, Any]:
         """What the office's controls can choose from."""
-        members: dict[int | None, int] = {}
-        for agent in session.exec(select(Agent)):
-            members[agent.team_id] = members.get(agent.team_id, 0) + 1
+        role_by_id = {r.id: r for r in session.exec(select(Role))}
+        members: dict[int | None, list[dict[str, Any]]] = {}
+        for agent in session.exec(select(Agent).order_by(col(Agent.id))):
+            role = role_by_id[agent.role_id]
+            members.setdefault(agent.team_id, []).append(
+                {
+                    "id": agent.id,
+                    "name": agent.name,
+                    "role": role.name,
+                    "kind": agent.kind.value,
+                    "reviews": role.can_review,
+                }
+            )
         return {
             "password_set": bool(password),
             "share": round(machine.share(session) * 100),
@@ -285,7 +296,8 @@ def create_app(
                     "retired": t.retired,
                     "paused": t.paused,
                     "project_id": t.project_id,
-                    "members": members.get(t.id, 0),
+                    "members": len(members.get(t.id, [])),
+                    "people": members.get(t.id, []),
                 }
                 for t in session.exec(select(Team).order_by(col(Team.id)))
             ],
@@ -339,6 +351,22 @@ def create_app(
     def rename_team(team_id: int, body: Text, session: SessionDep) -> dict[str, str]:
         team = staffing.rename_team(session, saved, team_id=team_id, name=body.text)
         return {"team": team.name}
+
+    @app.post(_ADMIN + "/teams/{team_id}/members", status_code=201)
+    def add_member(team_id: int, body: NewMember, session: SessionDep) -> dict[str, str]:
+        agent = staffing.add_member(
+            session, saved, team_id=team_id, name=body.name, role_id=body.role_id
+        )
+        return {
+            "name": agent.name,
+            "role": session.get_one(Role, agent.role_id).name,
+            "team": team_or_404(session, team_id).name,
+        }
+
+    @app.post(_ADMIN + "/agents/{agent_id}/remove")
+    def remove_member(agent_id: int, session: SessionDep) -> dict[str, str]:
+        agent = staffing.remove_member(session, saved, agent_id=agent_id)
+        return {"removed": agent.name}
 
     @app.post(_ADMIN + "/teams/{team_id}/{state}")
     def pause_team(team_id: int, state: str, session: SessionDep) -> dict[str, Any]:

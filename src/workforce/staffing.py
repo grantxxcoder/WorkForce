@@ -14,7 +14,17 @@ from sqlmodel import Session, col, select
 
 from workforce.agents.policy import unsupported_tools
 from workforce.board.service import BoardError, NotFoundError
-from workforce.models import Agent, AgentKind, Project, Role, Team, pk
+from workforce.models import (
+    Activity,
+    Agent,
+    AgentKind,
+    Project,
+    Role,
+    Task,
+    TaskStatus,
+    Team,
+    pk,
+)
 from workforce.teams import active_teams, free_name, key_of, rename, team_keyed
 
 MAX_COPIES = 10
@@ -55,6 +65,15 @@ class Overlay:
         data[table] = [*rows, entry]
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(_to_toml(data))
+
+    def drop(self, table: str, name: str) -> None:
+        """Remove the entries of that name from a table."""
+        if self._path is None or not self._path.exists():
+            return
+        data = self.read()
+        if table in data:
+            data[table] = [row for row in data[table] if row["name"] != name]
+            self._path.write_text(_to_toml(data))
 
 
 def _to_toml(data: dict[str, list[dict[str, Any]]]) -> str:
@@ -103,6 +122,12 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         team = team_keyed(session, row["name"])
         if team is not None and team.name != row["shown"] and not team.retired:
             rename(session, pk(team), row["shown"])
+    # Last, so neither the seed file nor the steps above put a removed person back on a team.
+    for row in data.get("removed_agents", []):
+        agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
+        if agent is not None:
+            agent.team_id = None
+            session.add(agent)
 
 
 def copy_team(
@@ -237,6 +262,74 @@ def change_role(
         {"name": role.name, "write_scope": role.write_scope, "allowed_tools": role.allowed_tools},
     )
     return role
+
+
+def add_member(
+    session: Session, overlay: Overlay, *, team_id: int, name: str, role_id: int
+) -> Agent:
+    """Hire a new worker onto a team."""
+    team = session.get(Team, team_id)
+    if team is None:
+        raise NotFoundError(f"Team {team_id} does not exist")
+    if team.retired:
+        raise BoardError(f"{team.name} is retired, so nobody can join it")
+    name = name.strip()
+    if not name:
+        raise BoardError("A new member needs a name")
+    if any(agent.name.lower() == name.lower() for agent in session.exec(select(Agent))):
+        raise BoardError(f"Somebody is already called {name}")
+    role = session.get(Role, role_id)
+    if role is None:
+        raise BoardError(f"Role {role_id} does not exist")
+    count = len(list(session.exec(select(Agent).where(Agent.team_id == team.id))))
+    if count >= team.max_agents:
+        raise BoardError(f"{team.name} is full: it can have at most {team.max_agents} members")
+    agent = Agent(name=name, kind=AgentKind.WORKER, role_id=pk(role), team_id=team.id)
+    session.add(agent)
+    session.flush()
+    overlay.drop("removed_agents", name)
+    overlay.add("agents", {"name": name, "role": role.name, "team": key_of(team)})
+    return agent
+
+
+def remove_member(session: Session, overlay: Overlay, *, agent_id: int) -> Agent:
+    """Take somebody off their team. The person stays on record, so history stays intact."""
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise NotFoundError(f"Agent {agent_id} does not exist")
+    if agent.team_id is None:
+        raise BoardError(f"{agent.name} is not on a team")
+    if agent.kind is AgentKind.LEAD:
+        raise BoardError(f"{agent.name} is the team's Lead, and a Lead cannot be replaced yet")
+    role = session.get(Role, agent.role_id)
+    if role is not None and role.can_review:
+        others = session.exec(select(Agent).where(Agent.team_id == agent.team_id))
+        reviewers = [
+            other
+            for other in others
+            if other.id != agent.id
+            and (r := session.get(Role, other.role_id)) is not None
+            and r.can_review
+        ]
+        if not reviewers:
+            raise BoardError(f"{agent.name} is the only reviewer on the team")
+    open_tasks = [
+        pk(task)
+        for task in session.exec(select(Task).where(Task.assignee_id == agent.id))
+        if task.status not in (TaskStatus.DONE, TaskStatus.CANCELLED)
+    ]
+    if open_tasks:
+        listed = ", ".join(f"#{i}" for i in open_tasks)
+        raise BoardError(
+            f"{agent.name} still has tasks {listed}. Finish, cancel or reassign them first"
+        )
+    if session.get(Activity, agent.id) is not None:
+        raise BoardError(f"{agent.name} is working right now; try again when they have stopped")
+    agent.team_id = None
+    session.add(agent)
+    overlay.drop("agents", agent.name)
+    overlay.add("removed_agents", {"name": agent.name})
+    return agent
 
 
 def crowding_note(session: Session, max_running: int) -> str:

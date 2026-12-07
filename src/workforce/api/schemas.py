@@ -71,6 +71,11 @@ class TeamCopies(BaseModel):
     project_id: int
 
 
+class NewMember(BaseModel):
+    name: str
+    role_id: int
+
+
 class RoleChange(BaseModel):
     write_scope: list[str]
     allowed_tools: list[str]

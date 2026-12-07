@@ -6,10 +6,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from tests.conftest import fresh_seed
 from workforce import staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
 from workforce.chat.commands import OwnerCommands
+from workforce.db import init_db, make_engine
 from workforce.models import (
+    Activity,
     Agent,
     AgentKind,
     CoachDrill,
@@ -20,6 +23,8 @@ from workforce.models import (
     Retraining,
     RetrainingStatus,
     Role,
+    Task,
+    TaskStatus,
     Team,
 )
 from workforce.seed import seed
@@ -364,3 +369,150 @@ def test_one_agent_can_be_put_on_a_model_of_its_own(api, engine, ids, saved):
 
     assert api.post(url, json={"text": ""}, headers=KEY).json()["model"] == role_model
     assert model_of(ids.ada) == (role_model, False)
+
+
+# ---- adding and removing team members -------------------------------------------------------
+def role_id(engine, name):
+    with Session(engine) as session:
+        return session.exec(select(Role).where(Role.name == name)).one().id
+
+
+def hire(api, team_id, name, role):
+    return api.post(
+        f"/office/admin/teams/{team_id}/members",
+        json={"name": name, "role_id": role},
+        headers=KEY,
+    )
+
+
+def fresh_database(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
+    init_db(engine)
+    with Session(engine) as session:
+        seed(session, fresh_seed())
+        session.commit()
+    return engine
+
+
+def test_a_new_member_joins_the_team_and_survives_a_fresh_seed(api, engine, ids, saved, tmp_path):
+    engineer = role_id(engine, "Engineer")
+    reply = hire(api, ids.beta, "Dot", engineer)
+
+    assert reply.status_code == 201
+    assert reply.json() == {"name": "Dot", "role": "Engineer", "team": "Beta"}
+    options = api.get("/office/admin/options").json()
+    beta = next(t for t in options["teams"] if t["id"] == ids.beta)
+    assert beta["members"] == 2
+    dot = next(p for p in beta["people"] if p["name"] == "Dot")
+    assert (dot["role"], dot["kind"], dot["reviews"]) == ("Engineer", "worker", False)
+
+    other = fresh_database(tmp_path)
+    with Session(other) as session:
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        session.commit()
+        dot = session.exec(select(Agent).where(Agent.name == "Dot")).one()
+        assert dot.kind is AgentKind.WORKER and dot.team_id == ids.beta
+    other.dispose()
+
+
+def test_a_member_can_be_taken_off_a_team_and_stays_off_after_a_reseed(
+    api, engine, ids, saved, tmp_path
+):
+    reply = api.post(f"/office/admin/agents/{ids.bo}/remove", headers=KEY)
+
+    assert reply.status_code == 200 and reply.json() == {"removed": "Bo"}
+    with Session(engine) as session:
+        assert session.get_one(Agent, ids.bo).team_id is None  # still on record
+    assert "removed_agents" in tomllib.loads(saved.read_text())
+
+    other = fresh_database(tmp_path)
+    with Session(other) as session:
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        session.commit()
+        assert session.get_one(Agent, ids.bo).team_id is None
+    other.dispose()
+
+    # A removed person keeps their name on record, so it cannot be used again.
+    assert hire(api, ids.alpha, "bo", role_id(engine, "Engineer")).status_code == 409
+    assert hire(api, ids.beta, "Dot", role_id(engine, "Engineer")).status_code == 201
+
+
+def test_a_removed_name_that_is_hired_again_is_not_removed_by_the_saved_file(engine, ids, saved):
+    overlay = staffing.Overlay(saved)
+    with Session(engine) as session:
+        staffing.add_member(
+            session, overlay, team_id=ids.beta, name="Dot", role_id=role_id(engine, "Engineer")
+        )
+        dot = session.exec(select(Agent).where(Agent.name == "Dot")).one()
+        staffing.remove_member(session, overlay, agent_id=dot.id)
+        dot.name = "Dot-old"  # the name is free again for a new person
+        session.add(dot)
+        staffing.add_member(
+            session, overlay, team_id=ids.beta, name="Dot", role_id=role_id(engine, "Engineer")
+        )
+        saved_now = overlay.read()
+        assert [row["name"] for row in saved_now.get("removed_agents", [])] == []
+        assert "Dot" in [row["name"] for row in saved_now["agents"]]
+
+
+def refused(api, url, body=None):
+    reply = api.post(url, json=body, headers=KEY)
+    assert reply.status_code == 409
+    return reply.json()["detail"]
+
+
+def test_a_lead_cannot_be_removed(api, ids):
+    assert "Lead" in refused(api, f"/office/admin/agents/{ids.lena}/remove")
+
+
+def test_the_only_reviewer_of_a_team_cannot_be_removed(api, ids):
+    assert "only reviewer" in refused(api, f"/office/admin/agents/{ids.quinn}/remove")
+
+
+def test_somebody_with_open_tasks_cannot_be_removed_until_they_are_done(api, engine, ids):
+    with Session(engine) as session:
+        for status in (TaskStatus.IN_PROGRESS, TaskStatus.DONE):
+            session.add(
+                Task(
+                    project_id=ids.project,
+                    team_id=ids.alpha,
+                    title="t",
+                    status=status,
+                    assignee_id=ids.ada,
+                    created_by="test",
+                )
+            )
+        session.commit()
+        open_id = session.exec(select(Task).where(Task.status == TaskStatus.IN_PROGRESS)).one().id
+
+    message = refused(api, f"/office/admin/agents/{ids.ada}/remove")
+    assert f"#{open_id}" in message and "reassign" in message
+    with Session(engine) as session:
+        assert session.get_one(Agent, ids.ada).team_id == ids.alpha
+
+
+def test_somebody_who_is_running_or_has_no_team_cannot_be_removed(api, engine, ids):
+    with Session(engine) as session:
+        session.add(Activity(agent_id=ids.bo, about="working"))
+        session.commit()
+    assert "working right now" in refused(api, f"/office/admin/agents/{ids.bo}/remove")
+    assert "not on a team" in refused(api, f"/office/admin/agents/{ids.cap}/remove")
+
+
+def test_a_new_member_needs_a_free_name_a_real_role_and_room(api, engine, ids):
+    engineer = role_id(engine, "Engineer")
+    url = f"/office/admin/teams/{ids.alpha}/members"
+    assert "name" in refused(api, url, {"name": "  ", "role_id": engineer})
+    assert "already called" in refused(api, url, {"name": "ADA", "role_id": engineer})
+    assert "does not exist" in refused(api, url, {"name": "Dot", "role_id": 999})
+
+    assert hire(api, ids.alpha, "Dot", engineer).status_code == 201  # Alpha now has 5 of 5
+    assert "full" in refused(api, url, {"name": "Eve", "role_id": engineer})
+
+    with Session(engine) as session:
+        session.get_one(Team, ids.beta).retired = True
+        session.commit()
+    beta_url = f"/office/admin/teams/{ids.beta}/members"
+    assert "retired" in refused(api, beta_url, {"name": "Eve", "role_id": engineer})
+    assert hire(api, 999, "Eve", engineer).status_code == 404
+    assert api.post(url, json={"name": "Eve", "role_id": engineer}).status_code == 401
