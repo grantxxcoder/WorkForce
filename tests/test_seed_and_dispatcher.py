@@ -85,6 +85,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
         for column in ("paused", "theme", "retired", "key"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
+        connection.exec_driver_sql("ALTER TABLE task DROP COLUMN files")
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN config_editor")
@@ -153,6 +154,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN key")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
+        connection.exec_driver_sql("ALTER TABLE task DROP COLUMN files")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         connection.exec_driver_sql("ALTER TABLE chatmessage DROP COLUMN agent_id")
@@ -268,6 +270,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
         run("ALTER TABLE team DROP COLUMN key")
         run("ALTER TABLE agent DROP COLUMN model")
+        run("ALTER TABLE task DROP COLUMN files")
         run("ALTER TABLE packagerequest DROP COLUMN ecosystem")
         run("ALTER TABLE role DROP COLUMN web_domains")
         run("ALTER TABLE chatmessage DROP COLUMN agent_id")

@@ -294,6 +294,22 @@ A team's room is called whatever you like. In the office: **Actions**, **Teams**
 - Removing a team frees its name. The removed team is kept as "Name (removed)" and gets
   its name back when you bring it back, if nothing else has taken it.
 
+## Who gets a task
+
+Code decides, from the files the task will change.
+
+- A Lead plans by what must change: each task lists its files. Naming a person is only
+  a preference.
+- The task goes to someone whose limits cover every file. If the Lead's choice cannot
+  change them, it goes to someone who can, the least busy first.
+- If no one person may change them all, the task is split, each part with the files its
+  owner may change.
+- If a file is outside everyone's limits, the plan goes back to the Lead once with the
+  reason. Only if the second plan also fails do you hear about it.
+
+So a task can no longer reach someone who is not allowed to do it. To let a role change
+more, widen its files in the office under **Roles**.
+
 ## Who has a name
 
 Only the Captain and the Leads have names. Everyone else is known by their role, in the

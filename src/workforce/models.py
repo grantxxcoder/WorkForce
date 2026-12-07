@@ -133,6 +133,8 @@ class Task(SQLModel, table=True):
     created_by: str
     urgent: bool = False  # an error report: starts before other waiting work
     brief_id: int | None = Field(default=None, foreign_key="brief.id")
+    # The files the Lead said this task changes; the task was routed by them.
+    files: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     summary: str = ""  # what the assignee reported on its latest run
     review_rounds: int = 0
     branch: str | None = None
