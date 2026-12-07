@@ -173,6 +173,8 @@ html, body {
 
 .members { margin: 0; padding: 0; list-style: none; }
 .members li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.members .project { flex-basis: 100%; font-size: 12px; opacity: 0.8; }
+.members li { flex-wrap: wrap; }
 .members button {
   padding: 0;
   border: 0;

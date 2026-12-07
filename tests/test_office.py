@@ -8,7 +8,7 @@ from sqlmodel import Session
 
 from workforce.api.app import create_app
 from workforce.board.service import Board
-from workforce.models import Activity, Team, Transcript
+from workforce.models import Activity, Team, TeamType, Transcript
 from workforce.models import TaskStatus as S
 from workforce.office import THEMES, describe_job, office_state
 
@@ -20,6 +20,18 @@ def api(engine) -> TestClient:
 
 def agent_in(state: dict, name: str) -> dict:
     return next(a for room in state["rooms"] for a in room["agents"] if a["name"] == name)
+
+
+def test_members_show_their_teams_project_and_others_have_none(engine):
+    with Session(engine) as session:
+        session.add(Team(name="Empty", type=TeamType.CODE, project_id=1))
+        session.commit()
+        state = office_state(session)
+    assert agent_in(state, "Engineer 1")["project"] == "Demo"
+    assert agent_in(state, "Engineer 1")["project"] == agent_in(state, "Lena")["project"]
+    assert agent_in(state, "Cap")["project"] is None
+    empty = next(room for room in state["rooms"] if room["name"] == "Empty")
+    assert empty["agents"] == []
 
 
 def give_task(session: Session, ids, agent: int, title: str, *statuses: S) -> int:
@@ -143,6 +155,7 @@ def test_the_office_page_and_its_files_are_served(api):
     assert "[ONLINE]" in script and "[OFFLINE]" in script
     assert "class WallBoard" in script and "boardRoomId" in script
     assert all(theme in script for theme in THEMES)
+    assert "No project" in script and "No one is in this room yet." in script
     furniture = api.get("/office/static/props.js").text
     for prop in (
         "sofa",

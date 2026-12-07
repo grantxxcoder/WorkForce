@@ -16,6 +16,7 @@ from workforce.models import (
     Directive,
     Incident,
     IncidentStatus,
+    Project,
     Retraining,
     RetrainingStatus,
     Role,
@@ -196,9 +197,19 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         )
     )
 
+    project_of = {
+        team_id: name
+        for team_id, name in session.exec(
+            select(Team.id, Project.name).join(Project, col(Project.id) == col(Team.project_id))
+        )
+    }
+
     def members(team_id: int | None) -> list[dict[str, Any]]:
         return [
-            _agent_view(session, agent, role, activity.get(agent.id or 0))
+            {
+                **_agent_view(session, agent, role, activity.get(agent.id or 0)),
+                "project": project_of.get(agent.team_id) if agent.team_id is not None else None,
+            }
             for agent, role in people
             if agent.team_id == team_id
         ]
