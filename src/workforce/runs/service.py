@@ -26,7 +26,7 @@ from workforce.models import (
 )
 from workforce.runs import scheduler
 from workforce.sandbox.client import ARGS, Checks
-from workforce.sandbox.server import RunResult
+from workforce.sandbox.server import MAX_SECONDS, RunResult
 
 FACTORY = "The factory"
 MAX_REFUSALS = 3  # after this many, the agent must stop asking and take it to its Lead
@@ -78,7 +78,7 @@ def submit_check(session: Session, checks: Checks, cwd: Path, name: str) -> RunJ
         size=scheduler.QUICK,  # an agent is waiting: checks always take the quick lane
         estimate_seconds=guess.seconds,
         guessed=guess.guessed,
-        limit_seconds=scheduler.limit_for(guess.seconds),
+        limit_seconds=scheduler.limit_for(guess.seconds, checks.timeout_seconds),
         cores=1,
         memory_gb=min(guess.memory_gb, allowed.memory_gb),
     )
@@ -173,7 +173,7 @@ def request_experiment(
         size=size,
         estimate_seconds=guess.seconds,
         guessed=guess.guessed,
-        limit_seconds=scheduler.limit_for(guess.seconds),
+        limit_seconds=scheduler.limit_for(guess.seconds, MAX_SECONDS),
         cores=max(1, cores),
         memory_gb=memory,
         urgent=task.urgent,
@@ -209,7 +209,13 @@ def finished(session: Session, job: RunJob, result: RunResult, *, kept: str = ""
     job.exit_code, job.output = result.exit_code, result.output
     job.seconds, job.peak_memory_gb = result.seconds, result.peak_memory_gb
     job.finished_at, job.kept = utcnow(), kept
-    if result.timed_out:
+    if result.timed_out and job.limit_seconds < 2 * job.estimate_seconds:
+        job.detail = (
+            f"stopped at {_span(job.limit_seconds)}, the longest a check may run here. It "
+            "cannot finish in that, so it has to be made faster, or the limit raised with "
+            "WORKFORCE_CHECK_TIMEOUT_SECONDS. Nobody below the owner can change that."
+        )
+    elif result.timed_out:
         job.detail = f"stopped at its limit of {_span(job.limit_seconds)}, twice its estimate"
     elif result.over_memory:
         job.detail = f"stopped: it used more than its {job.memory_gb:g} GB of memory"

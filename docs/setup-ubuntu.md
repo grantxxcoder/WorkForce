@@ -326,10 +326,15 @@ has a Lead, workers, someone who may run checks, and every blocked task and fail
 with how to retry it.
 
 A task sent back again and again with "the project's check 'test' failed (exit code
-124)" means the check ran out of time, not that the work is wrong. Each try is now given
-more time than the last, so `/retry` it once. If it still stops, the check is genuinely
-too slow for this machine: make it faster, or raise `WORKFORCE_CHECK_TIMEOUT_SECONDS` in
-`workforce.env`. The doctor names such a check.
+124)" means the check ran out of time, not that the work is wrong. Each try is given more
+time than the last, up to `WORKFORCE_CHECK_TIMEOUT_SECONDS` (600), and the run then says
+plainly that the check cannot finish in that. At that point the check really is too slow
+for this machine: make it faster, raise that setting, or take it off the project's list
+and let GitHub run it (see "The pull request's own checks"). The doctor names such a check.
+
+A whole test suite is often the one that cannot finish here. Since GitHub runs it on
+every pull request anyway, the usual answer is to leave `test` out of the project's
+checks in `config/seed.toml` and keep only the fast ones, such as lint and types.
 
 A tool reported as "not found" inside a container (`uv: not found`, `exit 127`) after an
 upgrade means that container's image is older than the code. Every service now shares one
