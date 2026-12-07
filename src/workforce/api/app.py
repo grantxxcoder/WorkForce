@@ -34,7 +34,7 @@ from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.db import session_scope
 from workforce.github.client import GitHubClient
-from workforce.labels import agent_label
+from workforce.labels import agent_label, shown_name
 from workforce.models import (
     Agent,
     Brief,
@@ -274,6 +274,7 @@ def create_app(
                 {
                     "id": agent.id,
                     "name": agent.name,
+                    "shown": shown_name(agent, role),
                     "role": role.name,
                     "kind": agent.kind.value,
                     "reviews": role.can_review,
@@ -308,6 +309,7 @@ def create_app(
                     "write_scope": r.write_scope,
                     "allowed_tools": r.allowed_tools,
                     "model": r.model,
+                    "hireable": r.id not in staffing.held_by_named(session),
                 }
                 for r in session.exec(select(Role).order_by(col(Role.name)))
             ],
@@ -357,9 +359,11 @@ def create_app(
         agent = staffing.add_member(
             session, saved, team_id=team_id, name=body.name, role_id=body.role_id
         )
+        role = session.get_one(Role, agent.role_id)
         return {
             "name": agent.name,
-            "role": session.get_one(Role, agent.role_id).name,
+            "shown": shown_name(agent, role),
+            "role": role.name,
             "team": team_or_404(session, team_id).name,
         }
 

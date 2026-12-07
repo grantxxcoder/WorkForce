@@ -1,11 +1,13 @@
 """Changing things from the office: the password, copying teams, roles, quick actions."""
 
 import tomllib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+import workforce
 from tests.conftest import fresh_seed
 from workforce import staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
@@ -399,7 +401,12 @@ def test_a_new_member_joins_the_team_and_survives_a_fresh_seed(api, engine, ids,
     reply = hire(api, ids.beta, "Dot", engineer)
 
     assert reply.status_code == 201
-    assert reply.json() == {"name": "Dot", "role": "Engineer", "team": "Beta"}
+    assert reply.json() == {
+        "name": "Dot",
+        "shown": "Engineer 2",
+        "role": "Engineer",
+        "team": "Beta",
+    }
     options = api.get("/office/admin/options").json()
     beta = next(t for t in options["teams"] if t["id"] == ids.beta)
     assert beta["members"] == 2
@@ -499,10 +506,9 @@ def test_somebody_who_is_running_or_has_no_team_cannot_be_removed(api, engine, i
     assert "not on a team" in refused(api, f"/office/admin/agents/{ids.cap}/remove")
 
 
-def test_a_new_member_needs_a_free_name_a_real_role_and_room(api, engine, ids):
+def test_a_new_member_needs_a_free_name_if_given_a_real_role_and_room(api, engine, ids):
     engineer = role_id(engine, "Engineer")
     url = f"/office/admin/teams/{ids.alpha}/members"
-    assert "name" in refused(api, url, {"name": "  ", "role_id": engineer})
     assert "already called" in refused(api, url, {"name": "ADA", "role_id": engineer})
     assert "does not exist" in refused(api, url, {"name": "Dot", "role_id": 999})
 
@@ -516,3 +522,43 @@ def test_a_new_member_needs_a_free_name_a_real_role_and_room(api, engine, ids):
     assert "retired" in refused(api, beta_url, {"name": "Eve", "role_id": engineer})
     assert hire(api, 999, "Eve", engineer).status_code == 404
     assert api.post(url, json={"name": "Eve", "role_id": engineer}).status_code == 401
+
+
+def test_a_new_member_needs_no_name_and_is_shown_by_role(api, engine, ids):
+    reply = hire_by_role(api, ids.beta, role_id(engine, "Engineer"))
+
+    assert reply.status_code == 201
+    assert reply.json()["shown"].startswith("Engineer")  # the internal name stays hidden
+    with Session(engine) as session:
+        assert session.exec(select(Agent).where(Agent.name == reply.json()["name"])).one()
+
+
+def test_the_team_list_names_people_the_way_the_office_does(api, ids):
+    options = api.get("/office/admin/options").json()
+    alpha = next(t for t in options["teams"] if t["id"] == ids.alpha)
+
+    shown = {p["kind"]: p["shown"] for p in alpha["people"]}
+    assert shown["lead"] == "Lena"  # Leads keep their names
+    assert all(p["shown"] != p["name"] for p in alpha["people"] if p["kind"] == "worker")
+
+
+def test_only_worker_roles_can_be_hired_onto_a_team(api, engine, ids):
+    options = api.get("/office/admin/options").json()
+    hireable = {r["name"]: r["hireable"] for r in options["roles"]}
+
+    assert hireable["Engineer"] and not hireable["Lead"]
+    lead_role = role_id(engine, "Lead")
+    assert "not a role" in refused(
+        api, f"/office/admin/teams/{ids.beta}/members", {"role_id": lead_role}
+    )
+
+
+def test_the_admin_screen_reads_the_fields_the_api_sends():
+    """The screen and the API were once built apart and disagreed; keep them in step."""
+    script = (Path(workforce.__file__).parent / "office_static" / "admin.js").read_text()
+    for field in ("team.people", "member.shown", "role.hireable", "reply.shown"):
+        assert field in script
+
+
+def hire_by_role(api, team_id, role):
+    return api.post(f"/office/admin/teams/{team_id}/members", json={"role_id": role}, headers=KEY)

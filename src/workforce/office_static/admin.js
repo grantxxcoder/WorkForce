@@ -150,18 +150,17 @@ const VIEWS = {
   async teams({ confirm, rename } = {}) {
     const options = await get("/office/admin/options");
     const live = options.teams.filter((team) => !team.retired);
-    const people = (team) => (Array.isArray(team.members) ? team.members : []);
-    const count = (team) => (Array.isArray(team.members) ? team.members.length : team.members);
-    const isLead = (member) => member.is_lead === true || member.kind === "lead" || member.role === "Lead";
+    const people = (team) => team.people || [];
+    const count = (team) => team.members;
+    const isLead = (member) => member.kind === "lead";
     const roster = (team) => `
       <ul class="people">${people(team).map((member) => `
-        <li><span>${escapeHtml(member.name)} <span class="role">${escapeHtml(member.role)}</span></span>
-          ${isLead(member) ? "" : `<button type="button" data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.name)}" data-team="${escapeHtml(team.name)}">Remove</button>`}</li>`).join("")}
+        <li><span>${escapeHtml(member.shown)}${isLead(member) ? ` <span class="role">${escapeHtml(member.role)}</span>` : ""}</span>
+          ${isLead(member) ? "" : `<button type="button" data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.shown)}" data-team="${escapeHtml(team.name)}">Remove</button>`}</li>`).join("")}
       </ul>
       <form data-form="add-member" data-id="${team.id}">
-        <input name="name" maxlength="40" placeholder="Name" aria-label="Name of the new member of ${escapeHtml(team.name)}" required>
         <select name="role" aria-label="Role of the new member">
-          ${options.roles.map((role) => `<option value="${role.id}">${escapeHtml(role.name)}</option>`).join("")}
+          ${options.roles.filter((role) => role.hireable).map((role) => `<option value="${role.id}">${escapeHtml(role.name)}</option>`).join("")}
         </select>
         <button type="submit">Add member</button>
       </form>`;
@@ -485,9 +484,8 @@ const FORMS = {
   },
   "add-member": (data, form) => {
     view = { name: "teams" };
-    const name = data.get("name").trim();
     return send(`/office/admin/teams/${form.dataset.id}/members`,
-      { name, role_id: Number(data.get("role")) }, (reply) => `${reply.name || name} joined the team.`);
+      { role_id: Number(data.get("role")) }, (reply) => `${reply.shown} joined ${reply.team}.`);
   },
   answer: (data, form) => send(`/questions/${form.dataset.id}/answer`, { text: data.get("text").trim() }, () => "Answer sent."),
   changes: (data, form) => {
