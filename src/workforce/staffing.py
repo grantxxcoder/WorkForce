@@ -16,7 +16,7 @@ from sqlmodel import Session, col, select
 from workforce.agents.policy import unsupported_tools
 from workforce.board.service import BoardError, NotFoundError
 from workforce.models import Agent, AgentKind, Project, Role, Team, pk
-from workforce.teams import active_teams
+from workforce.teams import active_teams, free_name, key_of, rename, team_keyed
 
 MAX_COPIES = 10
 _NAME_LIST = """
@@ -91,10 +91,14 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
             role.write_scope, role.allowed_tools = change["write_scope"], change["allowed_tools"]
             session.add(role)
     for row in data.get("retired", []):
-        team = session.exec(select(Team).where(Team.name == row["name"])).first()
+        team = team_keyed(session, row["name"])
         if team is not None:
             team.retired = bool(row["retired"])
             session.add(team)
+    for row in data.get("renamed", []):
+        team = team_keyed(session, row["name"])
+        if team is not None and team.name != row["shown"] and not team.retired:
+            rename(session, pk(team), row["shown"])
 
 
 def copy_team(
@@ -113,15 +117,24 @@ def copy_team(
     if not members:
         raise BoardError(f"{template.name} has nobody in it to copy")
     roles = {pk(role): role.name for role in session.exec(select(Role))}
-    taken_teams = {team.name.lower() for team in session.exec(select(Team))}
+    # A removed team's name is free again; its key, which the saved file uses, never is.
+    taken_teams = {team.name.lower() for team in active_teams(session)}
+    taken_keys = {key_of(team).lower() for team in session.exec(select(Team))}
     taken_names = {agent.name.lower() for agent in session.exec(select(Agent))}
     stem = re.sub(r"\s*\d+$", "", template.name)
     made, number = [], 1
     for _ in range(count):
         while f"{stem} {number}".lower() in taken_teams:
             number += 1
+        room = free_name(session, f"{stem} {number}")
+        key, extra = room, 1
+        while key.lower() in taken_keys:
+            extra += 1
+            key = f"{room} #{extra}"
+        taken_keys.add(key.lower())
         team = Team(
-            name=f"{stem} {number}",
+            name=room,
+            key=key,
             type=template.type,
             project_id=pk(project),
             max_agents=template.max_agents,
@@ -133,7 +146,7 @@ def copy_team(
         overlay.add(
             "teams",
             {
-                "name": team.name,
+                "name": key,
                 "type": team.type.value,
                 "project": project.name,
                 "max_agents": team.max_agents,
@@ -153,7 +166,7 @@ def copy_team(
                     team_id=team.id,
                 )
             )
-            entry = {"name": name, "role": roles[member.role_id], "team": team.name}
+            entry = {"name": name, "role": roles[member.role_id], "team": key}
             overlay.add(
                 "agents",
                 {**entry, "kind": member.kind.value, "personality": personality} if lead else entry,
@@ -174,7 +187,13 @@ def _free_name(taken: set[str]) -> str:
 
 
 def remember_retired(overlay: Overlay, team: Team) -> None:
-    overlay.add("retired", {"name": team.name, "retired": team.retired})
+    overlay.add("retired", {"name": key_of(team), "retired": team.retired})
+
+
+def rename_team(session: Session, overlay: Overlay, *, team_id: int, name: str) -> Team:
+    team = rename(session, team_id, name)
+    overlay.add("renamed", {"name": key_of(team), "shown": team.name})
+    return team
 
 
 def change_role(

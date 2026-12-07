@@ -332,6 +332,11 @@ def create_app(
         staffing.remember_retired(saved, team)
         return {"team": team.name}
 
+    @app.post(_ADMIN + "/teams/{team_id}/rename")
+    def rename_team(team_id: int, body: Text, session: SessionDep) -> dict[str, str]:
+        team = staffing.rename_team(session, saved, team_id=team_id, name=body.text)
+        return {"team": team.name}
+
     @app.post(_ADMIN + "/teams/{team_id}/{state}")
     def pause_team(team_id: int, state: str, session: SessionDep) -> dict[str, Any]:
         if state not in ("pause", "resume"):
