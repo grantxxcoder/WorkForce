@@ -342,6 +342,10 @@ html, body {
 #admin div.card { grid-template-columns: 1fr 1fr; }
 #admin div.card p { grid-column: 1 / -1; }
 #admin .confirm { border-color: var(--blocked); }
+#admin details { margin-bottom: 6px; }
+#admin summary { padding: 6px 0; cursor: pointer; font-weight: 600; }
+#admin div.card.rule { grid-template-columns: 1fr auto; align-items: start; }
+#admin div.card.rule p { grid-column: auto; }
 #admin .plain { margin: 0; padding-left: 18px; }
 #admin .plain li { margin-bottom: 6px; }
 #admin code { font: 12px var(--mono); color: #7cc4ff; }

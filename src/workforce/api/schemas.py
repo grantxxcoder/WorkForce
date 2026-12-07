@@ -73,3 +73,8 @@ class TeamCopies(BaseModel):
 class RoleChange(BaseModel):
     write_scope: list[str]
     allowed_tools: list[str]
+
+
+class Mistake(BaseModel):
+    role: str
+    text: str

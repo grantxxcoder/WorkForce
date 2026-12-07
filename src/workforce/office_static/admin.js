@@ -82,6 +82,7 @@ const VIEWS = {
   async home() {
     const inbox = await get("/inbox");
     const waiting = inbox.questions.length + inbox.awaiting_signoff.length + inbox.blocked.length;
+    const stuck = (await get("/office/admin/training")).needs_you.length;
     return `
       <h2>Actions</h2>
       ${flash()}
@@ -90,6 +91,7 @@ const VIEWS = {
         <button type="button" data-go="waiting">Waiting on you${waiting ? ` <b>${waiting}</b>` : ""}</button>
         <button type="button" data-go="teams">Teams</button>
         <button type="button" data-go="roles">Roles</button>
+        <button type="button" data-go="training">Training${stuck ? ` <b>${stuck}</b>` : ""}</button>
         <button type="button" data-go="machine">Machine share</button>
         <button type="button" data-go="runs">Runs</button>
         <button type="button" data-go="info">What can I do here?</button>
@@ -197,6 +199,56 @@ const VIEWS = {
       <p class="role">Everyone with this role gets the change from their next job. Secrets files and protected files stay off limits whatever is written here.</p>`;
   },
 
+  async training({ role, confirm } = {}) {
+    const data = await get("/office/admin/training");
+    const fitness = data.fitness;
+    const when = fitness && new Date(fitness.at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const needs = data.needs_you.map((item) => `
+      <form class="card" data-form="retrain" data-id="${item.id}">
+        <p><b>${escapeHtml(item.who)}</b> failed &ldquo;${escapeHtml(item.drill)}&rdquo; ${item.rounds} times</p>
+        <p class="role">${escapeHtml(item.why)}</p>
+        <textarea name="text" rows="2" aria-label="A condition to add to the role" placeholder="Add a condition to the role (optional)"></textarea>
+        <button type="submit">Retrain</button>
+        <button type="button" data-do="drill-remove" data-id="${item.drill_id}" data-name="${escapeHtml(item.drill)}">Remove this drill</button>
+      </form>`);
+    const lessons = data.lessons.map((group) => `
+      <details><summary>${escapeHtml(group.role)} <span class="role">${group.rules.length}</span></summary>
+        ${group.rules.map((rule) => `
+          <div class="card rule"><p>${escapeHtml(rule.text)}</p>
+            <button type="button" data-do="lesson-remove" data-id="${rule.id}">Remove</button></div>`).join("")}
+      </details>`);
+    const busy = [
+      data.retraining ? `${data.retraining} retraining` : "",
+      data.waiting ? `${data.waiting} waiting for the Coach` : "",
+    ].filter(Boolean).join(", ");
+    return `
+      ${back}<h2>Training</h2>${flash()}
+      ${fitness
+        ? `<p class="role">Fitness: ${fitness.passed} of ${fitness.total} drills passing. Last run ${when}.</p>`
+        : `<p class="role">The fitness test has not been run yet.</p>`}
+      ${confirm ? `<div class="card confirm"><p>${escapeHtml(confirm.text)}</p>
+        <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
+        <button type="button" data-go="training">No</button></div>` : ""}
+      <h3>Needs you</h3>
+      ${needs.join("") || `<p class="none">Nobody is stuck.</p>`}
+      <h3>Report a mistake</h3>
+      <form data-form="mistake">
+        <label>Who <select name="role">
+          ${data.roles.map((name) => `<option ${name === role ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+        </select></label>
+        <label>What went wrong <textarea name="text" rows="3" required></textarea></label>
+        <button type="submit">Send to the Coach</button>
+      </form>
+      <h3>Set a standard</h3>
+      <form data-form="standard">
+        <label>A rule everyone follows <textarea name="text" rows="2" required></textarea></label>
+        <button type="submit">Set</button>
+      </form>
+      <h3>Lessons</h3>
+      ${lessons.join("") || `<p class="none">No lessons have been added to any role.</p>`}
+      <p class="role">${busy ? `In progress: ${busy}. ` : ""}The Training Room's board shows each one.</p>`;
+  },
+
   async machine({ confirm } = {}) {
     const options = await get("/office/admin/options");
     const box = office?.factory?.machine;
@@ -236,6 +288,7 @@ const VIEWS = {
         <li><b>Actions</b> (bottom bar): send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; pause, remove or bring back a team.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
+        <li><b>Training:</b> see who is stuck and retrain them, report a mistake, set a standard, remove a lesson or a drill.</li>
         <li><b>Machine share:</b> how much of the machine agents' runs may use.</li>
         <li><b>Runs:</b> move a waiting run to the front, or cancel it.</li>
         <li><b>Right-click</b> an agent, a room, a crate or the factory gauge for the actions that fit it.</li>
@@ -303,6 +356,18 @@ const ACTIONS = {
     view = { name: "machine" };
     return send("/office/admin/machine", { text: `${percent}%` }, (reply) => `Agents' runs may now use ${reply.share}% of the machine.`);
   },
+  "drill-remove": ({ id, name }) => show({ name: "training", confirm: {
+    text: `Remove the drill "${name}"? Nobody will be asked to take it again. Past results are kept.`,
+    action: "drill-remove-sure", data: { id } } }),
+  "drill-remove-sure": ({ id }) => {
+    view = { name: "training" };
+    return send(`/office/admin/training/drills/${id}/remove`, {}, (reply) => `Removed the drill "${reply.drill}".`);
+  },
+  "lesson-remove": ({ id }) => send(`/office/admin/training/lessons/${id}/remove`, {}, () => "Lesson removed."),
+  "standard-sure": ({ text }) => {
+    view = { name: "training" };
+    return send("/office/admin/training/standard", { text }, () => "Passed to the Coach. One agent per role will retrain.");
+  },
   "run-first": ({ id }) => send(`/office/admin/runs/${id}/first`, {}, () => `Run ${id} goes next.`),
   "run-cancel": ({ id }) => send(`/office/admin/runs/${id}/cancel`, {}, () => `Run ${id} cancelled.`),
 };
@@ -350,6 +415,13 @@ const FORMS = {
     write_scope: data.get("scope").split("\n").map((line) => line.trim()).filter(Boolean),
     allowed_tools: data.getAll("tool"),
   }, (reply) => `${reply.name} saved.`),
+  retrain: (data, form) => send(`/office/admin/training/retrain/${form.dataset.id}`,
+    { text: data.get("text").trim() }, (reply) => `${reply.who} will take the drill again.`),
+  mistake: (data) => send("/office/admin/training/incident",
+    { role: data.get("role"), text: data.get("text").trim() }, () => "Sent to the Coach."),
+  standard: (data) => show({ name: "training", confirm: {
+    text: "Set this standard? One agent in each role retrains on it, a few cents per role.",
+    action: "standard-sure", data: { text: data.get("text").trim() } } }),
   machine: (data) => {
     const percent = Number(data.get("percent"));
     return percent >= 100 ? show({ name: "machine", confirm: true }) : ACTIONS.share({ percent });
@@ -398,10 +470,18 @@ function menuFor({ kind, id }) {
     : [{ label: "New request to the Captain", run: () => open("request") }]);
   if (kind === "agent") {
     const room = rooms.find((candidate) => candidate.agents.some((agent) => agent.id === id));
-    return [...forTeam(room), { label: "Roles and limits", run: () => open("roles") }, details];
+    const agent = room?.agents.find((candidate) => candidate.id === id);
+    if (room?.id === "training") return [{ label: "Training", run: () => open("training") }, details];
+    return [
+      ...forTeam(room),
+      { label: "Report a mistake", run: () => open("training", { role: agent?.role }) },
+      { label: "Roles and limits", run: () => open("roles") },
+      details,
+    ];
   }
   if (kind === "room" || kind === "board") {
     const room = rooms.find((candidate) => candidate.id === id);
+    if (id === "training") return [{ label: "Training", run: () => open("training") }, details];
     return [...forTeam(room), { label: "Waiting on you", run: () => open("waiting") }, details];
   }
   if (kind === "run") {

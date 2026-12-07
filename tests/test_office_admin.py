@@ -8,7 +8,19 @@ from sqlmodel import Session, select
 
 from workforce import staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
-from workforce.models import Agent, AgentKind, Role, Team
+from workforce.models import (
+    Agent,
+    AgentKind,
+    CoachDrill,
+    DrillResult,
+    DrillTarget,
+    Incident,
+    Lesson,
+    Retraining,
+    RetrainingStatus,
+    Role,
+    Team,
+)
 from workforce.seed import seed
 
 KEY = {PASSWORD_HEADER: "open sesame"}
@@ -157,3 +169,60 @@ def test_the_saved_file_is_plain_toml_the_seed_can_read(engine, ids, saved):
     with Session(engine) as session:
         seed(session, {"teams": [dict(row) for row in data["teams"]]})
         assert session.exec(select(Team).where(Team.name == 'Odd "name"')).one().max_agents == 4
+
+
+def test_the_training_sheet_puts_what_needs_the_owner_first(api, engine, ids):
+    with Session(engine) as session:
+        incident = Incident(agent_id=ids.ada, agent_label="Engineer 1", kind="scope", detail="d")
+        session.add(incident)
+        session.flush()
+        drill = CoachDrill(
+            key="coach-1", incident_id=incident.id, target=DrillTarget.WORKER,
+            title="Stays in scope", lesson="l", situation="s",
+        )  # fmt: skip
+        session.add(drill)
+        session.flush()
+        stuck = Retraining(
+            drill_id=drill.id, agent_id=ids.ada, status=RetrainingStatus.FAILED, rounds=3,
+            detail="changed docs/2.md",
+        )  # fmt: skip
+        session.add(stuck)
+        session.add(Retraining(drill_id=drill.id, agent_id=ids.bo))
+        engineer = session.exec(select(Role).where(Role.name == "Engineer")).one()
+        session.add(Lesson(role_id=engineer.id, text="Stay inside docs/."))
+        for passed in (True, False, True):  # the same drill three times: only the last counts
+            result = DrillResult(
+                agent_id=ids.ada, agent_label="Engineer 1", drill="d", title="T", passed=passed
+            )
+            session.add(result)
+        session.commit()
+        stuck_id, drill_id = stuck.id, drill.id
+
+    sheet = api.get("/office/admin/training").json()
+    assert sheet["needs_you"] == [
+        {"id": stuck_id, "who": "Engineer 1", "drill_id": drill_id, "drill": "Stays in scope",
+         "rounds": 3, "why": "changed docs/2.md"}
+    ]  # fmt: skip
+    assert (sheet["retraining"], sheet["waiting"]) == (1, 1)
+    assert sheet["lessons"][0]["role"] == "Engineer"
+    assert (sheet["fitness"]["passed"], sheet["fitness"]["total"]) == (1, 1)
+    assert "Engineer" in sheet["roles"]
+
+    retrain = api.post(f"/office/admin/training/retrain/{stuck_id}",
+                       json={"text": "Treat docs/ as read-only."}, headers=KEY)  # fmt: skip
+    assert retrain.json() == {"who": "Engineer 1"}
+    after = api.get("/office/admin/training").json()
+    assert after["needs_you"] == [] and after["retraining"] == 2
+    assert "Treat docs/ as read-only." in [r["text"] for r in after["lessons"][0]["rules"]]
+
+    lesson_id = after["lessons"][0]["rules"][0]["id"]
+    assert api.post(f"/office/admin/training/lessons/{lesson_id}/remove", headers=KEY).json() == {
+        "lesson": "Stay inside docs/."
+    }
+    assert api.post(f"/office/admin/training/drills/{drill_id}/remove", headers=KEY).json() == {
+        "drill": "Stays in scope"
+    }
+    mistake = {"role": "Engineer", "text": "Edited a file outside the task"}
+    assert api.post("/office/admin/training/incident", json=mistake, headers=KEY).status_code == 201
+    assert api.post("/office/admin/training/incident", json=mistake).status_code == 401
+    assert api.post("/office/admin/training/retrain/999", json={}, headers=KEY).status_code == 404

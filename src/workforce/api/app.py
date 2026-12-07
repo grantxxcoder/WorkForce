@@ -18,6 +18,7 @@ from workforce.api.schemas import (
     BoardView,
     BriefCreate,
     InboxView,
+    Mistake,
     QuestionView,
     Reason,
     RoleChange,
@@ -36,6 +37,7 @@ from workforce.labels import agent_label
 from workforce.models import (
     Agent,
     Brief,
+    CoachDrill,
     Directive,
     DrillResult,
     Project,
@@ -50,6 +52,7 @@ from workforce.office import office_state, set_mode, set_theme
 from workforce.office_life import Weather, add_life
 from workforce.owner import OwnerDesk
 from workforce.runs import service as runs
+from workforce.training import admin as training
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 PASSWORD_HEADER = "X-Office-Password"
@@ -361,6 +364,34 @@ def create_app(
         except runs.RunError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"run": job.id, "status": job.status.value}
+
+    @app.get(_ADMIN + "/training")
+    def training_overview(session: SessionDep) -> dict[str, Any]:
+        return training.overview(session)
+
+    @app.post(_ADMIN + "/training/incident", status_code=201)
+    def report_mistake(body: Mistake, session: SessionDep) -> dict[str, int | None]:
+        return {"incident": training.report_incident(session, body.role, body.text).id}
+
+    @app.post(_ADMIN + "/training/standard", status_code=201)
+    def set_standard(body: Text, session: SessionDep) -> dict[str, int | None]:
+        return {"standard": training.set_standard(session, body.text).id}
+
+    @app.post(_ADMIN + "/training/retrain/{retraining_id}")
+    def retrain(retraining_id: int, body: Reason, session: SessionDep) -> dict[str, str]:
+        owed = training.retrain_failed(session, retraining_id, body.text)
+        return {"who": agent_label(session, owed.agent_id)}
+
+    @app.post(_ADMIN + "/training/drills/{drill_id}/remove")
+    def remove_drill(drill_id: int, session: SessionDep) -> dict[str, str]:
+        drill = session.get(CoachDrill, drill_id)
+        if drill is None:
+            raise HTTPException(status_code=404, detail=f"Drill {drill_id} does not exist")
+        return {"drill": training.remove_drill(session, drill.key).title}
+
+    @app.post(_ADMIN + "/training/lessons/{lesson_id}/remove")
+    def remove_lesson(lesson_id: int, session: SessionDep) -> dict[str, str]:
+        return {"lesson": training.remove_lesson(session, lesson_id).text}
 
     @app.post(_ADMIN + "/tasks/{task_id}/approve")
     def approve_task(task_id: int, session: SessionDep) -> Task:
