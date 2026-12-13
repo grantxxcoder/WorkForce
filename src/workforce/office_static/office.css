@@ -76,7 +76,7 @@ html, body {
 
 #offline { color: var(--offline); bottom: auto; top: 56px; }
 
-#panel {
+#panel, #about {
   position: fixed;
   top: 56px;
   right: 12px;
@@ -91,7 +91,7 @@ html, body {
   overscroll-behavior: contain;
 }
 
-#close {
+#close, #about-close {
   position: sticky;
   top: 0;
   float: right;
@@ -106,7 +106,28 @@ html, body {
   cursor: pointer;
 }
 
-#close:hover, #close:focus-visible { background: rgba(255, 255, 255, 0.16); }
+#close:hover, #close:focus-visible,
+#about-close:hover, #about-close:focus-visible { background: rgba(255, 255, 255, 0.16); }
+
+/* The About panel: a small card on the left, above the canvas. */
+#about { right: auto; left: 12px; bottom: auto; width: min(320px, calc(100% - 24px)); z-index: 5; }
+#about h2 { margin: 0 0 8px; font-size: 20px; }
+#about p { margin: 0; overflow-wrap: anywhere; }
+#about[hidden] { display: none; }
+
+#about-btn {
+  pointer-events: auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--ink);
+  font: italic 700 13px/1 var(--mono);
+  cursor: pointer;
+}
+#about-btn:hover, #about-btn:focus-visible { border-color: #7cc4ff; outline: none; }
 
 #panel h2 { margin: 0 0 2px; font-size: 20px; }
 #panel .role { margin: 0 0 10px; color: var(--muted); }

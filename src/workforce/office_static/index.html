@@ -15,6 +15,7 @@
 
 <header id="hud">
   <h1>WORK FORCE</h1>
+  <button id="about-btn" type="button" aria-label="About WorkForce" title="About WorkForce" aria-haspopup="dialog" aria-expanded="false" aria-controls="about">i</button>
   <label id="mode-pick">Theme <select id="mode"></select></label>
   <label class="pick">Sky <select id="sky">
     <option value="live">Live</option><option value="dawn">Dawn</option><option value="noon">Noon</option>
@@ -44,7 +45,14 @@
 </aside>
 <div id="menu" role="menu" hidden></div>
 
+<aside id="about" role="dialog" aria-labelledby="about-title" hidden>
+  <button id="about-close" type="button" aria-label="Close about">&times;</button>
+  <h2 id="about-title">About WorkForce</h2>
+  <p>WorkForce is a governed virtual workforce of AI agents. Tasks go on a board, and named agents with tightly limited permissions pick them up. Each agent does its work in an isolated git worktree and hands it back as a pull request for review and your sign-off.</p>
+</aside>
+
 <script type="module" src="/office/static/office.js"></script>
 <script type="module" src="/office/static/admin.js"></script>
+<script type="module" src="/office/static/about.js"></script>
 </body>
 </html>

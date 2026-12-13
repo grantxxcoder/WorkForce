@@ -171,6 +171,16 @@ def test_the_office_page_and_its_files_are_served(api):
         assert "http://" not in text and "https://" not in text  # nothing loaded from outside
 
 
+def test_the_about_button_and_panel_are_on_the_page(api):
+    page = api.get("/office").text
+    assert 'id="about-btn"' in page and 'aria-label="About WorkForce"' in page
+    assert 'id="about"' in page and 'role="dialog"' in page
+    assert '<script type="module" src="/office/static/about.js"></script>' in page
+    script = api.get("/office/static/about.js")
+    assert script.status_code == 200
+    assert "Escape" in script.text
+
+
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
     script = api.get("/office/static/factory.js").text
     cores = next(line for line in script.splitlines() if line.strip().startswith('bar("CORES"'))
