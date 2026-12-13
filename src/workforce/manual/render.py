@@ -193,6 +193,6 @@ def html(pages: list[Page], root: Path, *, built: date) -> str:
 
 
 def pdf(document: str, out: Path) -> None:
-    import weasyprint  # type: ignore[import-untyped]  # only the binder needs it
+    import weasyprint  # type: ignore[import-untyped,import-not-found,unused-ignore]  # only the binder needs it
 
     weasyprint.HTML(string=document, base_url=str(ASSETS)).write_pdf(out)
