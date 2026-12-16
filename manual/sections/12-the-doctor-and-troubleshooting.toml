@@ -1,0 +1,105 @@
+number = 12
+title = "The doctor and troubleshooting"
+strap = "When something fails, what to run first, how to read what it says, and where to look next."
+group = "Keeping it running"
+colour = "clay"
+covers = [
+  "src/workforce/doctor.py",
+  "src/workforce/cli.py",
+  "tests/test_doctor.py",
+  "docs/setup-ubuntu.md",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """The doctor is a health check you run by hand. It looks at the setup, not the work: whether GitHub accepts the credentials, whether each repository can be read and downloaded, whether the sandbox and installer answer, and whether each team is staffed. It prints one line per thing, `OK` or `FIX`, with the exact remedy under each `FIX`. If it finds nothing, the fault is in the work, and the logs are the next place to look."""
+quick = [
+  "Run the doctor first, every time something fails: `docker compose run --rm worker workforce doctor`.",
+  "Each FIX line carries its own remedy; a blocked task or failed brief is listed with how to retry it.",
+  "If the doctor finds nothing, read the log: the fault is in the work, not the setup.",
+]
+
+done = [
+  "One command prints OK or FIX per check, and exits with a failure code when anything needs fixing",
+  "GitHub credentials, repository access, local copy and leftover half-finished downloads checked per project",
+  "Project dependencies checked as installed for the sandbox; they are also installed by themselves when the next task starts",
+  "Sandbox and installer checked for an answer; from containers other than the worker they are reported as not checkable",
+  "Captain, Coach, and per team a Lead and a worker who can take tasks, checked; a project's teams must include someone allowed to run checks",
+  "A Configurator is required when a project has protected files",
+  "Checks that keep being stopped for time are named, with the setting to raise",
+  "Blocked tasks and failed briefs listed with the command to retry; tasks that are only waiting are marked as not stuck",
+  "The office password being set is checked",
+]
+
+[[parts]]
+kind = "steps"
+heading = "What to do when something fails"
+intro = "Most failures come from the setup rather than the work, so the setup is checked first. Only when it is clean do you read what the agents said. This order saves you reading logs for a problem the doctor would name in seconds."
+steps = [
+  { title = "Run the doctor", text = "Use `docker compose run --rm worker workforce doctor`; run in the worker, it can also reach the sandbox and installer." },
+  { title = "Do what each FIX says", text = "Every FIX line has a command or click path under it; then run the doctor again until it says everything checks out." },
+  { title = "Retry what was blocked", text = "Use `/retry` with the task number once the cause is fixed, or `/cancel` it; a failed brief is replanned with the command shown." },
+  { title = "If it found nothing, read the log", text = "Use `docker compose run --rm api workforce log --limit 40`, the agent's panel in the office, or `docker compose logs --tail 100 worker`." },
+]
+
+[[parts]]
+kind = "table"
+heading = "What the doctor looks at"
+intro = "Each row is a group of checks and the fault it catches. Everything is judged by code from the database, the file system and the services, never by asking an agent."
+columns = ["Area", "Fault it catches"]
+rows = [
+  ["GitHub", "The App id, installation id or private key is refused; if so, repositories are not tried."],
+  ["Each project with a team", "Repository cannot be read, has no local copy, has a half-finished download, has no checks, or is missing dependencies."],
+  ["Slow checks", "A check whose latest run was stopped at its time limit, among the last 20 check runs."],
+  ["Services", "The sandbox or installer does not answer."],
+  ["Staffing", "No Captain or Coach; a team with no Lead or no one to take tasks; nobody may run checks; no Configurator for protected files."],
+  ["Office", "No office password set."],
+  ["Work in trouble", "Blocked tasks and failed briefs, each with its reason and how to retry."],
+]
+
+[[parts]]
+kind = "text"
+heading = "Reading an error message"
+intro = "Error messages start with the kind of failure and then quote the tool. The kind tells you whether to look at the setup or at the work."
+text = """The first words are the kind, such as `GitError`, `InstallerError` or "Agent made no changes"; the rest is what the tool said. A message about a missing folder or program (`No such file`, `exit 127`) is almost always setup: run the doctor. After an upgrade, a tool "not found" inside a container means its image is older than the code; `docker compose up -d --build` refreshes every service.
+
+A message that quotes the agent is about the work: read it, then `/retry`, or tell the Captain what to do differently."""
+
+[[parts]]
+kind = "text"
+heading = "A check that runs out of time"
+intro = "A task sent back again and again with exit code 124 is not bad work. The project's check is being stopped at its time limit, and the agent cannot see why."
+text = """Each try is given more time than the last, up to `WORKFORCE_CHECK_TIMEOUT_SECONDS` (600). The doctor then names the check. The answer is to make it faster, raise that setting in `workforce.env`, or leave it off the project's list in `config/seed.toml` and let GitHub run it on the pull request. A whole test suite is often the one that cannot finish on this machine."""
+
+[[parts]]
+kind = "text"
+heading = "Waiting is not stuck"
+intro = "A blocked task is not always a problem. The doctor tells the two apart so that you do not retry something that will resume by itself."
+text = """A task whose reason begins "Waiting for" is reported as OK and not stuck: it resumes when the answer, package or run arrives. Any other blocked task is a FIX, with `/retry` and `/cancel` offered. A brief that could not be planned is a FIX, with the replan command."""
+
+[[use]]
+how = "docker compose run --rm worker workforce doctor"
+does = "check the whole setup and print what to fix"
+
+[[use]]
+how = "docker compose run --rm api workforce log --limit 40"
+does = "show what each agent was asked and replied, in order"
+
+[[use]]
+how = "docker compose logs --tail 100 worker"
+does = "show errors from the system itself"
+
+[[use]]
+how = "/retry 14"
+does = "run a blocked task again after its cause is fixed"
+
+[[use]]
+how = "docker compose up -d --build"
+does = "refresh every container after an upgrade"
+
+[[revisit]]
+tag = "revisit"
+text = "The doctor runs only when asked; nothing runs it by itself or tells you when the setup drifts"
+
+[[revisit]]
+tag = "revisit"
+text = "From any container but the worker, the sandbox and installer are not checked, only reported as such"
