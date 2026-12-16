@@ -3,7 +3,6 @@ title = "Setup and the machine"
 strap = "How WorkForce is first installed, how it sees the computer it runs on, and how much of it agents may use."
 group = "Keeping it running"
 colour = "olive"
-badger = "13"
 covers = [
   "src/workforce/machine.py",
   "src/workforce/sandbox/setup.py",
@@ -13,7 +12,7 @@ covers = [
   "docker-compose.yml",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """Setup is the one-time work of getting WorkForce running: Docker, a GitHub App, a secrets file outside the repository, a seed file, and each project's dependencies installed for the sandbox. The machine is the computer underneath. WorkForce reads its cores, memory, GPU and free disk, and lets you decide what share agents' runs may take, so they never starve the computer you also use. Everything is sized by code, not by agents' guesses."""
 quick = [
   "Secrets live in ~/.config/workforce, outside the repository; the seed file says who and what.",
@@ -30,6 +29,11 @@ done = [
   "Every agent that can run things is told the machine's limits, and that no model can be trained without a GPU",
   "sandbox-setup installs a project's dependencies from the default branch's lock file, swapping them in only if the install succeeds",
   "A step-by-step Ubuntu setup guide covers Docker, the GitHub App, secrets, first start, Discord and the office",
+  "The guide also covers the Notifications and Rules of engagement views, the Architect, /dropblocked, and the living office's atrium",
+  "Projects can list owner-only files that no agent may write, whatever its role",
+  "scripts/second-copy tries a WorkForce change on a copy of the database, then promotes it once merged",
+  "The Architect's conversation cost is capped by WORKFORCE_ARCHITECT_CAP_USD, 5 dollars by default",
+  "The inbox command also lists agents stuck on a drill",
 ]
 
 [[parts]]
@@ -82,6 +86,48 @@ intro = "Agents cannot install packages, so each project's dependencies are inst
 text = """`workforce sandbox-setup <project>` finds the project in the seed file, checks out its default branch from the downloaded copy, and runs the project's `setup_command` there. It then checks that every folder listed in `deps` was created.
 
 The result is built beside the current copy and swapped in at the end, so a failed install leaves the working one in place. If the repository has not been downloaded yet, it tells you to run `workforce fetch <project>` first. Approved package changes trigger it again for you once signed off."""
+
+[[parts]]
+kind = "text"
+heading = "WorkForce changing itself"
+intro = "When a team works on WorkForce, it changes the thing you are running. Two safeguards keep that safe: files only you may change, and a second copy to try a change before it goes live."
+text = """A project may list `owner_only` files in the seed file. No agent can write them, the Configurator included, though they can be read. For WorkForce these are the tool guard, the sandbox, the caps, the database's shape, the office password and everything that builds and runs it. `config/seed.example.toml` has the list ready to uncomment.
+
+`scripts/second-copy try <pull request or branch>` builds the change beside this folder on a copy of your database and starts it at http://127.0.0.1:8001/office. It checks that it starts and that every page reading your data answers. It has no secrets, GitHub, Discord, worker or agents, and the office there is view-only. The real WorkForce is not touched.
+
+After you merge on GitHub, `scripts/second-copy promote` refuses unless the copy passed and the change is merged. It backs the database up to `data/backups/`, updates, rebuilds and checks the real one answers; if it does not come up, the old version and backup are put back. `status` shows what is being tried and `stop` takes the copy down."""
+
+[[parts]]
+kind = "text"
+heading = "The Architect"
+intro = "The Architect reads a whole project and changes nothing. Use it before a large change, to ask how something works or have a plan drawn up."
+text = """Copy the `Architect` role and agent from `config/seed.example.toml` into your seed file, seed again and run `docker compose up -d`. Talk to it by starting a message with its name, or with `/architect <message>`. It may only Read, Glob and Grep, and reads `docs/plans/` first if it exists. A plan always waits for you; on your go-ahead it goes to the Captain as a request.
+
+It runs on the largest model, only when you talk to it. One conversation is capped by `WORKFORCE_ARCHITECT_CAP_USD` (5 dollars by default); `/architect new` starts a fresh one."""
+
+[[use]]
+how = "/dropblocked confirm"
+does = "cancel every blocked task; plain `/dropblocked` only lists them"
+
+[[use]]
+how = "scripts/second-copy try 91"
+does = "try a WorkForce change in a second copy before running it"
+
+[[use]]
+how = "scripts/second-copy promote"
+does = "put a merged, passed change into the real WorkForce"
+
+[[use]]
+how = "/architect <message>"
+does = "ask the Architect about a project"
+
+[[use]]
+how = "Office › Views › Notifications"
+does = "see and settle everything waiting on you in one list"
+
+[[use]]
+how = "Office › Views › Rules of engagement"
+does = "see who contacts whom and set a rule on each line"
 
 [[use]]
 how = "/machine"
