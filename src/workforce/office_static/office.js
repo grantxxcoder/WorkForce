@@ -7,6 +7,7 @@ import * as props from "./props.js";
 import * as campus from "./campus.js";
 import * as factoryFloor from "./factory.js";
 import { createWorld } from "./world.js";
+import { HATTED, SKIN, asNumber, lookOf } from "./looks.js";
 
 const POLL_MS = 2000;
 const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
@@ -200,11 +201,25 @@ const FUN_PLACE = new Map([
   [props.weightBench, [4.9, 3.0, 0]],
 ]);
 
-// Each agent gets its own colour: its shirt in the room and the stripe on its cards.
-const AGENT_COLOURS = [
-  0xff6b6b, 0x4dabf7, 0xffd43b, 0x69db7c, 0xda77f2, 0xff922b, 0x38d9a9, 0xf783ac, 0xa9e34b, 0x748ffc,
-];
-const agentColour = (id) => AGENT_COLOURS[(id ?? 0) % AGENT_COLOURS.length];
+// An agent's colour is its role's: its shirt in the room, its portrait on its tile and
+// the stripe on its cards. Everyone in the same role wears the same.
+const roleOf = new Map(); // agent id -> role, from the latest state
+const agentColour = (id) => asNumber(lookOf(roleOf.get(id)).shirt);
+
+/** Hair on a figure's head, in the style its role wears. The figure faces -z. */
+function hairFor(style, colour) {
+  const hair = flat(asNumber(colour));
+  const top = blob(0.26, hair, 0, 1.76, 0.03);
+  top.scale.set(1.04, 0.55, 1.04);
+  const extra = {
+    short: [],
+    parting: [box(0.24, 0.09, 0.12, hair, -0.09, 1.79, -0.19)],
+    bun: [blob(0.11, hair, 0, 1.98, 0.02)],
+    long: [box(0.42, 0.42, 0.12, hair, 0, 1.52, 0.2)],
+    spiky: [-0.12, 0, 0.12].map((x) => cylinder(0, 0.07, 0.18, hair, x, 1.93, 0, 5)),
+  };
+  return [top, ...(extra[style] || [])];
+}
 const CAPTAIN_THEME_KEY = "workforce.captainTheme";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -643,12 +658,20 @@ function buildDesk(room, agent, theme, seat, count) {
   // Where a visitor stands to talk to whoever sits here: beside the chair, facing it.
   const guest = { x: x + 1.5, z: z + 0.95, face: Math.PI / 2, pose: "stand" };
   person.position.set(home.x, 0, home.z);
-  const clothes = flat(agentColour(agent.id));
+  const look = lookOf(agent.role);
+  const clothes = flat(asNumber(look.shirt));
   const torso = cylinder(0.26, 0.32, 0.75, clothes, 0, 1.0, 0, 6);
-  const head = blob(0.24, flat(0xf0c8a0), 0, 1.62, 0);
+  const head = blob(0.24, flat(asNumber(SKIN)), 0, 1.62, 0);
   const arms = [box(0.12, 0.12, 0.6, clothes, -0.33, 1.08, -0.32), box(0.12, 0.12, 0.6, clothes, 0.33, 1.08, -0.32)];
   const body = new THREE.Group();
   body.add(torso, head, ...arms);
+  if (!HATTED.includes(agent.kind)) body.add(...hairFor(look.style, look.hair));
+  if (agent.kind === "architect") {
+    // A pencil behind the ear.
+    const pencil = box(0.04, 0.04, 0.34, flat(0xffd43b), 0.25, 1.72, -0.02);
+    pencil.rotation.x = -0.5;
+    body.add(pencil);
+  }
   if (agent.kind === "captain") {
     body.add(cylinder(0.27, 0.27, 0.14, flat(0xffffff), 0, 1.86, 0), box(0.4, 0.04, 0.22, flat(0x1c2333), 0, 1.8, -0.26));
   } else if (agent.kind === "coach") {
@@ -1128,6 +1151,8 @@ function applySky(data) {
 
 function render(data) {
   state = data;
+  roleOf.clear();
+  for (const room of data.rooms) for (const agent of room.agents) roleOf.set(agent.id, agent.role);
   const key = layoutSignature(data);
   if (key !== layoutKey) {
     layoutKey = key;
