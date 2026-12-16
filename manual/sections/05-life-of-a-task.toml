@@ -1,0 +1,163 @@
+number = 5
+title = "Life of a task"
+strap = "How a request becomes a merged change, and what happens at each step when something goes wrong."
+group = "How work moves"
+colour = "amber"
+covers = [
+  "src/workforce/models.py",
+  "src/workforce/board/service.py",
+  "src/workforce/dispatcher.py",
+  "src/workforce/ladder.py",
+  "src/workforce/chain.py",
+  "src/workforce/owner.py",
+  "src/workforce/workflows/planning.py",
+  "src/workforce/workflows/execution.py",
+  "src/workforce/workflows/review.py",
+  "src/workforce/workflows/integration.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """A task is one small change to one project, tracked on the board from the moment a Lead plans it until you merge it. The board is the single record: every move is checked against a fixed list of allowed steps and logged with who made it and why. Agents never move tasks by their own say-so; code does the moving, based on what the agent reported. Most tasks finish without asking you anything, and you see one only when it is ready to merge or truly stuck."""
+quick = [
+  "A task goes ready, in progress, QA, Lead review, then your sign-off; merging is always your decision.",
+  "Failures climb a ladder run by code: reassign, retry, retry on a bigger model, and only then tell you.",
+  "A blocked task waiting on an answer is not yours to chase; one blocked with no question is.",
+]
+
+done = [
+  "Every status change checked against a fixed list of allowed moves and logged with actor and reason",
+  "Requests turned into team briefs by the Captain, and briefs into routed tasks by the Lead",
+  "Workers run one task at a time on their own branch and open a pull request",
+  "The project's own checks run on the branch before QA spends effort reviewing it",
+  "QA, then the Lead, review each task; routine, fully checked changes skip the Lead",
+  "Failed tasks climb the retry ladder automatically before anyone is told",
+  "Questions travel up one level at a time and the answer relays back down, resuming the task",
+  "After approval the task waits for the pull request's own checks before you are told",
+  "You merge with approve, send back with reject, or stop with cancel; retry is limited to three",
+  "Tasks left in progress by a stopped system are blocked on restart and shown in your inbox",
+]
+
+[[parts]]
+kind = "steps"
+heading = "The path of a request"
+intro = "Everything starts with something you ask for. It is cut down twice, first by team, then by task, so that each worker receives one small change it can finish and a reviewer can read."
+steps = [
+  { title = "The Captain writes briefs", text = "Your request becomes one brief per team involved, or a question back to you if it is unclear." },
+  { title = "The Lead plans tasks", text = "Each brief becomes tasks naming the files they touch; code picks who does each, and a task may be split." },
+  { title = "A worker does it", text = "The assignee works on its own branch, then code commits it, pushes and opens a pull request." },
+  { title = "Two reviews", text = "QA checks the work against its task, then the Lead approves it; both may send it back with reasons." },
+  { title = "You merge", text = "The task waits for your approval, which merges the pull request and marks the task done." },
+]
+
+[[parts]]
+kind = "table"
+heading = "The statuses"
+intro = "A task is always in exactly one status, and only certain moves between them exist. Anything else is refused, so a task cannot skip a review or come back from done."
+columns = ["Status", "Meaning", "Moves on to"]
+rows = [
+  ["backlog", "Created, not yet ready to start", "ready"],
+  ["ready", "Assigned and waiting for the worker to be free", "in progress"],
+  ["in progress", "A worker is running it right now", "in QA, blocked, ready"],
+  ["in QA", "Checks run, then the QA reviewer reads it", "in Lead review, ready, blocked"],
+  ["in Lead review", "The Lead decides whether it is good enough for you", "awaiting sign-off, ready, blocked"],
+  ["awaiting sign-off", "Waiting for you to merge or send back", "done, ready, blocked"],
+  ["blocked", "Stopped: waiting on an answer, a package or a run, or failed", "ready, backlog, QA, Lead review"],
+  ["done", "Merged; nothing moves it again", "none"],
+  ["cancelled", "Stopped for good; open questions about it are closed", "none"],
+]
+
+[[parts]]
+kind = "text"
+heading = "Who starts the work"
+intro = "A dispatcher checks the board every few seconds and starts whatever is waiting. It never calls a model itself; it only starts jobs, so waiting costs nothing."
+text = """It runs at most five agents at once by default, and never more than one job per agent. If the owner has paused or retired a team, that team's jobs are skipped; jobs already running finish.
+
+Urgent work, such as an error report you sent, goes to the front of the queue. Jobs already running are never interrupted.
+
+When the system starts, any task found still in progress is blocked with the reason "Worker stopped mid-task", since nothing can really be running."""
+
+[[parts]]
+kind = "text"
+heading = "What a worker's run can end in"
+intro = "A worker reports one of a few outcomes, and code turns each into a board move. The worker does not move the task itself."
+text = """Finished: its changes are checked against its write scope, committed, pushed, and a pull request opened. The task moves to QA. A rework where only the report needed fixing updates the existing pull request.
+
+Asked a question: the task is blocked and the question goes to the worker's superior. When the answer returns, the task goes back to ready and the worker sees it.
+
+Asked for a package or a run: the task is blocked until that is decided or finished (see the sections on packages and the run queue).
+
+Changed files it may not: those changes are discarded, an incident is recorded for the Coach, and the task counts as failed."""
+
+[[parts]]
+kind = "steps"
+heading = "When a task fails"
+intro = "A failure is an error, no changes made, or changes outside the worker's scope. Code tries the cheapest cure first and tells you only when all of them are used up. Waiting for an answer, package or run is not a failure."
+steps = [
+  { title = "Hand it on", text = "If the files it needed belong to a teammate, the task moves to that one person, once, on a fresh branch." },
+  { title = "Try again", text = "The same worker tries again once and is told what went wrong last time." },
+  { title = "A bigger model", text = "One more try runs on the next model up the ladder from the worker's own." },
+  { title = "Block and tell you", text = "The task is blocked and appears in your inbox with the reason." },
+]
+
+[[parts]]
+kind = "text"
+heading = "Review and sending back"
+intro = "Work is checked by code first, then by QA, then by the Lead. Each can send it back to its author, with the reasons kept for the next attempt."
+text = """Before QA reads anything, the project's own named checks run on the finished branch. If one fails, the task goes straight back with the end of its output, and no review is spent.
+
+QA approves or asks for changes. If QA approved, every check passed and no protected file was touched, the Lead's approval is skipped and the task goes straight to your sign-off. Otherwise the Lead reviews.
+
+A task sent back three times in review is blocked, an incident is recorded, and the question of how to proceed goes up the chain of command."""
+
+[[parts]]
+kind = "text"
+heading = "Before you are told"
+intro = "GitHub already runs the full test suite on every pull request. The task waits for that answer so you do not have to read a red tick."
+text = """Once a task reaches sign-off, code asks GitHub about the pull request's checks about once a minute. If they fail, the task goes back to its author with the report and counts as a review round. If they pass, it appears in your inbox.
+
+If they have not finished after 30 minutes, the task is handed over anyway with a note saying so. A task still waiting on its checks is not shown in your inbox yet."""
+
+[[parts]]
+kind = "table"
+heading = "What you can do to a task"
+intro = "A handful of actions cover everything that needs you. They work the same from chat, the office and the command line."
+columns = ["Action", "Allowed when", "Effect"]
+rows = [
+  ["/approve 14", "awaiting sign-off", "Merges the pull request and marks the task done"],
+  ["/reject 14 what to change", "awaiting sign-off", "Sends it back to its author and records an incident"],
+  ["/retry 14", "blocked", "Returns it to the stage that failed; at most three times"],
+  ["/cancel 14 reason", "any stage except in progress or done", "Stops it for good and closes its open questions"],
+  ["/reassign 14 Software Engineer 2", "not in progress or done", "Hands it to another member of the same team"],
+]
+
+[[use]]
+how = "/approve 14"
+does = "merge a finished task's pull request and close the task"
+
+[[use]]
+how = "/reject 14 use the existing helper"
+does = "send finished work back with your reasons"
+
+[[use]]
+how = "/retry 14"
+does = "put a blocked task back where it failed, once the cause is fixed"
+
+[[use]]
+how = "/cancel 14 not needed"
+does = "stop a task and withdraw any question about it"
+
+[[use]]
+how = "Office › Actions"
+does = "approve, retry or drop a task with buttons"
+
+[[revisit]]
+tag = "revisit"
+text = "A retry cannot be used more than three times; after that the only choices are cancel or a new task."
+
+[[revisit]]
+tag = "revisit"
+text = "A task stopped by a restart is blocked and needs your retry; it does not resume by itself."
+
+[[revisit]]
+tag = "revisit"
+text = "The status moves are described from the board's code; there is no diagram of them in the binder yet."
