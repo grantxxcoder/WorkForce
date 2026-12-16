@@ -233,6 +233,8 @@ def test_the_atrium_has_many_places_to_be_shared_out_one_at_a_time(api):
         assert f"{place}(theme)" in campus, place
     assert campus.count("bench(") >= 6, "the two old benches, three new ones, and the function"
     assert "places.some((spots) => spots.length > turn)" in campus, "one from each place first"
+    # Furnished a bay at a time for as far as the rooms run, not only at the near end.
+    assert "FIRST_STRETCH + bay * BAY + 10 <= end" in campus
 
 
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):

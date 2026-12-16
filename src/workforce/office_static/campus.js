@@ -10,6 +10,9 @@ const WOOD = 0x9a6b42;
 const DARK = 0x2a2e33;
 const GOLD = 0xf2c14e;
 
+const FIRST_STRETCH = 24; // where the furnished first part of the atrium ends
+const BAY = 14; // the length of each further furnished stretch
+
 const at = (object, x, y, z, turn = 0) => {
   object.position.set(x, y, z);
   object.rotation.y = turn;
@@ -237,6 +240,31 @@ export function buildCommons(theme, length, month) {
     bench(3.4, 21.3, -side),
     bench(-7.6, 14.6, side),
   ];
+  // A longer office has a longer atrium. Past the first stretch it is furnished a bay at
+  // a time, each with lamps, trees, something in the middle and something by each wall,
+  // so no part of it stands empty however many rooms there are.
+  const end = start + reach;
+  for (let bay = 0; FIRST_STRETCH + bay * BAY + 10 <= end; bay += 1) {
+    const z = FIRST_STRETCH + bay * BAY;
+    for (const [x, along] of [[-8.6, 2], [8.6, 2], [-8.6, 9], [8.6, 9]]) {
+      const post = lampPost(x, z + along);
+      lamps.push(post.userData.light);
+      made.add(post);
+    }
+    made.add(planter(bay % 2 ? 7 : -7, z + 5.5, bay));
+    const middle = [
+      () => [at(props.sofa(theme), 0, 0, z + 3.6), at(props.coffeeTable(theme), 0, 0, z + 5.0), at(props.sofa(theme), 0, 0, z + 6.4, Math.PI)],
+      () => [at(standingTable(theme), -2.4, 0, z + 5), at(standingTable(theme), 2.4, 0, z + 5)],
+      () => [at(props.pingPong(theme), 0, 0, z + 5)],
+      () => [at(chessTable(theme), -2.4, 0, z + 5), at(chessTable(theme), 2.4, 0, z + 5)],
+    ][bay % 4]();
+    const byTheWall = [
+      () => at(props.vendingMachine(theme), 9.0, 0, z + 9.5, -side),
+      () => at(props.beanBags(theme), 8.0, 0, z + 9.5, -side),
+      () => at(props.arcade(theme), 9.0, 0, z + 9.5, -side),
+    ][bay % 3]();
+    hangouts.push(...middle, byTheWall, bench(-7.6, z + 9.5, side), bench(bay % 2 ? -7.6 : 7.6, z + 5.5, bay % 2 ? side : -side));
+  }
   made.add(...hangouts);
   const winter = month === 12 || month === 1 ? winterDressing(reach - 4) : null;
   if (winter) made.add(winter);
