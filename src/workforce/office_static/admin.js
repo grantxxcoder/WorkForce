@@ -377,6 +377,7 @@ const VIEWS = {
         <li><b>The menu</b> (top left) holds everything: <b>Views</b> to change what you are looking at, <b>Actions</b> to change things.</li>
         <li><b>Actions</b>: send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
         <li><b>Notifications</b> (under Views): everything waiting for your yes, no or answer in one list, and what you have decided. The number on the menu button is how many wait.</li>
+        <li><b>Rules of engagement</b> (under Views): everyone and the lines they contact each other along. Click a line to say what an agent checks before it asks, and how many questions a day are too many. <b>Flow</b> shows how a request and a question travel.</li>
         <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>

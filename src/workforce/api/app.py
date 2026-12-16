@@ -11,8 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import engagement, machine, staffing, teams
 from workforce import inbox as inbox_items
-from workforce import machine, staffing, teams
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
     AgentView,
@@ -24,6 +24,7 @@ from workforce.api.schemas import (
     QuestionView,
     Reason,
     RoleChange,
+    RuleOfEngagement,
     TaskAssign,
     TaskCreate,
     TaskDetail,
@@ -270,6 +271,11 @@ def create_app(
             "history": inbox_items.decided(session),
         }
 
+    @app.get("/office/graph")
+    def office_graph(session: SessionDep) -> dict[str, Any]:
+        """Everyone, the lines between them, the rule on each line and how busy it is."""
+        return engagement.graph(session)
+
     @app.get("/office/help")
     def office_help() -> dict[str, Any]:
         """How to use WorkForce: every chat command, and every command for the terminal."""
@@ -479,6 +485,22 @@ def create_app(
     @app.post(_ADMIN + "/training/lessons/{lesson_id}/remove")
     def remove_lesson(lesson_id: int, session: SessionDep) -> dict[str, str]:
         return {"lesson": training.remove_lesson(session, lesson_id).text}
+
+    @app.post(_ADMIN + "/graph/rules")
+    def set_rule(body: RuleOfEngagement, session: SessionDep) -> dict[str, Any]:
+        rule = engagement.set_rule(
+            session,
+            body.source,
+            body.target,
+            guidance=body.guidance,
+            check_first=body.check_first,
+            per_day=body.per_day,
+        )
+        return {"id": rule.id}
+
+    @app.post(_ADMIN + "/graph/rules/{rule_id}/remove")
+    def remove_rule(rule_id: int, session: SessionDep) -> dict[str, int]:
+        return {"id": pk(engagement.remove_rule(session, rule_id))}
 
     @app.post(_ADMIN + "/requests/{request_id}/{what}")
     def settle_request(request_id: int, what: str, session: SessionDep) -> dict[str, int]:

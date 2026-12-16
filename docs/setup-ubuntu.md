@@ -238,6 +238,16 @@ under Actions lists everything you can do there and in Discord; **All actions** 
   list. **Decided** shows what you have settled, newest first. Something settled in
   Discord leaves the list too: both act on the same thing. Nothing ever expires or is
   decided for you.
+- **Rules of engagement** (in the menu, under Views): a drawing of everyone and the
+  lines they contact each other along, with you at the top. Drag to move, scroll or pinch
+  to zoom, drag a person to rearrange; **Fit** tidies it. Zoom in and more is written on
+  it. Click a line to set its rule: where the agent looks before it asks (its notes, the
+  task, the code, the plans), your own guidance, and how many questions a day are too
+  many. Set it for one pair, a role, a team or everyone doing that job; the most exact
+  rule wins. A rule is told to the agent and never holds a question back: a line over its
+  limit turns red so you can see who is noisy. The lines themselves are the chain of
+  command and cannot be redrawn here. **Flow** shows how a request and a question travel
+  for a team, with the rule and the traffic on each hop.
 - **Agents** (in the menu, under Views): a page with a tile for everyone in the office.
   The front shows name, role and team; click a tile to turn it over for its task,
   status, model, tools, what it may change, spend over seven days, fitness and when it

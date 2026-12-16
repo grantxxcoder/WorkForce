@@ -14,7 +14,7 @@ from typing import Generic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from workforce import machine
+from workforce import engagement, machine
 from workforce.agents.policy import RUN_TOOL
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, R, read_reply
@@ -255,6 +255,7 @@ class Staff:
         memory = self.deps.memory
         with session_scope(self._engine) as session:
             lessons = incidents.lessons_for(session, pk(actor.role))
+            rules = engagement.guidance_for(session, actor.agent)
             style = owner_style(session)
             part, within = machine.share(session), machine.walls(session)
         # Only an agent who can run things needs to know what the machine can take.
@@ -275,6 +276,7 @@ class Staff:
             ),
             all_protected=tuple(actor.project.protected) if actor.project else (),
             owner_only=tuple(actor.project.owner_only) if actor.project else (),
+            engagement=rules,
             machine_limits=machine.limits_for_agents(machine.profile(), part, within)
             if runs_things
             else "",
