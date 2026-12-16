@@ -1,0 +1,129 @@
+number = 8
+title = "Packages and the Configurator"
+strap = "How a new library gets into a project: checked, approved, added by one role, installed outside the agents' reach."
+group = "Safety"
+colour = "amber"
+covers = [
+  "src/workforce/packages/service.py",
+  "src/workforce/packages/registry.py",
+  "src/workforce/packages/installer.py",
+  "src/workforce/workflows/packages.py",
+  "src/workforce/agents/policy.py",
+  "src/workforce/workflows/execution.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """A package is code written by strangers that the project would run. So no worker may simply add one. A worker who needs a package must ask; the facts about it are gathered from the public registry and a vulnerability database; a Lead, the Captain or you decide; and only the Configurator, the one role allowed to touch the package lists, adds it. Fetching happens in a separate installer service, never inside an agent's checkout. Two kinds of project are understood: npm (JavaScript) and PyPI (Python, managed with uv)."""
+quick = [
+  "Workers cannot add packages; they ask, and a request moves up the chain until someone decides.",
+  "A request with a clean check and no warnings is approved by the system; anything doubtful is decided by a person.",
+  "Only the Configurator changes package lists, and only through one tool that adds the approved package.",
+]
+
+done = [
+  "A worker that needs a missing package reports it, with an exact version and a reason, instead of editing anything",
+  "Facts are gathered without running the package: age, licence, maintainers, downloads, install scripts, vulnerabilities and lookalike names",
+  "Anything that could not be checked is stated as unchecked, never assumed fine",
+  "A request with every check clean and no warnings is approved by the system without asking anyone",
+  "Leads and the Captain approve, refuse or pass a request up; a Lead never approves past a warning",
+  "You can approve, refuse or retry a request from chat, or see all requests with `/packages`",
+  "The Configurator gets a task whose only tool adds exactly the approved package, with no arguments to change",
+  "The installer service works out the new package list and lock file without installing or running package code",
+  "After the change is merged, the project's dependencies are reinstalled for the sandbox and the asker is told to continue",
+  "Protected files are refused to every role except the Configurator, and secrets files to all",
+  "Requests settled another way, such as an answer from you or a cancelled task, are closed automatically",
+]
+
+[[parts]]
+kind = "steps"
+heading = "The life of a request"
+intro = "A request is a question that travels up the chain of command, with the package facts attached. The worker waits while the decision is made, then carries on with or without the package."
+steps = [
+  { title = "The worker asks", text = "It reports the package name, one exact version and why, and its task waits; the request is checked against the project's registry." },
+  { title = "Facts and decision", text = "The facts are attached; a fully clean request is approved by the system, otherwise the asker's Lead decides, or passes it up." },
+  { title = "The Configurator adds it", text = "Approval creates a task for a Configurator, who calls one tool to add the package to the package list and lock file." },
+  { title = "Merge, then install", text = "Once that change is merged, the installer refreshes the project's dependencies for the sandbox." },
+  { title = "The asker continues", text = "The original question is answered with the outcome, and the worker's task goes on." },
+]
+
+[[parts]]
+kind = "table"
+heading = "What gets checked"
+intro = "The facts come from public sources, gathered without running any of the package. A warning in any line stops a Lead from approving; it must go up to the Captain or to you."
+columns = ["Check", "What it looks for", "Result"]
+rows = [
+  ["Existence", "The name and the exact version exist on the registry", "no:Warning if not"],
+  ["Age", "How long ago it was first published, and this version", "no:Warning under 30 days"],
+  ["Downloads", "Weekly use of the package", "no:Warning under 1,000"],
+  ["Install code", "npm install scripts, or a PyPI package with no ready-built file", "no:Warning"],
+  ["Withdrawn", "Deprecated (npm) or yanked (PyPI) versions", "no:Warning"],
+  ["Vulnerabilities", "Known advisories for this version", "no:Warning if any"],
+  ["Lookalike names", "A name one slip from a very popular package", "no:Warning"],
+  ["Licence, maintainers, dependencies", "Stated for information", "yes:Information"],
+]
+
+[[parts]]
+kind = "table"
+heading = "Who decides"
+intro = "Decisions follow the usual chain, with one hard rule. A Lead may approve or refuse a clean-enough request but never one that carries a warning. You may decide at any point."
+columns = ["Who", "May approve", "May refuse", "Notes"]
+rows = [
+  ["The system", "yes:Clean only", "no:Never", "Every check clean, no warnings"],
+  ["Team Lead", "yes:No warnings", "yes:Any", "Otherwise passes it up"],
+  ["Captain", "yes:Any", "yes:Any", "Can search the web while deciding"],
+  ["You", "yes:Any", "yes:Any", "Chat commands, at any stage"],
+]
+
+[[parts]]
+kind = "text"
+heading = "Why only the Configurator"
+intro = "Package lists decide what code runs in every check and every build. Keeping them behind one role, with one narrow tool, means a bad dependency cannot slip in through an ordinary change."
+text = """Each project lists protected files in the seed file, for example `package.json` and its lock file, or `pyproject.toml` and `uv.lock`, plus build and workflow files. Every role refuses them except one with `config_editor` set, the Configurator. Secrets files such as `.env` can never be written by anyone.
+
+The Configurator's task carries a tool called `add_package`. It takes no arguments, so it can add only the package that was approved. It is sent to the installer service, which works in a scratch folder with the two package files, runs the add command in a mode that downloads nothing into the project and runs no package code, and sends the new files back. The Configurator is told to change nothing else.
+
+The installer is its own container with internet access, no secrets and no view of any agent's checkout. It is also the only place a package is ever fetched from the internet. If a project has protected files but no Configurator on any team, the doctor check flags it."""
+
+[[parts]]
+kind = "text"
+heading = "When something goes wrong"
+intro = "A failed install does not lose the request. It stays visible until you act, and settled-elsewhere requests tidy themselves."
+text = """If the dependency refresh fails, the request is marked failed with the reason, and you can run `/package retry` on it. If a request is approved but no team on the project has a Configurator, it cannot be added and goes up the chain for a person to decide.
+
+If you answer the question in your own words, or cancel the Configurator's task, the request is closed as refused and the asker is told not to use the package. If a project has no setup command, nothing is reinstalled and the request simply completes. If no installer service is running, a worker that asks for a package is blocked with that reason."""
+
+[[use]]
+how = "/packages"
+does = "list unfinished package requests and the last five finished ones"
+
+[[use]]
+how = "/package approve 3"
+does = "approve request 3 yourself; the Configurator gets the task to add it"
+
+[[use]]
+how = "/package reject 3 too heavy"
+does = "refuse request 3 and tell the asker why"
+
+[[use]]
+how = "/package retry 3"
+does = "try again after a failed install"
+
+[[use]]
+how = "config/seed.toml"
+does = "list the project's protected files and its setup command"
+
+[[revisit]]
+tag = "revisit"
+text = "Only npm and PyPI projects are understood; other kinds of project cannot request packages"
+
+[[revisit]]
+tag = "revisit"
+text = "Lookalike warnings use short fixed lists of popular names, so only those are guarded"
+
+[[revisit]]
+tag = "revisit"
+text = "Python facts about dependencies come from the latest release, not the version asked for"
+
+[[revisit]]
+tag = "revisit"
+text = "Removing or upgrading a package has no path of its own; only adding one is built"
