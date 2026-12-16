@@ -280,6 +280,7 @@ class Staff:
         ref: str | None = None,
         web_search: bool = False,
         model: str | None = None,
+        budget_usd: float | None = None,
     ) -> Run[R]:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
@@ -294,7 +295,7 @@ class Staff:
                     write_scope=[],
                     model=model or actor.agent.model_under(actor.role),
                     max_turns=actor.role.max_turns,
-                    budget_usd=actor.role.task_budget_usd,
+                    budget_usd=actor.role.task_budget_usd if budget_usd is None else budget_usd,
                     reply_model=reply_model,
                     checks=self.checks_for(actor),
                     web_search=web_search,

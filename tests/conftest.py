@@ -36,6 +36,7 @@ from workforce.training.workflow import Training
 from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.briefing import Briefing
+from workforce.workflows.designing import Designing
 from workforce.workflows.execution import Execution
 from workforce.workflows.integration import Integration
 from workforce.workflows.packages import Packages
@@ -365,6 +366,7 @@ def make_harness(engine, remote: Path, tmp_path: Path):
             Integration(engine, staff),
             Training(engine, staff),
             Briefing(engine, staff),
+            Designing(engine, staff),
             Planning(engine, staff),
             Execution(engine, staff),
         ]

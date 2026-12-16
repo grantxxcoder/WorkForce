@@ -391,6 +391,7 @@ const VIEWS = {
       <ul class="plain">
         <li>Just talk: ask for work, answer a question, "drop task 15", "you can use 80% of the laptop".</li>
         <li>Start with a Lead's name to talk to that Lead. <code>/leads</code> lists them.</li>
+        <li>Start with the Architect's name to think a whole project through: it reads everything, changes nothing, and hands a plan to the Captain only when you say go. <code>/architect new</code> starts a fresh conversation.</li>
         <li><code>/inbox</code> what is waiting on you. <code>/status</code> how things stand.</li>
         <li><code>/approve 12</code>, <code>/reject 12 what to change</code>, <code>/cancel 12</code>, <code>/retry 12</code>, <code>/reassign 12 Ada</code>.</li>
         <li><code>/runs</code>, <code>/run first 3</code>, <code>/run cancel 3</code>, <code>/machine 80%</code>.</li>

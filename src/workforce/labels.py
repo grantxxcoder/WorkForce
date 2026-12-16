@@ -11,7 +11,7 @@ from sqlmodel import Session, col, select
 from workforce.models import Agent, AgentKind, Role
 
 OWNER = "owner"
-NAMED = (AgentKind.CAPTAIN, AgentKind.LEAD)
+NAMED = (AgentKind.CAPTAIN, AgentKind.LEAD, AgentKind.ARCHITECT)  # the ones he talks to
 
 
 def shown_name(agent: Agent, role: Role) -> str:

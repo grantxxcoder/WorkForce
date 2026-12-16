@@ -29,6 +29,7 @@ class AgentKind(StrEnum):
     WORKER = "worker"
     COACH = "coach"
     ARCHIVIST = "archivist"  # keeps the binder; lives in The Burrow
+    ARCHITECT = "architect"  # thinks a whole project through with the owner; reads, never writes
 
 
 class TaskStatus(StrEnum):

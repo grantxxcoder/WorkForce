@@ -50,6 +50,7 @@ from workforce.workflows.answering import Answering
 from workforce.workflows.base import Deps, Staff
 from workforce.workflows.binder import Binder
 from workforce.workflows.briefing import Briefing
+from workforce.workflows.designing import Designing
 from workforce.workflows.execution import Execution
 from workforce.workflows.integration import Integration
 from workforce.workflows.morning import Morning
@@ -664,6 +665,7 @@ def worker() -> None:
             # Retraining goes ahead of new work.
             Training(engine, staff, auto=settings.training_auto),
             Briefing(engine, staff),
+            Designing(engine, staff, cap_usd=settings.architect_cap_usd),
             Morning(
                 engine,
                 staff,

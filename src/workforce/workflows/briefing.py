@@ -21,6 +21,7 @@ from workforce.models import AgentKind, ChatMessage, ChatStatus, pk, utcnow
 from workforce.owner import OwnerDesk
 from workforce.status import status_report
 from workforce.workflows.base import Actor, Job, Staff, load_actor
+from workforce.workflows.designing import architect_of
 
 log = logging.getLogger(__name__)
 REMEMBERED = timedelta(hours=2)  # how far back a conversation is carried
@@ -40,8 +41,11 @@ class Briefing:
             .where(ChatMessage.status == ChatStatus.OPEN)
             .order_by(col(ChatMessage.id))
         )
+        architect = architect_of(session)
         jobs = []
         for chat in session.exec(query):
+            if architect is not None and chat.agent_id == architect.id:
+                continue  # a design conversation: see ``designing``
             speaker = chat.agent_id or (captain.id if captain else None)
             jobs.append(Job(f"chat:{chat.id}", speaker, partial(self.run, pk(chat)), urgent=True))
         return jobs
