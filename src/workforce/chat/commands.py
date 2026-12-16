@@ -59,6 +59,7 @@ The commands below are shortcuts.
 /package approve|reject|retry <number> [reason] - decide a package request yourself
 /retry <task id> - send a blocked task back to the stage that failed
 /cancel <task id> [reason]
+/dropblocked - list the blocked tasks; /dropblocked confirm cancels them all
 /replan <request id> - try again to plan a request that failed
 /withdraw <request id> - take back a request that has not become work yet
 /reassign <task id> <agent name>
@@ -165,6 +166,7 @@ class OwnerCommands:
             "/report": self._report,
             "/error": self._error,
             "/cancel": self._cancel,
+            "/dropblocked": self._drop_blocked,
             "/replan": self._replan,
             "/withdraw": self._withdraw,
             "/reassign": self._reassign,
@@ -390,6 +392,31 @@ class OwnerCommands:
         task_id = _id_only(head, "/cancel <task id> [reason]")
         self._desk.cancel(task_id, reason.strip())
         return f"Task {task_id} cancelled."
+
+    def _drop_blocked(self, argument: str) -> str:
+        if argument not in ("", "confirm"):
+            raise CommandError("Use: /dropblocked [confirm]")
+        blocked = self._desk.inbox().blocked
+        if not blocked:
+            return "Nothing is blocked."
+        if not argument:
+            lines = [
+                f"Blocked: task {_pk(task)}, {task.title}: {task.blocked_reason}"
+                for task in blocked
+            ]
+            lines.append("To cancel all of them, send /dropblocked confirm")
+            return "\n\n".join(lines)
+        dropped: list[str] = []
+        failed: list[str] = []
+        for task in blocked:
+            task_id, title = _pk(task), task.title
+            try:
+                self._desk.cancel(task_id, "Dropped by the owner")
+            except BoardError as exc:
+                failed.append(f"Not dropped: task {task_id}, {title}: {exc}")
+            else:
+                dropped.append(f"Dropped task {task_id}: {title}")
+        return "\n".join(dropped + failed)
 
     def _replan(self, argument: str) -> str:
         request_id = _id_only(argument, "/replan <request id>")

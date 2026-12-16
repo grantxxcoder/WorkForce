@@ -174,6 +174,88 @@ def test_reject_retry_and_cancel(engine, ids, say):
     assert say(f"/reject {signoff}") == "Not done: Usage: /reject <task id> <what to change>"
 
 
+def test_dropblocked_without_confirm_lists_and_cancels_nothing(engine, ids, say):
+    first = make_task(engine, ids, status=S.BLOCKED)
+    second = make_task(engine, ids, status=S.BLOCKED)
+    reply = say("/dropblocked")
+    assert f"Blocked: task {first}, Add greeting: boom" in reply
+    assert f"Blocked: task {second}, Add greeting: boom" in reply
+    assert "/dropblocked confirm" in reply
+    assert get(engine, Task, first).status is S.BLOCKED
+    assert get(engine, Task, second).status is S.BLOCKED
+
+
+def test_dropblocked_confirm_cancels_every_blocked_task_and_only_those(
+    engine, ids, say, monkeypatch
+):
+    from workforce.owner import OwnerDesk
+
+    first = make_task(engine, ids, status=S.BLOCKED)
+    second = make_task(engine, ids, status=S.BLOCKED)
+    ready = make_task(engine, ids, status=S.READY)
+    signoff = make_task(engine, ids)
+    calls: list[tuple[int, str]] = []
+    real = OwnerDesk.cancel
+
+    def spy(self, task_id, reason=""):
+        calls.append((task_id, reason))
+        return real(self, task_id, reason)
+
+    monkeypatch.setattr(OwnerDesk, "cancel", spy)
+    reply = say("/dropblocked confirm")
+    assert calls == [(first, "Dropped by the owner"), (second, "Dropped by the owner")]
+    assert f"Dropped task {first}: Add greeting" in reply
+    assert f"Dropped task {second}: Add greeting" in reply
+    assert get(engine, Task, first).status is S.CANCELLED
+    assert get(engine, Task, second).status is S.CANCELLED
+    assert get(engine, Task, ready).status is S.READY
+    assert get(engine, Task, signoff).status is S.AWAITING_SIGNOFF
+
+
+def test_dropblocked_with_nothing_blocked_says_so(engine, ids, say):
+    make_task(engine, ids, status=S.READY)
+    make_task(engine, ids)
+    assert say("/dropblocked") == "Nothing is blocked."
+    assert say("/dropblocked confirm") == "Nothing is blocked."
+
+
+def test_dropblocked_rejects_other_arguments(engine, ids, say):
+    task_id = make_task(engine, ids, status=S.BLOCKED)
+    assert say("/dropblocked now") == "Not done: Use: /dropblocked [confirm]"
+    assert get(engine, Task, task_id).status is S.BLOCKED
+
+
+def test_plain_words_about_dropping_all_blocked_tasks_cancel_nothing(engine, ids, say):
+    first = make_task(engine, ids, status=S.BLOCKED)
+    second = make_task(engine, ids, status=S.BLOCKED)
+    assert say("drop all blocked tasks") == ""
+    assert get(engine, Task, first).status is S.BLOCKED
+    assert get(engine, Task, second).status is S.BLOCKED
+    with Session(engine) as session:
+        assert [m.text for m in session.exec(select(ChatMessage))] == ["drop all blocked tasks"]
+
+
+def test_dropblocked_carries_on_when_one_cancel_fails(engine, ids, say, monkeypatch):
+    from workforce.board.service import BoardError
+    from workforce.owner import OwnerDesk
+
+    first = make_task(engine, ids, status=S.BLOCKED)
+    second = make_task(engine, ids, status=S.BLOCKED)
+    real = OwnerDesk.cancel
+
+    def flaky(self, task_id, reason=""):
+        if task_id == first:
+            raise BoardError("cannot cancel right now")
+        return real(self, task_id, reason)
+
+    monkeypatch.setattr(OwnerDesk, "cancel", flaky)
+    reply = say("/dropblocked confirm")
+    assert f"Dropped task {second}: Add greeting" in reply
+    assert f"Not dropped: task {first}, Add greeting: cannot cancel right now" in reply
+    assert get(engine, Task, first).status is S.BLOCKED
+    assert get(engine, Task, second).status is S.CANCELLED
+
+
 def test_reassign_and_create_task(engine, ids, say):
     task_id = make_task(engine, ids, status=S.READY)
     assert say(f"/reassign {task_id} bo") == "Task 1 is now assigned to Engineer 2."

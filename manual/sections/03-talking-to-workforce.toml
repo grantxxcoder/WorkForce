@@ -74,7 +74,7 @@ intro = "The bot collects everything that needs you and sends each item once. Ev
 items = [
   "A question from an agent: reply to the message to answer it",
   "Finished work: a report, then `/approve` or `/reject`",
-  "A blocked task: `/retry` or `/cancel`",
+  "A blocked task: `/retry` or `/cancel`; `/dropblocked` lists the blocked tasks and `/dropblocked confirm` cancels them all",
   "A request or brief that could not be planned: `/replan` for a request",
   "A package that was merged but would not install: `/package retry`",
   "Training that is stuck and needs a word from you",
