@@ -1,0 +1,68 @@
+number = 14
+title = "Ideas and roadmap"
+strap = "What is finished, what is decided but not built, and where a new idea goes today."
+group = "What's next"
+colour = "amber"
+covers = [
+  "README.md",
+  "manual/plan.toml",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """This section is the company's look ahead. The project's status table in the README is the only roadmap the code carries: it lists the build phases and marks each done or planned. There is no ideas inbox, voting or backlog of suggestions in the software today. An idea becomes real when you tell the Captain, and it then follows the normal route from request to task. Anything listed here as planned is decided but not built."""
+quick = [
+  "The README status table is the roadmap: five phases are done, two are planned.",
+  "Planned means not built; nothing in the company depends on it today.",
+  "To raise an idea today, tell the Captain; there is no separate ideas list.",
+]
+
+done = [
+  "Phase 1: board, data model, and one worker taking a task through to a pull request",
+  "Phase 2a: Captain, Team Leads, chain of command, memory files, QA and Lead review",
+  "Phase 2b: sandbox, package approval, Python projects, machine profile, run queue, factory, research internet",
+  "Phase 3: Discord chat with the Captain, escalation, approvals and quiet hours",
+  "Phase 5: the 3D office view",
+]
+
+[[parts]]
+kind = "table"
+heading = "The phases"
+intro = "The README keeps a short table of build phases. It is the source for what is finished and what is still ahead, so check it first when you wonder whether something exists."
+columns = ["Phase", "Scope", "State"]
+rows = [
+  ["1", "Board, data model, one worker from task to pull request", "yes:Done"],
+  ["2a", "Captain, Team Leads, chain of command, memory, QA and Lead review", "yes:Done"],
+  ["2b", "Sandbox, package approval, Python projects, machine profile, run queue, factory, research internet", "yes:Done"],
+  ["3", "Discord: Captain chat, escalation, approvals, quiet hours", "yes:Done"],
+  ["4", "Budgets, spending caps, kill switch, GitHub Issues mirror", "no:Planned"],
+  ["5", "3D office view", "yes:Done"],
+  ["6", "Meetings by voice", "no:Planned"],
+]
+
+[[parts]]
+kind = "text"
+heading = "Where an idea goes today"
+intro = "There is no place in the software to park an idea. Ideas travel the same way as any request, which keeps one route for all work and one record of it."
+text = """Tell the Captain what you want, in chat or with `workforce tell "..."`. The Captain writes a brief for each team that is needed, and each Lead breaks its brief into tasks on the board.
+
+If you are not ready to commit, the only record is your own notes. The company does not hold unrequested suggestions, and it does not propose work for you to approve; that is listed below as a gap."""
+
+[[use]]
+how = "README.md, Status table"
+does = "see which phases are done and which are planned"
+
+[[use]]
+how = "workforce tell \"...\""
+does = "hand the Captain a new idea as a request"
+
+[[revisit]]
+tag = "planned"
+text = "Budgets, spending caps, a kill switch and a GitHub Issues mirror (phase 4)"
+
+[[revisit]]
+tag = "planned"
+text = "Meetings by voice (phase 6)"
+
+[[revisit]]
+tag = "revisit"
+text = "No ideas inbox: a thought you are not ready to request has nowhere to live in the company"
