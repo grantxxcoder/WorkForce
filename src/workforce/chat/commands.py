@@ -21,7 +21,7 @@ from workforce.runs import service as runs
 from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
 from workforce.teams import active_teams
-from workforce.training import admin
+from workforce.training import admin, incidents
 from workforce.workflows import binder
 from workforce.workflows.morning import ask_for_one_now
 
@@ -34,7 +34,7 @@ The commands below are shortcuts.
 /inbox - what is waiting on you
 /leads - who the Team Leads are
 /request <what you want done> - straight to the Captain's planning, no conversation
-/morning - the morning brief now, without waiting for tomorrow
+/morning - make the morning brief now
 /binder - the Archivist brings the binder up to date now
 /answer <question id> <answer>
 /approve <task id> - merge its pull request and mark it done
@@ -42,6 +42,7 @@ The commands below are shortcuts.
 /report [task id] - what changed and what to check yourself
 /error <error message> - have the Captain get an error fixed, ahead of other waiting work
 /training - incidents, new drills and how retraining went
+/train - have the Coach take the mistakes agents made on real work (they wait until you ask)
 /incident <agent name>: <what went wrong> - have the Coach write a drill for it
 /standard <rule> - a lasting rule for how agents work or write; everyone it covers retrains
 /retrain <agent name> <drill> [condition] - have an agent retake a drill
@@ -63,7 +64,12 @@ The commands below are shortcuts.
 /pause <team name|all> and /resume <team name|all>
 /retire <team name> - a team you no longer need: no more work, gone from the office,
   history kept; /restore <team name> brings it back
-/rename <room's name now>: <new name> - call a team's room something else"""
+/rename <room's name now>: <new name> - call a team's room something else
+
+Nothing spends tokens by itself. The daily brief, the daily binder sweep and training
+from agents' own mistakes are off: /morning, /binder and /train each run once, when you
+ask. To have one run by itself, set WORKFORCE_BRIEF_DAILY=true, WORKFORCE_BINDER_DAILY=true
+or WORKFORCE_TRAINING_AUTO=true in workforce.env."""
 
 
 class CommandError(ValueError):
@@ -136,6 +142,7 @@ class OwnerCommands:
             "/reject": self._reject,
             "/retry": self._retry,
             "/training": lambda _: admin.training_report(self._session),
+            "/train": self._train,
             "/incident": self._incident,
             "/standard": self._standard,
             "/retrain": self._retrain,
@@ -254,6 +261,12 @@ class OwnerCommands:
     def _error(self, argument: str) -> str:
         directive = self._desk.report_error(argument)
         return f"Error report {directive.id} sent to the Captain, marked urgent."
+
+    def _train(self, _: str) -> str:
+        held = incidents.ask_for_training(self._session)
+        if not held:
+            return "Nothing is waiting: no agent has a mistake the Coach has not taken."
+        return f"The Coach will take the {held} mistake(s) waiting and retrain who needs it."
 
     def _incident(self, argument: str) -> str:
         name, _, what = argument.partition(":")

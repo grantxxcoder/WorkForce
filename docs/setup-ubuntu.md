@@ -609,6 +609,23 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
 The voice comes from each agent's `personality` in the seed file, so that is the place
 to give a Lead a character of their own.
 
+## What costs tokens
+
+Nothing runs by itself. Tokens are spent only on work and conversation you start.
+
+| Off unless you turn it on | Run it once | Turn it on for good, in `workforce.env` |
+|---|---|---|
+| The daily morning brief | `/morning` | `WORKFORCE_BRIEF_DAILY=true` |
+| The Archivist's daily sweep of the binder | `/binder` | `WORKFORCE_BINDER_DAILY=true` |
+| Training from mistakes agents make on real work | `/train` | `WORKFORCE_TRAINING_AUTO=true` |
+
+What you report yourself (`/incident`, `/standard`, `/retrain`) always runs. With
+automatic training off, an agent's mistake is still recorded; `/training` shows it and
+`/train` has the Coach take everything waiting. After changing `workforce.env`, run
+`docker compose up -d`.
+
+The office lists every command too: the menu, **Actions**, **What can I do here?**.
+
 ## The morning brief
 
 The Captain sends you the last day in at most five points, with the full report

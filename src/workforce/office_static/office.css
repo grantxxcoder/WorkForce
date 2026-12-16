@@ -472,6 +472,7 @@ html, body {
 #admin .plain { margin: 0; padding-left: 18px; }
 #admin .plain li { margin-bottom: 6px; }
 #admin code { font: 12px var(--mono); color: #7cc4ff; }
+#admin pre.help { margin: 0 0 6px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #admin a { color: #7cc4ff; }
 
 #menu {

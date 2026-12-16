@@ -661,7 +661,8 @@ def worker() -> None:
             Packages(engine, staff),
             Review(engine, staff),
             Integration(engine, staff),
-            Training(engine, staff),  # retraining goes ahead of new work
+            # Retraining goes ahead of new work.
+            Training(engine, staff, auto=settings.training_auto),
             Briefing(engine, staff),
             Morning(
                 engine,
