@@ -677,6 +677,7 @@ def worker() -> None:
                 engine,
                 staff,
                 at=settings.binder_time,
+                daily=settings.binder_daily,
                 timezone=settings.timezone,
                 out_dir=(settings.data_dir / "binder").resolve(),
                 max_sections=settings.binder_max_sections,

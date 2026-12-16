@@ -229,3 +229,22 @@ def test_no_new_sweep_while_the_last_ones_pull_request_waits(harness, sweep):
         session.commit()
     harness.runner.script("Dewey", writes_section(section_three()))  # main never got it
     assert "1 sections written" in sweep(17, 50)[-1].text
+
+
+def test_with_the_daily_sweep_off_the_archivist_sweeps_only_when_asked(harness, sweep):
+    from workforce.workflows.binder import ask_for_one_now
+
+    harness.dispatcher._workflows[-1]._daily = False
+    assert sweep(17, 5) == [] and harness.runner.calls == [], "no run and no message"
+
+    with Session(harness.engine) as session:
+        ask_for_one_now(session)
+        session.commit()
+    harness.runner.script("Dewey", writes_section(section_three()))
+    assert "1 sections written" in sweep(17, 10)[-1].text
+
+
+def test_the_daily_sweep_is_off_unless_turned_on():
+    from workforce.config import Settings
+
+    assert Settings().binder_daily is False

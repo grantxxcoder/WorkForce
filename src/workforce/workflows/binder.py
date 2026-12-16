@@ -1,4 +1,4 @@
-"""The Archivist's daily sweep of the binder, at the hour the owner set.
+"""The Archivist's sweep of the binder: when asked for, and daily if the owner turned that on.
 
 Code decides what needs doing (missing sections, sections whose code changed), checks
 everything the Archivist writes against the rules, records the review, builds the PDF
@@ -72,9 +72,10 @@ class Binder:
         timezone: str,
         out_dir: Path,
         max_sections: int = 15,
+        daily: bool = True,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
-        self._engine, self._staff, self._out = engine, staff, out_dir
+        self._engine, self._staff, self._out, self._daily = engine, staff, out_dir, daily
         self._at, self._zone, self._max, self._clock = at, ZoneInfo(timezone), max_sections, clock
 
     def pending(self, session: Session) -> list[Job]:
@@ -85,7 +86,7 @@ class Binder:
         today = local.date().isoformat()
         asked = session.get(Setting, _WANTED) is not None
         last = session.get(Setting, _LAST)
-        due = local.time() >= self._at and (last is None or last.value != today)
+        due = self._daily and local.time() >= self._at and (last is None or last.value != today)
         if not (due or asked):
             return []
         return [Job(f"binder:{today}", archivist.id, partial(self.run, today))]
