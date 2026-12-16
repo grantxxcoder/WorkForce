@@ -1,4 +1,6 @@
 // The Agents view: everyone in the office, a tile each. Click a tile to turn it over.
+import { HATTED, SKIN, lookOf } from "./looks.js";
+
 const view = document.getElementById("agents-view");
 const grid = document.getElementById("agents-grid");
 const count = document.getElementById("agents-count");
@@ -23,18 +25,16 @@ const turned = new Set(); // ids of the tiles showing their back
 const money = (usd) => `$${usd.toFixed(2)}`;
 
 // ---------------------------------------------------------------- portraits
-// A portrait is drawn from the agent's role alone, so everyone doing the same job looks
-// the same: the role picks the shirt and the hair, and the kind of job adds what that job
-// wears in the office (the Captain's cap, a Lead's band, the Archivist's glasses).
-const SHIRTS = ["#ff6b6b", "#4dabf7", "#ffd43b", "#69db7c", "#da77f2", "#ff922b", "#38d9a9", "#f783ac", "#a9e34b", "#748ffc"];
-const HAIR_COLOURS = ["#2b2118", "#5a3a22", "#8a5a2b", "#c9a227", "#3a3f4b", "#7a2f2f"];
-const HAIR = [
-  (c) => `<path d="M19 27c0-10 6-16 13-16s13 6 13 16c-3-6-7-8-13-8s-10 2-13 8z" fill="${c}"/>`, // short
-  (c) => `<path d="M19 28c-1-12 6-18 14-17 8 0 13 6 12 17-2-7-5-10-9-10-6 2-12 3-17 10z" fill="${c}"/>`, // side parting
-  (c) => `<circle cx="32" cy="10" r="5" fill="${c}"/><path d="M19 27c0-10 6-15 13-15s13 5 13 15c-3-5-7-7-13-7s-10 2-13 7z" fill="${c}"/>`, // a bun
-  (c) => `<path d="M18 34c-3-14 4-23 14-23s17 9 14 23c-1-9-3-14-14-14s-13 5-14 14z" fill="${c}"/>`, // long
-  (c) => `<path d="M20 24c2-9 7-12 12-12s10 3 12 12c-4-3-8-4-12-4s-8 1-12 4z" fill="${c}"/><path d="M22 19l3-6 3 5 4-7 4 7 3-5 3 6z" fill="${c}"/>`, // spiky
-];
+// A portrait shows the agent as it looks in the office: the role's shirt and hair (see
+// looks.js), and what that kind of job wears there (the Captain's cap, a Lead's band,
+// the Archivist's glasses).
+const HAIR = {
+  short: (c) => `<path d="M19 27c0-10 6-16 13-16s13 6 13 16c-3-6-7-8-13-8s-10 2-13 8z" fill="${c}"/>`, // short
+  parting: (c) => `<path d="M19 28c-1-12 6-18 14-17 8 0 13 6 12 17-2-7-5-10-9-10-6 2-12 3-17 10z" fill="${c}"/>`, // side parting
+  bun: (c) => `<circle cx="32" cy="10" r="5" fill="${c}"/><path d="M19 27c0-10 6-15 13-15s13 5 13 15c-3-5-7-7-13-7s-10 2-13 7z" fill="${c}"/>`, // a bun
+  long: (c) => `<path d="M18 34c-3-14 4-23 14-23s17 9 14 23c-1-9-3-14-14-14s-13 5-14 14z" fill="${c}"/>`, // long
+  spiky: (c) => `<path d="M20 24c2-9 7-12 12-12s10 3 12 12c-4-3-8-4-12-4s-8 1-12 4z" fill="${c}"/><path d="M22 19l3-6 3 5 4-7 4 7 3-5 3 6z" fill="${c}"/>`, // spiky
+};
 const WORN = {
   captain: `<path d="M20 22c0-8 5-12 12-12s12 4 12 12z" fill="#ffffff"/><rect x="18" y="21" width="28" height="4" rx="2" fill="#1c2333"/>`,
   coach: `<path d="M20 22c0-8 5-12 12-12s12 4 12 12z" fill="#ff4d3d"/><rect x="18" y="21" width="30" height="4" rx="2" fill="#ff4d3d"/><circle cx="32" cy="50" r="2.6" fill="#ffd166"/>`,
@@ -43,23 +43,17 @@ const WORN = {
   architect: `<path d="M44 16l4 2-9 16-4 1 0-4z" fill="#ffd43b" stroke="#1c2333" stroke-width="1"/>`, // a pencil behind the ear
 };
 
-function hashOf(text) {
-  let hash = 7;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return hash;
-}
-
 function portrait(agent) {
-  const hash = hashOf(agent.role);
-  const shirt = SHIRTS[hash % SHIRTS.length];
-  const hair = HAIR[(hash >>> 4) % HAIR.length](HAIR_COLOURS[(hash >>> 8) % HAIR_COLOURS.length]);
-  const hatted = agent.kind === "captain" || agent.kind === "coach";
+  const look = lookOf(agent.role);
+  const shirt = look.shirt;
+  const hair = HAIR[look.style](look.hair);
+  const hatted = HATTED.includes(agent.kind);
   return `
     <svg class="portrait" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="32" fill="${shirt}" opacity="0.16"/>
       <path d="M10 64c0-13 9-20 22-20s22 7 22 20z" fill="${shirt}"/>
       <rect x="28" y="38" width="8" height="8" fill="#e0b48c"/>
-      <circle cx="32" cy="28" r="13" fill="#f0c8a0"/>
+      <circle cx="32" cy="28" r="13" fill="${SKIN}"/>
       ${hatted ? "" : hair}
       <circle cx="27" cy="30" r="1.5" fill="#1c2333"/><circle cx="37" cy="30" r="1.5" fill="#1c2333"/>
       <path d="M28 35c2 2 6 2 8 0" fill="none" stroke="#1c2333" stroke-width="1.4" stroke-linecap="round"/>

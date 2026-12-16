@@ -220,7 +220,10 @@ def test_nobody_shares_a_place_to_relax_and_a_tile_has_a_portrait_by_role(api):
     office = api.get("/office/static/office.js").text
     assert "% spots.length" not in office and "% socialSpots.length" not in office
     tiles = api.get("/office/static/agents.js").text
-    assert "hashOf(agent.role)" in tiles and "${portrait(agent)}" in tiles
+    assert "lookOf(agent.role)" in tiles and "${portrait(agent)}" in tiles
+    # One source for how a role looks, used by the 3D figure and the tile alike.
+    assert api.get("/office/static/looks.js").status_code == 200
+    assert "lookOf(agent.role)" in office and 'from "./looks.js"' in tiles
 
 
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
