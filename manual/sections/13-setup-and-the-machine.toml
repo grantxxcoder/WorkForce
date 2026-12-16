@@ -1,0 +1,123 @@
+number = 13
+title = "Setup and the machine"
+strap = "How WorkForce is first installed, how it sees the computer it runs on, and how much of it agents may use."
+group = "Keeping it running"
+colour = "olive"
+covers = [
+  "src/workforce/machine.py",
+  "src/workforce/sandbox/setup.py",
+  "src/workforce/config.py",
+  "src/workforce/cli.py",
+  "docs/setup-ubuntu.md",
+  "docker-compose.yml",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """Setup is the one-time work of getting WorkForce running: Docker, a GitHub App, a secrets file outside the repository, a seed file, and each project's dependencies installed for the sandbox. The machine is the computer underneath. WorkForce reads its cores, memory, GPU and free disk, and lets you decide what share agents' runs may take, so they never starve the computer you also use. Everything is sized by code, not by agents' guesses."""
+quick = [
+  "Secrets live in ~/.config/workforce, outside the repository; the seed file says who and what.",
+  "Agents' runs may use half the machine by default; change it with /machine.",
+  "Only you install a project's dependencies, with sandbox-setup; it is the one step needing the internet.",
+]
+
+done = [
+  "Cores, memory, GPU and free disk are read from the machine at start, so a bigger server is used fully without changes",
+  "Detected values can be corrected in the settings file, including saying there is no GPU",
+  "The share of the machine agents may use is set from chat, Discord or the office, between 10% and 100%, default 50%",
+  "Exact cores or memory can be set instead of a share; setting a share again clears them",
+  "The sandbox container has its own outer limit, 2 cores and 2 GB by default, which the allowance never exceeds",
+  "Every agent that can run things is told the machine's limits, and that no model can be trained without a GPU",
+  "sandbox-setup installs a project's dependencies from the default branch's lock file, swapping them in only if the install succeeds",
+  "A step-by-step Ubuntu setup guide covers Docker, the GitHub App, secrets, first start, Discord and the office",
+]
+
+[[parts]]
+kind = "steps"
+heading = "First-time setup"
+intro = "Setup takes about thirty minutes and is done once. Secrets are kept outside the repository so they cannot be committed or seen by anything with access only to the project folder."
+steps = [
+  { title = "Install Docker", text = "Install it, add yourself to the docker group, and check with the hello-world container." },
+  { title = "Create the GitHub App", text = "Give it Contents and Pull requests access to only the repositories agents may work on; note its App ID and Installation ID." },
+  { title = "Configure", text = "Put secrets in ~/.config/workforce/workforce.env, copy config/seed.example.toml to config/seed.toml, and edit it." },
+  { title = "Build, seed and start", text = "Run docker compose build, then workforce seed /config/seed.toml, then docker compose up -d." },
+  { title = "Check it is alive", text = "The health address on port 8000 should answer ok; then give the Captain a first request." },
+]
+
+[[parts]]
+kind = "text"
+heading = "How the machine is read"
+intro = "Nothing about the computer is assumed. It is read once per process, so the same code suits a laptop or a large server. You can overrule any value, because detection can be wrong inside containers."
+text = """Cores come from the operating system, memory from the system's memory report, free disk from the data folder, and the GPU from the first NVIDIA card if its tools are installed. If detection fails, the value falls back to a safe default (one core, no GPU, zero memory).
+
+To correct a value, set the machine lines in `workforce.env` (listed in `secrets.env.example`) and run `docker compose up -d`. Setting the GPU to `none` says there is no GPU to use."""
+
+[[parts]]
+kind = "table"
+heading = "What agents' runs may use"
+intro = "The allowance is the most that everything agents run may use together. It is worked out by arithmetic from your choice and the sandbox container's own limit, and the lowest wins."
+columns = ["Source", "Effect", "Default"]
+rows = [
+  ["Share", "A percentage of the machine's cores and memory, at least one core", "50%"],
+  ["Exact amounts", "Cores, memory or both, replacing the share for what they name", "Not set"],
+  ["Sandbox container limit", "A ceiling the allowance never passes; a little memory is kept for the sandbox itself", "2 cores, 2 GB"],
+]
+
+[[parts]]
+kind = "list"
+heading = "Changing the share"
+intro = "Say it in plain words to the Captain, or use the command. The choice from chat is kept and wins over the settings file."
+items = [
+  "`/machine` shows the machine and what is in force; it also says when the sandbox limit is what holds the allowance down",
+  "`/machine 80%` sets a share; it must be between 10% and 100%",
+  "`/machine 6 cores`, `/machine 8 GB` or both set exact amounts; each sets only what it names",
+  "Amounts above what the machine has are refused with the real figures",
+  "To raise the sandbox ceiling, put SANDBOX_CPUS and SANDBOX_MEMORY in a `.env` beside docker-compose.yml, then `docker compose up -d`",
+]
+
+[[parts]]
+kind = "text"
+heading = "Installing a project's dependencies"
+intro = "Agents cannot install packages, so each project's dependencies are installed for them by a separate step. It is the only step that needs the internet, so it runs in its own short-lived container with no secrets."
+text = """`workforce sandbox-setup <project>` finds the project in the seed file, checks out its default branch from the downloaded copy, and runs the project's `setup_command` there. It then checks that every folder listed in `deps` was created.
+
+The result is built beside the current copy and swapped in at the end, so a failed install leaves the working one in place. If the repository has not been downloaded yet, it tells you to run `workforce fetch <project>` first. Approved package changes trigger it again for you once signed off."""
+
+[[use]]
+how = "/machine"
+does = "show this machine and how much of it agents may use"
+
+[[use]]
+how = "/machine 80%"
+does = "let agents' runs use 80% of the machine"
+
+[[use]]
+how = "/machine 6 cores 8 GB"
+does = "set exact cores and memory instead of a share"
+
+[[use]]
+how = "Office › Actions › Machine share"
+does = "set the share or exact amounts from the office"
+
+[[use]]
+how = "docker compose run --rm sandbox-setup GymGrowth"
+does = "install that project's dependencies for the sandbox"
+
+[[use]]
+how = "docker compose run --rm api workforce seed /config/seed.toml"
+does = "apply changes to the seed file"
+
+[[use]]
+how = "docker compose up -d"
+does = "start everything, or apply changes to the secrets file"
+
+[[revisit]]
+tag = "revisit"
+text = "Memory and disk are read from Linux only; on another system memory reads as zero unless you set it by hand"
+
+[[revisit]]
+tag = "revisit"
+text = "Only NVIDIA GPUs are detected; any other must be entered by hand in the settings file"
+
+[[revisit]]
+tag = "revisit"
+text = "Setup is long and manual; the guide is for Ubuntu only, and the GitHub App must be created by hand"
