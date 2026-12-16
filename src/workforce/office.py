@@ -230,7 +230,12 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         ]
 
     rooms: list[dict[str, Any]] = []
-    captains = [m for m in members(None) if m["kind"] == AgentKind.CAPTAIN]
+    # The Architect works beside the Captain: both answer to the owner alone.
+    head_office = (AgentKind.CAPTAIN, AgentKind.ARCHITECT)
+    captains = sorted(
+        (m for m in members(None) if m["kind"] in head_office),
+        key=lambda m: head_office.index(m["kind"]),
+    )
     if captains:
         rooms.append(
             {

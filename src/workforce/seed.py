@@ -19,7 +19,12 @@ class SeedError(ValueError):
 
 
 # Serve the whole company, so they belong to no team.
-COMPANY_WIDE = (AgentKind.CAPTAIN, AgentKind.COACH, AgentKind.ARCHIVIST)
+COMPANY_WIDE = (
+    AgentKind.CAPTAIN,
+    AgentKind.COACH,
+    AgentKind.ARCHIVIST,
+    AgentKind.ARCHITECT,
+)
 
 
 def seed_from_file(session: Session, path: Path) -> None:
@@ -51,8 +56,8 @@ def seed(session: Session, data: dict[str, Any]) -> None:
         kind = AgentKind(entry.get("kind", AgentKind.WORKER))
         if (kind in COMPANY_WIDE) != (team is None):
             raise SeedError(
-                f"Agent {entry['name']!r}: the Captain, the Coach and the Archivist have no team;"
-                " all others do"
+                f"Agent {entry['name']!r}: the Captain, the Coach, the Archivist and the"
+                " Architect have no team; all others do"
             )
         _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id if team else None})
     _check_structure(session)
@@ -62,7 +67,7 @@ def _check_structure(session: Session) -> None:
     agents = list(session.exec(select(Agent)))
     if sum(agent.kind is AgentKind.CAPTAIN for agent in agents) > 1:
         raise SeedError("There can be only one Captain")
-    for kind in (AgentKind.COACH, AgentKind.ARCHIVIST):
+    for kind in (AgentKind.COACH, AgentKind.ARCHIVIST, AgentKind.ARCHITECT):
         if sum(agent.kind is kind for agent in agents) > 1:
             raise SeedError(f"There can be only one {kind.value.title()}")
     for team in session.exec(select(Team)):

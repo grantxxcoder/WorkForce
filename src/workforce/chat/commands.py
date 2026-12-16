@@ -22,7 +22,7 @@ from workforce.status import status_report
 from workforce.style import owner_style, set_owner_style
 from workforce.teams import active_teams
 from workforce.training import admin, incidents
-from workforce.workflows import binder
+from workforce.workflows import binder, designing
 from workforce.workflows.morning import ask_for_one_now
 
 HELP = """\
@@ -32,7 +32,9 @@ The commands below are shortcuts.
 
 /status - teams, agents and unfinished tasks
 /inbox - what is waiting on you
-/leads - who the Team Leads are
+/leads - who the Team Leads are, and the Architect
+/architect [new | <message>] - the Architect: thinks a whole project through with you,
+  reads everything, changes nothing; "new" starts a fresh conversation
 /request <what you want done> - straight to the Captain's planning, no conversation
 /morning - make the morning brief now
 /binder - the Archivist brings the binder up to date now
@@ -142,6 +144,7 @@ class OwnerCommands:
             "/reject": self._reject,
             "/retry": self._retry,
             "/training": lambda _: admin.training_report(self._session),
+            "/architect": self._architect,
             "/train": self._train,
             "/incident": self._incident,
             "/standard": self._standard,
@@ -215,9 +218,11 @@ class OwnerCommands:
         return "One brief coming up, covering everything since the last one."
 
     def _lead_addressed(self, text: str) -> int | None:
-        """The Lead whose name the message opens with ("Lena, how is it going?")."""
+        """Whoever the message opens with the name of ("Lena, how is it going?"): a Team
+        Lead, or the Architect."""
         opening = text.split(maxsplit=1)[0].strip(",:.!?").lower() if text.split() else ""
-        for lead in self._leads():
+        architect = designing.architect_of(self._session)
+        for lead in [*self._leads(), *([architect] if architect else [])]:
             if lead.name.lower() == opening:
                 return lead.id
         return None
@@ -232,10 +237,34 @@ class OwnerCommands:
         for lead in self._leads():
             team = self._session.get(Team, lead.team_id)
             lines.append(f"{lead.name}: {team.name if team else 'no team'}")
+        architect = designing.architect_of(self._session)
+        if architect is not None:
+            lines.append(f"{architect.name}: the Architect, for thinking a project through")
         return (
             "\n".join(lines) + "\nStart a message with a name to talk to them."
             if lines
             else ("There are no Team Leads yet.")
+        )
+
+    def _architect(self, argument: str) -> str:
+        architect = designing.architect_of(self._session)
+        if architect is None:
+            raise CommandError(
+                'There is no Architect. Add an agent with kind = "architect" to the seed file.'
+            )
+        if argument.lower() == "new":
+            designing.start_afresh(self._session)
+            return f"A fresh conversation with {architect.name}. The earlier one is set aside."
+        if argument:
+            # The same as opening a message with the Architect's name.
+            self._session.add(ChatMessage(text=argument, agent_id=architect.id))
+            return ""
+        spent = designing.spent(self._session)
+        return (
+            f"{architect.name} is the Architect: reads the whole project and its plans, "
+            f"changes nothing, and hands a plan to the Captain when you say go.\n"
+            f'Start a message with "{architect.name}," to talk. Name a project to switch to it.\n'
+            f"This conversation has cost ${spent:.2f} so far. /architect new starts a fresh one."
         )
 
     def _answer(self, argument: str) -> str:

@@ -280,6 +280,32 @@ class CaptainPlan(Reply):
         )
 
 
+class ArchitectReply(Reply):
+    """What the Architect says back to the owner, and whether a plan is handed on."""
+
+    message: str = Field(
+        description="What you say back to him. Plain words; as long as the question needs "
+        "and no longer. Short lists are fine. Name the files and parts you mean."
+    )
+    action: Literal["none", "handoff"] = Field(
+        default="none",
+        description='"none" to talk, ask or lay out a plan. "handoff" only when he has '
+        "told you to go ahead with a plan you already laid out in this conversation.",
+    )
+    plan: str = Field(
+        default="",
+        description="When action is handoff: the whole plan for the Captain, complete "
+        "without this conversation. The goal, the steps in order with the files each one "
+        "touches, what must not change, and how to tell it is done.",
+    )
+
+    @model_validator(mode="after")
+    def _a_handoff_carries_its_plan(self) -> Self:
+        return self._require(
+            self.action != "handoff" or bool(self.plan.strip()), "a handoff needs its plan"
+        )
+
+
 class ChatReply(Reply):
     """What the Captain or a Lead says back to the owner, and what should now happen."""
 

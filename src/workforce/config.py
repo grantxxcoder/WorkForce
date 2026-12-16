@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     binder_time: time = time(17, 0)  # when the daily sweep runs, in your time zone
     binder_max_sections: int = 15  # the most sections one sweep writes or revisits
     owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
+    # The most one conversation with the Architect may cost. It runs on the largest model;
+    # at the cap it stops and says so. "/architect new" starts a fresh conversation.
+    architect_cap_usd: float = 5.0
     # Conversation runs on a cheaper model than planning; real work keeps each role's own.
     chat_model: str = "claude-sonnet-5-5"
     # The models offered when you change one agent's model in the office.

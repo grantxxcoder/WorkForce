@@ -617,6 +617,29 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
 The voice comes from each agent's `personality` in the seed file, so that is the place
 to give a Lead a character of their own.
 
+## The Architect
+
+The Architect is the one agent that sees a whole project at once. Use it before a large
+change: to ask how something works, what a change would touch, or to have a plan drawn up.
+
+- **Add it:** copy the `Architect` role and the `architect` agent from
+  `config/seed.example.toml` into your `config/seed.toml`, seed again and run
+  `docker compose up -d`. It sits in the Captain's Office.
+- **Talk to it** by starting a message with its name: "Wren, how would we add a second
+  board view?". `/architect <message>` does the same, and `/leads` lists it.
+- **What it can do:** read any file in the project (Read, Glob, Grep). It cannot change
+  anything, run anything or use the internet.
+- **Plans:** it reads `docs/plans/` in the project first, if that folder exists, then the
+  code. Keep your decisions there and it will know them.
+- **Which project:** the one you name in the message; otherwise the one you last named;
+  otherwise the first in the seed file.
+- **Handing on:** a plan always waits for you. When you say to go ahead, it is sent to
+  the Captain as a request, and the reply gives the request's number.
+- **Cost:** it runs on the largest model, and only when you talk to it. One reply is
+  capped by the role's `task_budget_usd`; one conversation by
+  `WORKFORCE_ARCHITECT_CAP_USD` (5 dollars unless you change it). At the cap it stops and
+  says so. A conversation lasts until you say `/architect new`, or a day.
+
 ## What costs tokens
 
 Nothing runs by itself. Tokens are spent only on work and conversation you start.

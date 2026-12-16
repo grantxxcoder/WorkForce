@@ -352,6 +352,55 @@ _CAPTAIN_VOICE = (
 _LEAD_VOICE = "Your voice: your own personality, the way you would talk to him across a desk."
 
 
+PLANS_FOLDER = "docs/plans"  # where a project keeps its plans and past decisions
+
+
+def architect_prompt(
+    message: str,
+    status_report: str,
+    *,
+    project: str,
+    owner: str = "",
+    earlier: Sequence[tuple[str, str]] = (),
+    protected: Sequence[str] = (),
+) -> str:
+    """One turn of a design conversation. ``earlier`` holds this conversation so far as
+    (what he said, what you said)."""
+    him = owner or "the owner"
+    talk = "\n".join(f"{him}: {said}\nYou: {replied}" for said, replied in earlier)
+    return _join(
+        f"{him} is thinking through {project} with you. You see the whole of it: you are in "
+        "a copy of its repository and may read anything there (Read, Glob, Grep). You "
+        "change nothing; the teams do the work, through the Captain.",
+        f"Before you answer, read what bears on the question. The project's plans and past "
+        f"decisions are in {PLANS_FOLDER}/ if it has that folder; the code says what is "
+        "really built. Say only what you have read. If the plans and the code disagree, "
+        "say so.",
+        f"The conversation so far:\n{talk}" if talk else "",
+        f"{him} now says:\n{message}",
+        f"How things stand in the company:\n{status_report}",
+        "How to help him:\n"
+        "- Think about the whole: what exists, what the change touches, what it could "
+        "break, and the order to do it in.\n"
+        "- A choice that is his to make is put to him as a question, with what you would "
+        "pick and why. Never guess what he wants.\n"
+        "- Prefer code to agents wherever a rule can decide, and the smallest change that "
+        "does the job.\n"
+        "- Be concrete: name files and parts. Keep it as short as the question allows.",
+        "These files are protected, and only he merges changes to them. Say so whenever a "
+        "plan touches one:\n" + "\n".join(f"- {pattern}" for pattern in protected)
+        if protected
+        else "",
+        "Then choose what happens:\n"
+        '- "none": you are talking, asking, or laying out a plan for him to consider. A '
+        "plan always waits for his go-ahead.\n"
+        '- "handoff": he has now told you to go ahead with a plan you laid out. Put the '
+        "whole plan in `plan`, complete without this conversation: the goal, the steps in "
+        "order with the files each touches, what must not change, and how to tell it is "
+        "done. It goes to the Captain as a request, and you tell him it has.",
+    )
+
+
 def chat_prompt(
     message: str,
     status_report: str,
