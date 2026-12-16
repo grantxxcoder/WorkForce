@@ -1,0 +1,125 @@
+number = 3
+title = "Talking to WorkForce"
+strap = "How you reach the company from Discord, what each message does, and when it talks back."
+group = "How it works"
+colour = "amber"
+covers = [
+  "src/workforce/chat/commands.py",
+  "src/workforce/discord/bot.py",
+  "src/workforce/discord/client.py",
+  "src/workforce/notifications.py",
+  "src/workforce/owner.py",
+  "src/workforce/config.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """Talking to WorkForce means a private Discord conversation between you and the company. The bot listens to you alone. Ordinary sentences go to the Captain, or to a Team Lead if you open with their name. Commands are short shortcuts for things you want done exactly, such as approving a task. The same bot sends you what needs your attention: questions, finished work and stuck tasks. Nothing in the chat code depends on Discord, so another chat app could be added."""
+quick = [
+  "Just talk; the Captain replies. Start with a Lead's name to talk to that Lead.",
+  "In Discord, type commands with `!`, for example `!approve 5`. Type `!help` for the list.",
+  "Messages are held outside 07:00 to 16:00 UK time, except replies to what you said.",
+]
+
+done = [
+  "Private Discord conversation with one person, the owner; messages from anyone else are ignored",
+  "Ordinary messages go to the Captain, or to the Lead named at the start",
+  "A message shaped like `Team name: what to do` becomes a brief to that team's Lead",
+  "Plain 'drop task 15' style messages are carried out by code, at no cost",
+  "About forty commands for tasks, requests, teams, training, packages, runs and settings",
+  "Replying to a question's message answers that question",
+  "Notifications for questions, sign-offs, blocked tasks, failed plans, failed packages and stuck training",
+  "Quiet hours hold notifications; replies to your own messages are sent at any hour",
+  "After a restart, messages sent while the bot was away are still answered",
+]
+
+[[parts]]
+kind = "steps"
+heading = "What happens to a message"
+intro = "Every message you send is handled in the same order. Code decides first whether it can act on the message itself, and only otherwise passes it to an agent. That keeps simple orders free and predictable."
+steps = [
+  { title = "Reply to a question?", text = "If you replied to a question's message, your text is the answer to it, unless it starts with a command." },
+  { title = "Starts with a command?", text = "A message beginning with `!` runs that command. An unknown command shows the help list." },
+  { title = "A brief or a drop?", text = "`Team name: what to do` briefs that team directly; a short, clear 'drop task 15' cancels it." },
+  { title = "Otherwise, conversation", text = "The Captain, or the Lead you named first, replies in their own time." },
+]
+
+[[parts]]
+kind = "text"
+heading = "Commands in Discord"
+intro = "The commands are written with a slash in the code and help text, but Discord keeps the slash for its own menu. So you type `!` instead, and the bot shows its replies the same way."
+text = """`!approve 5` is read as `/approve 5`. Any word after the `!` that starts with a letter is treated as a command; anything else is plain conversation.
+
+The drop shortcut only fires for short messages (16 words or fewer) with a word like drop, cancel or scrap. It does nothing if the message sounds like a question or a doubt ("should I", "don't", a question mark). 'It' or 'that' works only when exactly one task is blocked. Anything less clear goes to the conversation."""
+
+[[parts]]
+kind = "table"
+heading = "The commands"
+intro = "Commands are grouped here by what they are for. `!help` shows the full list with arguments. Commands that fail answer with 'Not done' and the reason."
+columns = ["For", "Commands"]
+rows = [
+  ["Seeing", "`/status`, `/inbox`, `/leads`, `/report [task id]`, `/runs`, `/packages`, `/training`, `/lessons`"],
+  ["Asking for work", "`/request`, `/brief <team>: ...`, `/task <agent>: ...`, `/error`, `/replan`, `/withdraw`"],
+  ["Deciding", "`/answer`, `/approve`, `/reject`, `/retry`, `/cancel`, `/reassign`, `/package approve|reject|retry`"],
+  ["Teams", "`/pause`, `/resume`, `/retire`, `/restore`, `/rename`"],
+  ["Training", "`/train`, `/incident`, `/standard`, `/retrain`, `/lesson-add`, `/lesson-remove`"],
+  ["Settings and runs", "`/style`, `/machine`, `/run cancel|first <number>`"],
+  ["Run once now", "`/morning` for the brief, `/binder` for the binder sweep"],
+]
+
+[[parts]]
+kind = "list"
+heading = "What the bot sends you"
+intro = "The bot collects everything that needs you and sends each item once. Every notification tells you the command to use, so you can answer from the same chat."
+items = [
+  "A question from an agent: reply to the message to answer it",
+  "Finished work: a report, then `/approve` or `/reject`",
+  "A blocked task: `/retry` or `/cancel`",
+  "A request or brief that could not be planned: `/replan` for a request",
+  "A package that was merged but would not install: `/package retry`",
+  "Training that is stuck and needs a word from you",
+  "Replies to your own conversation, from the Captain or the Lead you spoke to",
+]
+
+[[parts]]
+kind = "text"
+heading = "Quiet hours and cost"
+intro = "Messages are only sent in a daily window, so the bot does not wake you. Nothing spends tokens on its own unless you turn it on."
+text = """The window is 07:00 to 16:00 in the Europe/London timezone by default. Outside it, only replies to your own messages are sent; the rest wait and go out when the window opens. The window, the timezone, your name and the Discord details are set in the settings file `workforce.env`.
+
+The daily brief, the daily binder sweep and training from agents' own mistakes are off. `/morning`, `/binder` and `/train` each run once when you ask. To run one daily, set `WORKFORCE_BRIEF_DAILY=true`, `WORKFORCE_BINDER_DAILY=true` or `WORKFORCE_TRAINING_AUTO=true`."""
+
+[[use]]
+how = "Discord, any message"
+does = "talk to the Captain; open with a Lead's name to talk to that Lead"
+
+[[use]]
+how = "!help"
+does = "list every command"
+
+[[use]]
+how = "!inbox"
+does = "see what is waiting on you"
+
+[[use]]
+how = "!approve 14 / !reject 14 <what to change>"
+does = "sign off a finished task or send it back"
+
+[[use]]
+how = "Team name: what to deliver"
+does = "brief a team's Lead directly, skipping the Captain's planning"
+
+[[use]]
+how = "!leads"
+does = "see the Leads' names"
+
+[[revisit]]
+tag = "revisit"
+text = "Discord is the only chat app connected; the code is chat-neutral but no other is built"
+
+[[revisit]]
+tag = "revisit"
+text = "Silent failure if Discord's Message Content Intent is off: messages arrive empty and are only logged"
+
+[[revisit]]
+tag = "revisit"
+text = "The drop shortcut is a word match, so unusual phrasing falls through to conversation"
