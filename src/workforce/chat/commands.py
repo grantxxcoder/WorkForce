@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from sqlmodel import Session, col, select
 
+from workforce import inbox as inbox_items
 from workforce import machine, teams
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
@@ -179,7 +180,8 @@ class OwnerCommands:
 
     def _inbox(self) -> str:
         inbox = self._desk.inbox()
-        if inbox.is_empty:
+        stuck = inbox_items.stuck_in_training(self._session)
+        if inbox.is_empty and not stuck:
             return "Nothing needs you right now."
         lines: list[str] = []
         for question in inbox.questions:
@@ -195,6 +197,7 @@ class OwnerCommands:
         ]
         lines += [f"Failed request {d.id}: {d.detail}" for d in inbox.failed_directives]
         lines += [f"Failed brief {b.id}: {b.detail}" for b in inbox.failed_briefs]
+        lines += stuck  # the same list the office counts and shows
         return "\n\n".join(lines)
 
     def _ask(self, argument: str) -> str:

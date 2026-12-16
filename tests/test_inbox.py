@@ -7,6 +7,8 @@ from sqlmodel import Session
 from tests.test_chat import ask_owner, get, make_task
 from workforce import inbox
 from workforce.api.app import PASSWORD_HEADER, create_app
+from workforce.chat.commands import OwnerCommands
+from workforce.github.client import GitHubClient
 from workforce.models import (
     Agent,
     Brief,
@@ -89,8 +91,13 @@ def test_an_agent_stuck_on_a_drill_waits_in_the_list_too(engine, ids):
         session.add(stuck)
         session.commit()
         [item] = inbox.waiting(session)
+        said = OwnerCommands(session, GitHubClient.__new__(GitHubClient)).handle("/inbox")
+        counted = office_state(session)["summary"]["waiting_on_owner"]
     assert item["kind"] == "training" and item["why"] == "Edited src again"
     assert item["title"] == "Still failing the drill: Stay in scope"
+    # The header's count, the Notifications view and chat's inbox all tell of the same things.
+    assert counted == 1
+    assert said == f"Stuck in training: {item['who']}, {item['title']}: Edited src again"
 
 
 def test_what_is_settled_leaves_the_list_and_joins_the_record(engine, ids):

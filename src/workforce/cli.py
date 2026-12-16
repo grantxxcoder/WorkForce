@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
 from workforce import doctor as health
+from workforce import inbox as inbox_items
 from workforce import machine, staffing, teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
@@ -271,7 +272,8 @@ def inbox() -> None:
     """Show everything waiting on you."""
     with session_scope(_engine(get_settings())) as session:
         items = OwnerDesk(session).inbox()
-        if items.is_empty:
+        stuck = inbox_items.stuck_in_training(session)
+        if items.is_empty and not stuck:
             typer.echo("Nothing needs you right now.")
         for question in items.questions:
             asker = agent_label(session, question.asker_id)
@@ -288,6 +290,8 @@ def inbox() -> None:
             typer.echo(f"[failed request {directive.id}] {directive.detail}")
         for brief in items.failed_briefs:
             typer.echo(f"[failed brief {brief.id}] {brief.detail}")
+        for line in stuck:
+            typer.echo(line)
 
 
 def _github(settings: Settings) -> GitHubClient:

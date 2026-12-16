@@ -591,7 +591,9 @@ function buildRoom(room, index) {
 
   room.agents.forEach((agent, seat) => {
     const figure = buildDesk(group, agent, theme, seat, room.agents.length);
-    figure.idleSpot = spots[seat % spots.length];
+    // A place of its own to relax, or none: nobody shares a seat. With more agents than
+    // places, the rest stay at their desks.
+    figure.idleSpot = spots[seat] || null;
     figure.seat = agent.id;
     figures.set(agent.id, figure);
   });
@@ -900,12 +902,14 @@ function buildCommons(data) {
 
   // Each agent gets a place in the kitchen or on the terrace, expressed in its own room's
   // coordinates.
+  // One agent to a place: when the kitchen and terrace are full, the rest have none.
   const { socialSpots } = commons.userData;
   let mingler = 0;
   office.updateMatrixWorld(true);
   for (const figure of figures.values()) {
     const local = (spot) => toLocal(figure.person.parent, toWorld(commons, spot));
-    figure.socialSpot = local(socialSpots[mingler++ % socialSpots.length]);
+    const spot = socialSpots[mingler++];
+    figure.socialSpot = spot ? local(spot) : null;
   }
 }
 

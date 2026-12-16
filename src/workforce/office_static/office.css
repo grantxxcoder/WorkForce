@@ -325,6 +325,7 @@ html, body {
 .tile .dot { position: absolute; top: 12px; left: 14px; color: var(--muted); font: 600 11px var(--mono); }
 .tile.working .dot { color: var(--online); }
 .tile.blocked .dot { color: var(--blocked); }
+.tile .portrait { width: 96px; height: 96px; margin: 18px auto auto; border-radius: 50%; overflow: hidden; }
 .tile h3 { margin: 0 0 4px; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .tile p { margin: 0; }
 .tile .role { color: var(--ink); }

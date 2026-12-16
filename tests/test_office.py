@@ -216,6 +216,13 @@ def test_the_help_sheet_gets_every_chat_command_and_terminal_command(api):
     assert "/office/help" in api.get("/office/static/admin.js").text
 
 
+def test_nobody_shares_a_place_to_relax_and_a_tile_has_a_portrait_by_role(api):
+    office = api.get("/office/static/office.js").text
+    assert "% spots.length" not in office and "% socialSpots.length" not in office
+    tiles = api.get("/office/static/agents.js").text
+    assert "hashOf(agent.role)" in tiles and "${portrait(agent)}" in tiles
+
+
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
     script = api.get("/office/static/factory.js").text
     cores = next(line for line in script.splitlines() if line.strip().startswith('bar("CORES"'))
