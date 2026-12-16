@@ -3,6 +3,7 @@ title = "Packages and the Configurator"
 strap = "How a new library gets into a project: checked, approved, added by one role, installed outside the agents' reach."
 group = "Safety"
 colour = "amber"
+badger = "08"
 covers = [
   "src/workforce/packages/service.py",
   "src/workforce/packages/registry.py",

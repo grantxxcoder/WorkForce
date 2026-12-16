@@ -3,6 +3,7 @@ title = "Life of a task"
 strap = "How a request becomes a merged change, and what happens at each step when something goes wrong."
 group = "How work moves"
 colour = "amber"
+badger = "05"
 covers = [
   "src/workforce/models.py",
   "src/workforce/board/service.py",

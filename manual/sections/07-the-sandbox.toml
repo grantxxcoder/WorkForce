@@ -3,6 +3,7 @@ title = "The sandbox"
 strap = "Where agents' checks run, why they cannot reach the internet or your secrets, and how dependencies get in."
 group = "Safety"
 colour = "rust"
+badger = "07"
 covers = [
   "src/workforce/sandbox/server.py",
   "src/workforce/sandbox/client.py",
