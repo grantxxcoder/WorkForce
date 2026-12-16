@@ -154,7 +154,8 @@ class Review:
         """Whether the change touches nothing that needs a Lead's own eyes."""
         assert task.branch is not None
         changed = self._staff.files_changed(project, task.branch)
-        return bool(changed) and not out_of_scope(changed, ["*"], tuple(project.protected))
+        guarded = (*project.protected, *project.owner_only)
+        return bool(changed) and not out_of_scope(changed, ["*"], guarded)
 
     def _apply(
         self,

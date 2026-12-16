@@ -11,6 +11,8 @@ default_branch = "main"   # must match the repo's default branch
 # Optional: files only a role with `config_editor = true` may change. Files that hold
 # secrets (.env, *.pem, *.key) can never be written by any agent.
 # protected = ["package.json", "package-lock.json", "tsconfig.json", "vite.config.*", ".github/*"]
+# Optional: files no agent may change at all, the Configurator included. Only you do.
+# owner_only = ["Dockerfile", "docker-compose*.yml", ".github/*"]
 # setup_command = "npm ci"
 # deps = ["node_modules"]
 # [projects.checks]
@@ -45,6 +47,29 @@ default_branch = "main"   # must match the repo's default branch
 # lint = ".venv/bin/ruff check ."
 # types = ".venv/bin/mypy src"
 # python = ".venv/bin/python {args}"
+
+# WorkForce working on itself. Uncomment to let a team change this very repository.
+# The files in owner_only are the ones that keep everything else safe: no agent may
+# change them, so no agent can widen what agents may do. See "WorkForce changing itself"
+# in docs/setup-ubuntu.md for trying such a change in a second copy before you run it.
+# [[projects]]
+# name = "WorkForce"
+# repo_owner = "your-github-name"
+# repo_name = "WorkForce"
+# default_branch = "main"
+# protected = ["pyproject.toml", "uv.lock", "constraints.txt"]
+# owner_only = [
+#   "src/workforce/agents/policy.py",   # what agents' tools may touch
+#   "src/workforce/sandbox/*",          # where agents' code runs
+#   "src/workforce/config.py",          # caps and switches
+#   "src/workforce/db.py",              # the database's shape
+#   "src/workforce/api/app.py",         # the office password
+#   "scripts/*", "Dockerfile", "docker-compose*.yml", ".github/*", "config/*",
+# ]
+# [projects.checks]
+# lint = "ruff check ."
+# types = "mypy src"
+# test = "pytest -q"
 
 [[teams]]
 name = "GymGrowth Dev"

@@ -46,6 +46,7 @@ class AgentRequest:
     reply_model: type[BaseModel]
     checks: Checks = field(default_factory=Checks)
     protected: tuple[str, ...] = ()  # project files this agent may not change
+    owner_only: tuple[str, ...] = ()  # the ones among them no agent may change
     add_package: PackageSpec | None = None  # the approved package this task is to add
     web_search: bool = False  # for deciding on a package request only
     web: bool = False  # the role may search the web and read pages
@@ -202,6 +203,7 @@ def _path_guard(request: AgentRequest, can_run: bool = False, granted: tuple[str
             write_scope=request.write_scope,
             can_run=can_run,
             protected=request.protected,
+            owner_only=request.owner_only,
             granted=granted,
             web_domains=request.web_domains,
         )

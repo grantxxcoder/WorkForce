@@ -59,6 +59,7 @@ def build_system_prompt(
     protected: Sequence[str] = (),
     all_protected: Sequence[str] = (),
     machine_limits: str = "",
+    owner_only: Sequence[str] = (),
 ) -> str:
     sections = [
         (
@@ -76,6 +77,11 @@ def build_system_prompt(
         if role.write_scope
         else "",
         _describe_protected(role, protected, all_protected),
+        f"Only the owner changes these files; no agent may, whatever its role: "
+        f"{', '.join(owner_only)}. If your work needs one changed, do the rest and say "
+        "exactly what change is needed and why."
+        if owner_only
+        else "",
         "Lessons from training. Follow them:\n" + "\n".join(f"- {text}" for text in lessons)
         if lessons
         else "",

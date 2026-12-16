@@ -400,6 +400,12 @@ const VIEWS = {
         <li><code>/incident Ada: what went wrong</code>, <code>/standard a rule</code>, <code>/training</code>, <code>/lessons</code>.</li>
         <li><code>/help</code> lists everything.</li>
       </ul>
+      <h3>When WorkForce changes itself</h3>
+      <ul class="plain">
+        <li>Try the change beside the real one first, from the WorkForce folder: <code>scripts/second-copy try &lt;pull request number&gt;</code>. It opens at port 8001 on a copy of your data, with no secrets and no agents.</li>
+        <li>Merge it on GitHub, then <code>scripts/second-copy promote</code>: the database is backed up, and the old version comes back if the new one does not start.</li>
+        <li>A project's <code>owner_only</code> files can be changed by no agent, only by you.</li>
+      </ul>
       <h3>What costs tokens</h3>
       <ul class="plain">
         <li>Nothing runs by itself. Tokens are spent only on work and conversation you start.</li>

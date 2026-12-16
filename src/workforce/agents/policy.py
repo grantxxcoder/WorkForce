@@ -125,6 +125,7 @@ def check_tool_call(
     write_scope: list[str],
     can_run: bool = False,
     protected: Sequence[str] = (),
+    owner_only: Sequence[str] = (),
     granted: Collection[str] = (),
     web_domains: Sequence[str] = (),
 ) -> str | None:
@@ -155,6 +156,8 @@ def check_tool_call(
             return "The .git directory is off limits."
         if tool_name in WRITE_TOOLS and _matches(relative, NEVER_WRITABLE):
             return f"{relative} may hold secrets. No agent may write it."
+        if tool_name in WRITE_TOOLS and _matches(relative, owner_only):
+            return f"{relative} may be changed only by the owner. No agent may write it."
         if tool_name in WRITE_TOOLS and _matches(relative, protected):
             return f"{relative} is a protected file. Only a Configurator may change it."
         if tool_name in WRITE_TOOLS and not in_scope(relative, write_scope):

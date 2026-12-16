@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Try a change to WorkForce in a second copy before it replaces the one you run.
+#
+#   scripts/second-copy try <branch | pull request number>
+#   scripts/second-copy status
+#   scripts/second-copy promote
+#   scripts/second-copy stop
+#
+# try      builds that change beside the running WorkForce, on a copy of your database,
+#          and checks that it starts and can read everything. Nothing you run is touched.
+# promote  after you have merged the change on GitHub: backs up the database, updates
+#          and rebuilds the running WorkForce, and checks it. If it does not come up, the
+#          old version and the backup are put back.
+# stop     takes the second copy down.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COPY="${WORKFORCE_SECOND_COPY_DIR:-$(dirname "$ROOT")/$(basename "$ROOT")-second-copy}"
+PORT="${SECOND_COPY_PORT:-8001}"
+MAIN_PORT="${WORKFORCE_PORT:-8000}"
+WAIT_SECONDS="${SECOND_COPY_WAIT:-120}"
+BRANCH="${WORKFORCE_MAIN_BRANCH:-main}"
+RESULT="$COPY/.second-copy"
+PAGES=(/health /office/state /office/agents /office/inbox /office/help)
+
+say() { printf '%s\n' "$*"; }
+fail() { printf 'Not done: %s\n' "$*" >&2; exit 1; }
+
+second() { (cd "$COPY" && SECOND_COPY_PORT="$PORT" docker compose -p workforce-second -f docker-compose.second.yml "$@"); }
+running() { (cd "$ROOT" && docker compose "$@"); }
+
+# A consistent copy of a database that may be in use.
+copy_database() {
+  local from="$1" to="$2"
+  [ -f "$from" ] || return 0
+  mkdir -p "$(dirname "$to")"
+  rm -f "$to"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$from" ".backup '$to'"
+  else
+    cp "$from" "$to"
+    local extra
+    for extra in -wal -shm; do
+      if [ -f "$from$extra" ]; then cp "$from$extra" "$to$extra"; fi
+    done
+  fi
+}
+
+# Wait for a WorkForce to answer, then ask it for every page that reads the database.
+answers() {
+  local port="$1" waited=0
+  until curl -fsS -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null; do
+    waited=$((waited + 2))
+    [ "$waited" -ge "$WAIT_SECONDS" ] && { say "  it did not start within $WAIT_SECONDS seconds"; return 1; }
+    sleep "${SECOND_COPY_POLL:-2}"
+  done
+  local page
+  for page in "${PAGES[@]}"; do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$port$page"; then
+      say "  ok      $page"
+    else
+      say "  FAILED  $page"
+      return 1
+    fi
+  done
+}
+
+record() { printf 'commit=%s\nwhat=%s\npassed=%s\n' "$1" "$2" "$3" >"$RESULT"; }
+recorded() { [ -f "$RESULT" ] && sed -n "s/^$1=//p" "$RESULT"; }
+
+try() {
+  local what="${1:-}"
+  [ -n "$what" ] || fail "say which change: a branch name or a pull request number"
+  cd "$ROOT"
+  local commit
+  if [[ "$what" =~ ^[0-9]+$ ]]; then
+    git fetch -q origin "pull/$what/head" || fail "there is no pull request $what"
+    commit="$(git rev-parse FETCH_HEAD)"
+    what="pull request $what"
+  else
+    git fetch -q origin "$what" || fail "there is no branch $what on GitHub"
+    commit="$(git rev-parse FETCH_HEAD)"
+  fi
+  say "Building a second copy of $what (${commit:0:7})."
+
+  if [ -d "$COPY" ]; then
+    second down >/dev/null 2>&1 || true
+    git -C "$COPY" checkout -q --detach "$commit"
+  else
+    git worktree add -q --detach "$COPY" "$commit"
+  fi
+  rm -f "$RESULT"
+  # Your database and settings, copied: the second copy never touches the real ones.
+  rm -rf "$COPY/data"
+  mkdir -p "$COPY/data"
+  copy_database "$ROOT/data/workforce.db" "$COPY/data/workforce.db"
+  [ -f "$ROOT/data/office.toml" ] && cp "$ROOT/data/office.toml" "$COPY/data/office.toml"
+  [ -f "$ROOT/config/seed.toml" ] && cp "$ROOT/config/seed.toml" "$COPY/config/seed.toml"
+
+  second up -d --build || { record "$commit" "$what" no; fail "the second copy did not build"; }
+  say "Checking that it starts and can read your data:"
+  if answers "$PORT"; then
+    record "$commit" "$what" yes
+    say ""
+    say "The second copy is up: http://127.0.0.1:$PORT/office"
+    say "It has a copy of your data, no secrets and no agents, so nothing there is real."
+    say "When you are happy: merge it on GitHub, then run  scripts/second-copy promote"
+  else
+    record "$commit" "$what" no
+    second logs --tail 30 api || true
+    fail "the second copy did not pass. The WorkForce you run is untouched."
+  fi
+}
+
+status() {
+  [ -f "$RESULT" ] || { say "There is no second copy. Start one with: scripts/second-copy try <branch>"; return; }
+  local commit; commit="$(recorded commit)"
+  say "Second copy: $(recorded what) (${commit:0:7}), checks passed: $(recorded passed)"
+  say "http://127.0.0.1:$PORT/office"
+}
+
+promote() {
+  cd "$ROOT"
+  [ -f "$RESULT" ] || fail "nothing has been tried. Run: scripts/second-copy try <branch>"
+  [ "$(recorded passed)" = yes ] || fail "the second copy did not pass its checks"
+  local commit; commit="$(recorded commit)"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "this folder has changes of its own; commit or undo them first"
+  git fetch -q origin "$BRANCH"
+  git merge-base --is-ancestor "$commit" FETCH_HEAD \
+    || fail "$(recorded what) is not merged into $BRANCH yet. Merge it on GitHub first; that step stays yours."
+
+  local before stamp backup
+  before="$(git rev-parse HEAD)"
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  backup="$ROOT/data/backups/workforce-$stamp.db"
+  copy_database "$ROOT/data/workforce.db" "$backup"
+  [ -f "$backup" ] && say "Database backed up to data/backups/workforce-$stamp.db"
+
+  git checkout -q "$BRANCH"
+  git merge -q --ff-only FETCH_HEAD || fail "$BRANCH here has commits GitHub does not; sort that out first"
+  say "Updating the running WorkForce to $(git rev-parse --short HEAD)."
+  if running up -d --build && answers "$MAIN_PORT"; then
+    second down >/dev/null 2>&1 || true
+    rm -f "$RESULT"
+    say ""
+    say "Promoted. The second copy is stopped."
+    return
+  fi
+
+  say ""
+  say "It did not come up. Putting the old version back."
+  running stop >/dev/null 2>&1 || true
+  git reset -q --hard "$before"
+  if [ -f "$backup" ]; then
+    rm -f "$ROOT/data/workforce.db-wal" "$ROOT/data/workforce.db-shm"
+    cp "$backup" "$ROOT/data/workforce.db"
+  fi
+  running up -d --build
+  if answers "$MAIN_PORT"; then
+    fail "the new version failed; the old version (${before:0:7}) and your database are back."
+  fi
+  fail "the new version failed and the old one is not answering either. Run: docker compose logs --tail 50 api"
+}
+
+stop() {
+  [ -d "$COPY" ] && second down >/dev/null 2>&1 || true
+  rm -f "$RESULT"
+  say "The second copy is stopped."
+}
+
+case "${1:-}" in
+  try) shift; try "$@" ;;
+  status) status ;;
+  promote) promote ;;
+  stop) stop ;;
+  *) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

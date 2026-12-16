@@ -640,6 +640,48 @@ change: to ask how something works, what a change would touch, or to have a plan
   `WORKFORCE_ARCHITECT_CAP_USD` (5 dollars unless you change it). At the cap it stops and
   says so. A conversation lasts until you say `/architect new`, or a day.
 
+## WorkForce changing itself
+
+A team can work on the WorkForce repository like any other. Two things keep that safe.
+
+**Files only you change.** A project may list `owner_only` files in the seed file. No
+agent can write them, whatever its role, the Configurator included; they can still be
+read. For WorkForce these are the parts that keep everything else safe: the guard on
+agents' tools, the sandbox, the caps, the database's shape, the office password, and
+everything that builds and runs it. `config/seed.example.toml` has the list ready to
+uncomment. A change to one of those is yours to write.
+
+**A second copy before you run it.** A change to WorkForce changes the thing you are
+running, so try it beside the real one first:
+
+```bash
+scripts/second-copy try 91          # a pull request number, or a branch name
+```
+
+- It builds that change in a folder beside this one, on a copy of your database, and
+  starts it at http://127.0.0.1:8001/office.
+- It then checks that it starts and that every page that reads your data answers. An
+  upgrade to the database is tried there first, on the copy.
+- The second copy has no secrets, no GitHub, no Discord, no worker and no agents. It
+  cannot merge, message or spend; it is a look, not a lever. The office there is
+  view-only.
+- The WorkForce you run is not touched.
+
+When you are happy, merge the pull request on GitHub, then:
+
+```bash
+scripts/second-copy promote
+```
+
+- It refuses unless the second copy passed and the change is merged. Merging stays yours.
+- It backs the database up to `data/backups/`, updates this folder, rebuilds and checks
+  that the real one answers.
+- If it does not come up, the old version and the backup are put back, and it says so.
+
+`scripts/second-copy status` shows what is being tried; `scripts/second-copy stop` takes
+the second copy down. For a change to any other project there is nothing to promote:
+approving its pull request is all there is.
+
 ## What costs tokens
 
 Nothing runs by itself. Tokens are spent only on work and conversation you start.
