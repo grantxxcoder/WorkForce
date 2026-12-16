@@ -3,7 +3,6 @@ title = "The morning brief"
 strap = "How you hear what the last day amounted to, without having to ask anyone."
 group = "How it works"
 colour = "amber"
-badger = "10"
 covers = [
   "src/workforce/workflows/morning.py",
   "src/workforce/brief.py",
@@ -12,7 +11,7 @@ covers = [
   "src/workforce/chat/commands.py",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """The morning brief is a short report of what the company did since the last one. Code gathers the facts from the board, the run queue, incidents and the notes agents flagged. The Captain is asked for one thing only: the five points most worth your attention. They arrive in chat, with a fuller PDF attached. It exists so you can catch up in a minute instead of walking the board."""
 quick = [
   "The daily brief is off until you turn it on; /morning makes one whenever you ask.",
