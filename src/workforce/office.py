@@ -7,6 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, func, select
 
 from workforce.board.service import Board, BoardError, NotFoundError
+from workforce.inbox import waiting
 from workforce.labels import NAMED, format_label, shown_name
 from workforce.models import (
     Activity,
@@ -28,7 +29,6 @@ from workforce.models import (
     Transcript,
     pk,
 )
-from workforce.owner import OwnerDesk
 from workforce.teams import active_teams
 
 TRAINING_ROOM = "training"
@@ -280,7 +280,6 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
             }
         )
 
-    inbox = OwnerDesk(session).inbox()
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     spent = _spent_since(session, midnight)
     latest = session.exec(select(Directive).order_by(col(Directive.id).desc())).first()
@@ -293,11 +292,7 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         "summary": {
             "working": sum(agent["state"] == "working" for agent in everyone),
             "blocked": sum(agent["state"] == "blocked" for agent in everyone),
-            "waiting_on_owner": len(inbox.questions)
-            + len(inbox.awaiting_signoff)
-            + len(inbox.blocked)
-            + len(inbox.failed_directives)
-            + len(inbox.failed_briefs),
+            "waiting_on_owner": len(waiting(session)),  # the same list the inbox shows
             "spent_today_usd": spent,
             "spent_month_usd": _spent_since(session, midnight.replace(day=1)),
             "monthly_cap_usd": monthly_cap_usd,

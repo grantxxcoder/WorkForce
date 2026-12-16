@@ -14,7 +14,7 @@
 <canvas id="scene" aria-label="3D view of the office"></canvas>
 
 <header id="hud">
-  <button id="menu-btn" type="button" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side">&#9776;</button>
+  <button id="menu-btn" type="button" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side">&#9776;<b class="badge" data-waiting hidden></b></button>
   <h1>WORK FORCE</h1>
   <ul id="summary" aria-live="polite"></ul>
 </header>
@@ -29,6 +29,7 @@
     <div class="list">
       <button type="button" data-view="office">Office</button>
       <button type="button" data-view="agents">Agents</button>
+      <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
     </div>
     <h3>Go to</h3>
     <div id="rooms" class="list"></div>
@@ -85,6 +86,22 @@
   <div id="agents-grid"></div>
 </section>
 
+<!-- Everything that waits for a yes, a no or an answer, in one list. -->
+<section id="inbox-view" class="page" aria-label="Notifications" hidden>
+  <div class="bar">
+    <h2>Notifications <span id="inbox-count"></span></h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-show="waiting" aria-selected="true">Waiting on you</button>
+      <button type="button" role="tab" data-show="history" aria-selected="false">Decided</button>
+    </div>
+    <label>Kind <select id="inbox-kind"></select></label>
+    <label>Project <select id="inbox-project"></select></label>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <p id="inbox-notice" class="notice" role="status" hidden></p>
+  <div id="inbox-list"></div>
+</section>
+
 <p id="hint">Drag to move; right-drag, Shift+drag or two fingers to turn. Scroll or pinch to zoom. Everything else is in the menu, top left.</p>
 <p id="offline" hidden>Lost contact with the server. Retrying...</p>
 
@@ -103,5 +120,6 @@
 <script type="module" src="/office/static/admin.js"></script>
 <script type="module" src="/office/static/menu.js"></script>
 <script type="module" src="/office/static/agents.js"></script>
+<script type="module" src="/office/static/inbox.js"></script>
 </body>
 </html>

@@ -230,6 +230,14 @@ under Actions lists everything you can do there and in Discord; **All actions** 
   lessons each role has been given, each removable. The top line says how many drills
   are passing and when the fitness test last ran. Right-click an agent for **Report a
   mistake** with its role filled in.
+- **Notifications** (in the menu, under Views): one list of everything waiting for your
+  yes, no or answer. Questions, packages an agent asked for, work to sign off, blocked
+  tasks, requests and briefs that could not be planned, and agents stuck on a drill. Each
+  card says who is asking, about what and why, with its buttons underneath. The number on
+  the menu button is how many wait; the "waiting on you" count in the header opens the
+  list. **Decided** shows what you have settled, newest first. Something settled in
+  Discord leaves the list too: both act on the same thing. Nothing ever expires or is
+  decided for you.
 - **Agents** (in the menu, under Views): a page with a tile for everyone in the office.
   The front shows name, role and team; click a tile to turn it over for its task,
   status, model, tools, what it may change, spend over seven days, fitness and when it

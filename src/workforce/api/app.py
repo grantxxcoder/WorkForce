@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import inbox as inbox_items
 from workforce import machine, staffing, teams
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
@@ -48,10 +49,12 @@ from workforce.models import (
     TaskStatus,
     Team,
     Transcript,
+    pk,
 )
 from workforce.office import agents_directory, office_state, set_mode, set_theme
 from workforce.office_life import Weather, add_life
 from workforce.owner import OwnerDesk
+from workforce.packages import service as packages
 from workforce.runs import service as runs
 from workforce.training import admin as training
 
@@ -257,6 +260,15 @@ def create_app(
     def office_agents(session: SessionDep) -> dict[str, Any]:
         """Everyone in the office, for the Agents view: a tile's front and back."""
         return {"agents": agents_directory(session)}
+
+    @app.get("/office/inbox")
+    def office_inbox(session: SessionDep) -> dict[str, Any]:
+        """Everything waiting on the owner in one list, and what he has decided."""
+        return {
+            "kinds": inbox_items.KINDS,
+            "waiting": inbox_items.waiting(session),
+            "history": inbox_items.decided(session),
+        }
 
     @app.get("/office/help")
     def office_help() -> dict[str, Any]:
@@ -467,6 +479,38 @@ def create_app(
     @app.post(_ADMIN + "/training/lessons/{lesson_id}/remove")
     def remove_lesson(lesson_id: int, session: SessionDep) -> dict[str, str]:
         return {"lesson": training.remove_lesson(session, lesson_id).text}
+
+    @app.post(_ADMIN + "/requests/{request_id}/{what}")
+    def settle_request(request_id: int, what: str, session: SessionDep) -> dict[str, int]:
+        """Have a request that could not be planned tried again, or take it back."""
+        if what not in ("replan", "withdraw"):
+            raise HTTPException(status_code=404, detail="replan or withdraw")
+        desk = OwnerDesk(session)
+        row = desk.replan(request_id) if what == "replan" else desk.withdraw(request_id)
+        return {"request": pk(row)}
+
+    @app.post(_ADMIN + "/briefs/{brief_id}/replan")
+    def replan_brief(brief_id: int, session: SessionDep) -> dict[str, int]:
+        return {"brief": pk(OwnerDesk(session).replan(brief_id, brief=True))}
+
+    @app.post(_ADMIN + "/packages/{package_id}/{what}")
+    def decide_package(
+        package_id: int, what: str, body: Reason, session: SessionDep
+    ) -> dict[str, str]:
+        """The owner's own yes or no to a package an agent asked for."""
+        if what not in ("approve", "reject"):
+            raise HTTPException(status_code=404, detail="approve or reject")
+        request = packages.get(session, package_id)
+        note = body.text.strip()
+        if what == "approve":
+            packages.approve(session, request, decided_by=OWNER, note=note)
+        elif not note:
+            raise HTTPException(
+                status_code=422, detail="Say why, or what to use instead: the agent is told."
+            )
+        else:
+            packages.reject(session, request, decided_by=OWNER, note=note)
+        return {"package": packages.spec(request)}
 
     @app.post(_ADMIN + "/tasks/{task_id}/approve")
     def approve_task(task_id: int, session: SessionDep) -> Task:

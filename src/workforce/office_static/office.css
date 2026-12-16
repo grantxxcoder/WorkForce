@@ -346,6 +346,77 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .tile .inner { transition: none; }
 }
+
+/* How many things wait on the owner. */
+.badge {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #7cc4ff;
+  color: #0a0c14;
+  font: 700 11px/1.2 var(--mono);
+  text-align: center;
+}
+.badge[hidden] { display: none; }
+#menu-btn { position: relative; }
+#menu-btn .badge { position: absolute; top: -6px; right: -8px; margin: 0; }
+#summary .waiting { pointer-events: auto; cursor: pointer; }
+
+/* The Notifications view: a card for everything that waits for an answer. */
+#inbox-view {
+  position: fixed;
+  inset: 0;
+  padding: calc(max(12px, env(safe-area-inset-top)) + 48px) 16px 24px;
+  background: #0a0c14;
+  display: flex;
+  flex-direction: column;
+  z-index: 4;
+}
+#inbox-view[hidden], #inbox-view label[hidden] { display: none; }
+#inbox-view .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
+#inbox-view h2 { margin: 0 auto 0 0; font-size: 20px; }
+#inbox-view h2 span { color: var(--muted); font: 600 13px var(--mono); }
+#inbox-view label { color: var(--muted); font-size: 13px; }
+#inbox-view .tabs { display: flex; gap: 6px; }
+#inbox-view select, #inbox-view button, #inbox-view textarea {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font: 13px system-ui, sans-serif;
+}
+#inbox-view button { font-weight: 600; cursor: pointer; }
+#inbox-view button:disabled { opacity: 0.5; cursor: default; }
+#inbox-view select option { background: #0a0c14; }
+#inbox-view select:focus-visible, #inbox-view textarea:focus-visible,
+#inbox-view button:hover, #inbox-view button:focus-visible { border-color: #7cc4ff; outline: none; }
+#inbox-view [aria-selected="true"] { border-color: #7cc4ff; color: #7cc4ff; }
+#inbox-view .notice { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid var(--online); background: rgba(61, 255, 143, 0.08); border-radius: 4px; }
+#inbox-view .notice[hidden] { display: none; }
+#inbox-list { flex: 1; min-height: 0; max-width: 760px; width: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
+#inbox-list .group { margin: 14px 0 8px; font: 600 12px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+#inbox-list .none { color: var(--muted); }
+.item { display: grid; gap: 6px; margin: 0 0 10px; padding: 14px; border: 1px solid var(--edge); border-left: 3px solid #7cc4ff; border-radius: 12px; background: #141826; }
+.item.blocked, .item.failed_request, .item.failed_brief, .item.training { border-left-color: var(--blocked); }
+.item.signoff { border-left-color: var(--online); }
+.item.done { border-left-color: var(--muted); }
+.item h3 { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.item p { margin: 0; overflow-wrap: anywhere; }
+.item .facts { color: var(--muted); font-size: 12px; }
+.item .why { white-space: pre-wrap; }
+.item a { color: #7cc4ff; }
+.item textarea { width: 100%; resize: vertical; }
+.item .answers { display: flex; flex-wrap: wrap; gap: 6px; }
+.item .problem { color: var(--offline); }
+.item .problem[hidden] { display: none; }
+@media (max-width: 640px) {
+  #inbox-view .bar label { flex: 1 1 40%; }
+  #inbox-view .bar select { width: 100%; }
+}
 @media (max-width: 640px) {
   /* One line on a phone: the counts scroll sideways instead of covering what is below. */
   #hud { flex-wrap: nowrap; }
