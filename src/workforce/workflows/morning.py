@@ -1,4 +1,6 @@
-"""The morning brief, every day at the hour the owner set. The clock is checked by code."""
+"""The morning brief: when asked for, and daily at the owner's hour if he turned that on.
+
+The clock is checked by code."""
 
 import logging
 from collections.abc import Callable
@@ -38,18 +40,19 @@ class Morning:
         timezone: str,
         briefs_dir: Path,
         monthly_cap_usd: float = 0.0,
+        daily: bool = True,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._engine, self._staff, self._folder = engine, staff, briefs_dir
         self._at, self._zone = at, ZoneInfo(timezone)
-        self._cap, self._clock = monthly_cap_usd, clock
+        self._cap, self._clock, self._daily = monthly_cap_usd, clock, daily
 
     def pending(self, session: Session) -> list[Job]:
         local = self._clock().astimezone(self._zone)
         today = local.date().isoformat()
         asked = session.get(Setting, _WANTED) is not None
         last = session.get(Setting, _LAST)
-        due = local.time() >= self._at and (last is None or last.value != today)
+        due = self._daily and local.time() >= self._at and (last is None or last.value != today)
         if not (due or asked):
             return []
         captain = ChainOfCommand(session).captain()

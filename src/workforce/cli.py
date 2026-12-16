@@ -667,6 +667,7 @@ def worker() -> None:
                 engine,
                 staff,
                 at=settings.brief_time,
+                daily=settings.brief_daily,
                 timezone=settings.timezone,
                 briefs_dir=(settings.data_dir / "briefs").resolve(),
                 monthly_cap_usd=settings.monthly_cap_usd,

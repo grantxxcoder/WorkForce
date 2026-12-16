@@ -42,7 +42,9 @@ class Settings(BaseSettings):
     # The part of the machine agents' runs may use, 0.1 to 1.0. Half leaves room for you.
     machine_share: float = 0.5
 
-    brief_time: time = time(7, 0)  # when the morning brief is made, in your time zone
+    # The daily morning brief. Off: one is made only when you ask with /morning.
+    brief_daily: bool = False
+    brief_time: time = time(7, 0)  # when the daily brief is made, in your time zone
     # The Archivist's daily sweep of the binder. Off: it sweeps only when you ask.
     binder_daily: bool = False
     binder_time: time = time(17, 0)  # when the daily sweep runs, in your time zone

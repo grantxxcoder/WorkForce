@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 from tests.test_chat import ask_owner, make_task
 from workforce import brief
 from workforce.chat.commands import OwnerCommands
+from workforce.config import Settings
 from workforce.discord.client import DiscordClient
 from workforce.github.client import GitHubClient
 from workforce.models import Highlight, Notification, RunJob, RunStatus, Task
@@ -131,6 +132,25 @@ def test_a_brief_can_be_asked_for_at_any_time(harness, ids, mornings):
     harness.runner.script("Cap", json.dumps({"points": POINTS}))
     at(3, 0)
     assert len(sent()) == 1 and sent()[0].urgent, "sent at once, whatever the hour"
+
+
+def test_with_the_daily_brief_off_one_is_made_only_when_asked_for(harness, ids, mornings):
+    at, sent = mornings
+    harness.dispatcher._workflows[-1]._daily = False
+    something_happened(harness, ids)
+    at(7, 0)
+    at(9, 0, day=8)
+    assert sent() == [] and not harness.runner.calls, "no message and no agent run"
+    with Session(harness.engine) as session:
+        OwnerCommands(session, GitHubClient.__new__(GitHubClient)).handle("/morning")
+        session.commit()
+    harness.runner.script("Cap", json.dumps({"points": POINTS}))
+    at(9, 5, day=8)
+    assert len(sent()) == 1
+
+
+def test_the_daily_brief_is_off_unless_turned_on():
+    assert Settings().brief_daily is False
 
 
 def test_the_report_puts_the_points_first_and_survives_odd_characters(tmp_path):

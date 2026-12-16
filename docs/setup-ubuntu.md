@@ -611,8 +611,9 @@ to give a Lead a character of their own.
 
 ## The morning brief
 
-Every morning at 07:00 your time the Captain sends you the last day in at most five
-points, with the full report attached as a PDF. Open the report only if you want more.
+The Captain sends you the last day in at most five points, with the full report
+attached as a PDF. Open the report only if you want more. It is made when you ask for
+one; the daily brief is off unless you turn it on.
 
 - **What leads:** anything that needs you, then what the team learned or chose and why.
   Agents flag such things as they work (a result that looks promising, an architecture
@@ -623,7 +624,8 @@ points, with the full report attached as a PDF. Open the report only if you want
   and spend. It is gathered and laid out by code; the Captain only picks the five points.
 - **A quiet day** gets one line and no report, and costs nothing.
 - **Now, please:** `/morning` makes one straight away.
-- **Change the hour:** `WORKFORCE_BRIEF_TIME=06:30` in `workforce.env`.
+- **Every morning:** `WORKFORCE_BRIEF_DAILY=true` in `workforce.env` sends one daily at
+  07:00 your time. **Change the hour:** `WORKFORCE_BRIEF_TIME=06:30`.
 - Reports are kept in `~/workforce-data/briefs/`.
 
 ## Where code decides instead of an agent
