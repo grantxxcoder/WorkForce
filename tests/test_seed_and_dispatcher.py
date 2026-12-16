@@ -82,9 +82,10 @@ def test_database_from_too_old_a_version_is_refused(tmp_path):
 def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
     """Rebuild what version 3 looked like, then check the upgrade."""
     with engine.connect() as connection:
-        for column in ("paused", "theme", "retired", "key"):
+        for column in ("paused", "theme", "retired", "key", "person_id"):
             connection.exec_driver_sql(f"ALTER TABLE team DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
+        connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN person_id")
         for column in (
             "files",
             "attempts",
@@ -162,7 +163,9 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         )
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN retired")  # came later
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN key")
+        connection.exec_driver_sql("ALTER TABLE team DROP COLUMN person_id")
         connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN model")
+        connection.exec_driver_sql("ALTER TABLE agent DROP COLUMN person_id")
         for column in (
             "files",
             "attempts",
@@ -289,6 +292,8 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         run("ALTER TABLE team DROP COLUMN retired")  # added after version 12
         run("ALTER TABLE team DROP COLUMN key")
         run("ALTER TABLE agent DROP COLUMN model")
+        run("ALTER TABLE team DROP COLUMN person_id")
+        run("ALTER TABLE agent DROP COLUMN person_id")
         for column in (
             "files",
             "attempts",

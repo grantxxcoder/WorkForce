@@ -57,6 +57,7 @@
       <button type="button" data-admin="request">New request</button>
       <button type="button" data-admin="waiting">Waiting on you</button>
       <button type="button" data-admin="teams">Teams</button>
+      <button type="button" data-admin="people">People</button>
       <button type="button" data-admin="roles">Roles</button>
       <button type="button" data-admin="training">Training</button>
       <button type="button" data-admin="machine">Machine share</button>
@@ -73,9 +74,10 @@
     <h2>Agents <span id="agents-count"></span></h2>
     <input id="agents-find" type="search" placeholder="Find by name or role" aria-label="Find by name or role">
     <label>Sort by <select id="agents-sort">
-      <option value="team">Team</option><option value="project">Project</option><option value="name">Name</option>
+      <option value="team">Team</option><option value="owner">Person</option><option value="project">Project</option><option value="name">Name</option>
       <option value="role">Role</option><option value="state">Status</option><option value="model">Model</option>
     </select></label>
+    <label>Person <select id="agents-owner"></select></label>
     <label>Team <select id="agents-team"></select></label>
     <label>Project <select id="agents-project"></select></label>
     <label>Status <select id="agents-state">

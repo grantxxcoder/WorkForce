@@ -110,6 +110,7 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
         github=lambda: _github(settings),
         max_running_agents=settings.max_running_agents,
         models=settings.models,
+        owner_name=settings.owner_name,
     )
     uvicorn.run(app_, host=host, port=port)
 

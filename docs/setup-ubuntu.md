@@ -697,6 +697,25 @@ scripts/second-copy promote
 the second copy down. For a change to any other project there is nothing to promote:
 approving its pull request is all there is.
 
+## More than one person
+
+Someone else can have agents of their own in your office: their own teams and their own
+Captain. You are the host; everything that was here before is yours.
+
+- **Add them:** in the office, menu, Actions, **People**. Give a name, a password of at
+  least eight characters (you tell it to them; only a scrambled form is kept) and a rank
+  from 0 to 99. A higher rank outranks a lower one; you are above everyone.
+- **Give them agents:** in `config/seed.toml`, put `person = "Sam"` on a team to make it
+  theirs, and on a `kind = "captain"` agent to give them a Captain. Each person has one
+  Captain. Then seed again. `config/seed.example.toml` shows the lines.
+- **What changes:** their Lead answers to their Captain, and their Captain to them. Their
+  Captain has an office of its own among the rooms. The Agents view shows whose each
+  agent is and can sort and filter by person; the Rules of engagement drawing puts each
+  person at the top of their own tree.
+- **Signing in:** they use their own password in the office. For now that only says who
+  they are: changing things from the office is still the host's alone, and Discord is
+  the host's. Their own requests, inbox and private view come next.
+
 ## What costs tokens
 
 Nothing runs by itself. Tokens are spent only on work and conversation you start.

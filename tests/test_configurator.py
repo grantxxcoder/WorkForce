@@ -187,16 +187,18 @@ def test_the_guard_says_only_the_owner_may_when_refusing():
 def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
     from sqlalchemy import text
 
-    from workforce.db import SCHEMA_VERSION, init_db, make_engine
+    from workforce.db import init_db, make_engine
 
     engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
     init_db(engine)
     with engine.begin() as connection:  # as it was one version ago
         connection.execute(text("ALTER TABLE project DROP COLUMN owner_only"))
+        for table in ("team", "agent"):  # added a version later
+            connection.execute(text(f"ALTER TABLE {table} DROP COLUMN person_id"))
         columns = "name, repo_owner, repo_name, default_branch, checks, setup_command, deps"
         row = "'Old', 'o', 'r', 'main', '{}', '', '[]', '[]'"
         connection.execute(text(f"INSERT INTO project ({columns}, protected) VALUES ({row})"))
-        connection.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION - 1}"))
+        connection.execute(text("PRAGMA user_version = 26"))
     init_db(engine)
     with Session(engine) as session:
         assert session.exec(select(Project)).one().owner_only == []

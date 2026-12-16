@@ -67,7 +67,7 @@ const el = (name, attributes = {}) => {
   return made;
 };
 
-const initials = (node) => (node.kind === "owner" ? "You"
+const initials = (node) => (node.id === "owner" ? "You"
   : node.label.split(/[\s(]+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase());
 
 /** A first place for everyone: each under the one it asks, so no lines cross. */
@@ -82,7 +82,10 @@ function firstPlaces() {
     places.set(id, x);
     return x;
   };
-  const middle = place("owner");
+  // Everyone at the top (you, and anyone else with a Captain here) heads a tree of their own.
+  const asks = new Set(data.edges.map((edge) => edge.from));
+  const tops = data.nodes.filter((node) => !asks.has(node.id)).map((node) => place(node.id));
+  const middle = (Math.min(...tops) + Math.max(...tops)) / 2;
   for (const [id, x] of places) places.set(id, x - middle);
   return places;
 }
@@ -100,7 +103,7 @@ function build(old) {
       el("circle", { r: RADIUS, fill: colour }),
       Object.assign(el("text", { class: "mark", dy: 5 }), { textContent: initials(node) }),
       Object.assign(el("text", { class: "name", dy: RADIUS + 16 }),
-        { textContent: node.kind === "owner" ? "" : node.label }),
+        { textContent: node.id === "owner" ? "" : node.label }),
       Object.assign(el("text", { class: "sub", dy: RADIUS + 31 }), { textContent: node.team || "" }),
     );
     nodeLayer.append(group);

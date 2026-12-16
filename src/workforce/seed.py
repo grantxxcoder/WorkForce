@@ -6,10 +6,10 @@ from typing import Any, TypeVar
 
 from sqlmodel import Session, SQLModel, select
 
-from workforce import teams
+from workforce import people, teams
 from workforce.agents.policy import ANY_SITE, unsupported_tools
 from workforce.board.service import BoardError
-from workforce.models import Agent, AgentKind, Project, Role, Team
+from workforce.models import Agent, AgentKind, Person, Project, Role, Team
 
 T = TypeVar("T", bound=SQLModel)
 
@@ -32,11 +32,14 @@ def seed_from_file(session: Session, path: Path) -> None:
 
 
 def seed(session: Session, data: dict[str, Any]) -> None:
+    for entry in data.get("people", []):
+        _person(session, entry)
     for entry in data.get("projects", []):
         _upsert(session, Project, entry)
     for entry in data.get("teams", []):
         project = _require(session, Project, entry.pop("project"))
-        _upsert_team(session, {**entry, "project_id": project.id})
+        whose = _whose(session, entry.pop("person", None))
+        _upsert_team(session, {**entry, "project_id": project.id, "person_id": whose})
     for entry in data.get("roles", []):
         refused = unsupported_tools(entry.get("allowed_tools", []))
         if refused:
@@ -59,14 +62,48 @@ def seed(session: Session, data: dict[str, Any]) -> None:
                 f"Agent {entry['name']!r}: the Captain, the Coach, the Archivist and the"
                 " Architect have no team; all others do"
             )
-        _upsert(session, Agent, {**entry, "role_id": role.id, "team_id": team.id if team else None})
+        # Someone in a team is whoever's the team is; only a teamless agent names a person.
+        whose = _whose(session, entry.pop("person", None))
+        if whose is not None and team is not None:
+            raise SeedError(
+                f"Agent {entry['name']!r} is in a team, so it belongs to whoever the team "
+                "does. Put person on the team instead."
+            )
+        values = {**entry, "role_id": role.id, "team_id": team.id if team else None}
+        _upsert(session, Agent, {**values, "person_id": whose})
     _check_structure(session)
+
+
+def _person(session: Session, entry: dict[str, Any]) -> None:
+    """Someone named in the seed file exists from then on. A password is never kept in
+    the file: the host sets it in the office."""
+    name = " ".join(str(entry["name"]).split())
+    found = session.exec(select(Person).where(Person.name == name)).first()
+    if found is None:
+        found = people.add(session, name)
+    if "rank" in entry:
+        found.rank = int(entry["rank"])
+        session.add(found)
+
+
+def _whose(session: Session, name: str | None) -> int | None:
+    """The person a seed entry names. None, or the host by name, is the host."""
+    if not name:
+        return None
+    found = session.exec(select(Person).where(Person.name == name)).first()
+    if found is None:
+        raise SeedError(
+            f"Nobody called {name!r}: add them under [[people]] in the seed file, or in the "
+            "office under Actions, People."
+        )
+    return None if found.host else found.id
 
 
 def _check_structure(session: Session) -> None:
     agents = list(session.exec(select(Agent)))
-    if sum(agent.kind is AgentKind.CAPTAIN for agent in agents) > 1:
-        raise SeedError("There can be only one Captain")
+    captains = [agent.person_id for agent in agents if agent.kind is AgentKind.CAPTAIN]
+    if len(captains) != len(set(captains)):
+        raise SeedError("There can be only one Captain for each person")
     for kind in (AgentKind.COACH, AgentKind.ARCHIVIST, AgentKind.ARCHITECT):
         if sum(agent.kind is kind for agent in agents) > 1:
             raise SeedError(f"There can be only one {kind.value.title()}")

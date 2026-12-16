@@ -16,6 +16,7 @@ from workforce.models import (
     Question,
     QuestionStatus,
     TaskStatus,
+    Team,
     utcnow,
 )
 
@@ -26,8 +27,14 @@ class ChainOfCommand:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def captain(self) -> Agent | None:
-        return self._session.exec(select(Agent).where(Agent.kind == AgentKind.CAPTAIN)).first()
+    def captain(self, person_id: int | None = None) -> Agent | None:
+        """A person's Captain. With nobody named, the host's."""
+        whose = (
+            col(Agent.person_id).is_(None) if person_id is None else Agent.person_id == person_id
+        )
+        return self._session.exec(
+            select(Agent).where(Agent.kind == AgentKind.CAPTAIN, whose)
+        ).first()
 
     def lead_of(self, team_id: int) -> Agent | None:
         query = select(Agent).where(Agent.team_id == team_id, Agent.kind == AgentKind.LEAD)
@@ -41,7 +48,12 @@ class ChainOfCommand:
             lead = self.lead_of(agent.team_id)
             if lead is not None:
                 return lead
-        return self.captain()
+        # Up to the Captain of whoever this agent belongs to; the host's if they have none.
+        whose = agent.person_id
+        if agent.team_id is not None:
+            team = self._session.get(Team, agent.team_id)
+            whose = team.person_id if team else None
+        return self.captain(whose) or self.captain()
 
     def ask(
         self,

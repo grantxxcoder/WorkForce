@@ -64,7 +64,7 @@ def test_nothing_is_changed_without_the_password(api, ids):
         body = {"template_id": ids.alpha, "name": "Crew 9", "count": 1, "project_id": ids.project}
         assert api.post("/office/admin/teams/copy", json=body, headers=headers).status_code == 401
         assert api.post("/directives", json={"text": "x"}, headers=headers).status_code == 401
-    assert api.post("/office/admin/unlock", headers=KEY).json() == {"ok": True}
+    assert api.post("/office/admin/unlock", headers=KEY).json()["ok"] is True
     assert api.get("/office/state").status_code == 200  # looking is always allowed
     assert api.post("/office/mode", json={"text": "classic"}).status_code != 401  # so is the look
 
