@@ -1,7 +1,7 @@
 """What the office view shows: every room, who is in it, and what they are doing."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, col, func, select
@@ -14,6 +14,7 @@ from workforce.models import (
     AgentKind,
     CoachDrill,
     Directive,
+    DrillResult,
     Incident,
     IncidentStatus,
     Project,
@@ -305,6 +306,64 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         if latest
         else None,
     }
+
+
+def agents_directory(session: Session) -> list[dict[str, Any]]:
+    """Everyone in the office with what the Agents view shows on a tile, front and back."""
+    roles = {
+        agent.id: role
+        for agent, role in session.exec(
+            select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
+        )
+    }
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    spent = dict(
+        session.exec(
+            select(Transcript.agent_id, func.sum(Transcript.cost_usd))
+            .where(Transcript.created_at >= week_ago)
+            .group_by(col(Transcript.agent_id))
+        ).all()
+    )
+    last_active = dict(
+        session.exec(
+            select(Transcript.agent_id, func.max(Transcript.created_at)).group_by(
+                col(Transcript.agent_id)
+            )
+        ).all()
+    )
+    # An agent's fitness is its latest result on each drill it has taken.
+    drills: dict[int, dict[str, bool]] = {}
+    for result in session.exec(select(DrillResult).order_by(col(DrillResult.id))):
+        drills.setdefault(result.agent_id, {})[result.drill] = result.passed
+
+    directory = []
+    for room in office_state(session)["rooms"]:
+        for member in room["agents"]:
+            role = roles[member["id"]]
+            taken = drills.get(member["id"])
+            active = last_active.get(member["id"])
+            directory.append(
+                {
+                    **{key: member[key] for key in _TILE_FIELDS},
+                    "team": room["name"],
+                    "room": room["id"],
+                    "tools": list(role.allowed_tools),
+                    "write_scope": list(role.write_scope),
+                    "internet": role.internet,
+                    "spend_week_usd": round(float(spent.get(member["id"]) or 0.0), 4),
+                    "fitness": {"passed": sum(taken.values()), "total": len(taken)}
+                    if taken
+                    else None,
+                    "last_active": active.isoformat() if active else None,
+                }
+            )
+    return directory
+
+
+_TILE_FIELDS = (
+    "id", "name", "named", "role", "kind", "project", "model", "model_own",
+    "online", "state", "doing", "task",
+)  # fmt: skip
 
 
 def _spent_since(session: Session, moment: datetime) -> float:

@@ -207,8 +207,11 @@ it has no login of its own. Do not use `tailscale funnel`, which would make it p
 
 ## Doing things from the office
 
-The office can change things as well as show them. Two buttons in the bottom bar:
-**Actions**, and **i**, which lists everything you can do there and in Discord.
+The office can change things as well as show them. Everything is in one menu, opened
+with the button at the top left. It has two tabs: **Views** (the office, the Agents
+view, a room to go to, the camera and the look) and **Actions**. **What can I do here?**
+under Actions lists everything you can do there and in Discord; **All actions** has
+**Lock**.
 
 - **Password first.** Add `WORKFORCE_OFFICE_PASSWORD=...` to `workforce.env` and run
   `docker compose up -d`. Without it the office changes nothing. You are asked once per
@@ -227,9 +230,12 @@ The office can change things as well as show them. Two buttons in the bottom bar
   lessons each role has been given, each removable. The top line says how many drills
   are passing and when the fitness test last ran. Right-click an agent for **Report a
   mistake** with its role filled in.
-- **Agents** (its own button in the bar): everyone in the office by room, with whether
-  they are working, idle or blocked. Click one and the view follows them as they walk;
-  drag the view, or close their panel, to stop.
+- **Agents** (in the menu, under Views): a page with a tile for everyone in the office.
+  The front shows name, role and team; click a tile to turn it over for its task,
+  status, model, tools, what it may change, spend over seven days, fitness and when it
+  was last active. Sort by team, project, name, role, status or model; filter by team,
+  project or status; or type to find someone. **Find in office** follows that agent in
+  the 3D view; **Change model** opens the model choice.
 - **One agent's model:** click an agent, then **Change model**. That agent runs on the
   model you pick from its next job; "The role's own" puts it back. Everyone else in the
   role is untouched. Conversation in Discord stays on the chat model. The list offered is
@@ -690,7 +696,7 @@ than the share you gave it. No model decides anything here; it is all arithmetic
 ### The factory
 
 At the far end of the atrium in `/office` stands the factory, which shows the queue live.
-The **Factory** button at the bottom takes you there.
+**Factory** in the menu, under Views, takes you there.
 
 - **Crates** are runs: coloured by team, bigger when they need more cores and memory.
   Waiting ones ride the belt, the next to start nearest the machines, each with its

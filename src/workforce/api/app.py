@@ -49,7 +49,7 @@ from workforce.models import (
     Team,
     Transcript,
 )
-from workforce.office import office_state, set_mode, set_theme
+from workforce.office import agents_directory, office_state, set_mode, set_theme
 from workforce.office_life import Weather, add_life
 from workforce.owner import OwnerDesk
 from workforce.runs import service as runs
@@ -252,6 +252,11 @@ def create_app(
         state = office_state(session, monthly_cap_usd=monthly_cap_usd)
         state["factory"] = runs.factory_state(session)
         return add_life(session, state, timezone=timezone, weather=weather)
+
+    @app.get("/office/agents")
+    def office_agents(session: SessionDep) -> dict[str, Any]:
+        """Everyone in the office, for the Agents view: a tile's front and back."""
+        return {"agents": agents_directory(session)}
 
     @app.post("/office/teams/{team_id}/theme")
     def choose_theme(team_id: int, body: Text, session: SessionDep) -> Team:

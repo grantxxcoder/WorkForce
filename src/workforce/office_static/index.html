@@ -14,23 +14,78 @@
 <canvas id="scene" aria-label="3D view of the office"></canvas>
 
 <header id="hud">
+  <button id="menu-btn" type="button" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side">&#9776;</button>
   <h1>WORK FORCE</h1>
-  <label id="mode-pick">Theme <select id="mode"></select></label>
-  <label class="pick">Sky <select id="sky">
-    <option value="live">Live</option><option value="dawn">Dawn</option><option value="noon">Noon</option>
-    <option value="sunset">Sunset</option><option value="night">Night</option>
-  </select></label>
-  <label class="pick">Weather <select id="weather">
-    <option value="live">Live</option><option value="clear">Clear</option><option value="cloudy">Cloudy</option>
-    <option value="rain">Rain</option><option value="storm">Storm</option><option value="snow">Snow</option>
-    <option value="fog">Fog</option>
-  </select></label>
   <ul id="summary" aria-live="polite"></ul>
 </header>
 
-<nav id="rooms" aria-label="Go to a room"></nav>
+<!-- The one menu: every view and every action lives here, so the office itself stays clear. -->
+<nav id="side" aria-label="Menu" hidden>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="views" aria-selected="true">Views</button>
+    <button type="button" role="tab" data-tab="actions" aria-selected="false">Actions</button>
+  </div>
+  <section data-panel="views">
+    <div class="list">
+      <button type="button" data-view="office">Office</button>
+      <button type="button" data-view="agents">Agents</button>
+    </div>
+    <h3>Go to</h3>
+    <div id="rooms" class="list"></div>
+    <h3>Camera</h3>
+    <div id="camera" class="row">
+      <button type="button" id="drag-mode" title="Switch what dragging does"></button>
+      <button type="button" data-turn="1" aria-label="Turn left" title="Turn left (Q)">&#x27F2;</button>
+      <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
+    </div>
+    <h3>Look</h3>
+    <label id="mode-pick">Theme <select id="mode"></select></label>
+    <label class="pick">Sky <select id="sky">
+      <option value="live">Live</option><option value="dawn">Dawn</option><option value="noon">Noon</option>
+      <option value="sunset">Sunset</option><option value="night">Night</option>
+    </select></label>
+    <label class="pick">Weather <select id="weather">
+      <option value="live">Live</option><option value="clear">Clear</option><option value="cloudy">Cloudy</option>
+      <option value="rain">Rain</option><option value="storm">Storm</option><option value="snow">Snow</option>
+      <option value="fog">Fog</option>
+    </select></label>
+  </section>
+  <section data-panel="actions" hidden>
+    <div class="list">
+      <button type="button" data-admin="request">New request</button>
+      <button type="button" data-admin="waiting">Waiting on you</button>
+      <button type="button" data-admin="teams">Teams</button>
+      <button type="button" data-admin="roles">Roles</button>
+      <button type="button" data-admin="training">Training</button>
+      <button type="button" data-admin="machine">Machine share</button>
+      <button type="button" data-admin="runs">Runs</button>
+      <button type="button" data-admin="info">What can I do here?</button>
+      <button type="button" data-admin="home">All actions</button>
+    </div>
+  </section>
+</nav>
 
-<p id="hint">Drag to move; right-drag, Shift+drag or two fingers to turn. Scroll or pinch to zoom. The buttons below switch what dragging does.</p>
+<!-- Everyone in the office, one tile each. Laid over the 3D view, which keeps running. -->
+<section id="agents-view" aria-label="Agents" hidden>
+  <div class="bar">
+    <h2>Agents <span id="agents-count"></span></h2>
+    <input id="agents-find" type="search" placeholder="Find by name or role" aria-label="Find by name or role">
+    <label>Sort by <select id="agents-sort">
+      <option value="team">Team</option><option value="project">Project</option><option value="name">Name</option>
+      <option value="role">Role</option><option value="state">Status</option><option value="model">Model</option>
+    </select></label>
+    <label>Team <select id="agents-team"></select></label>
+    <label>Project <select id="agents-project"></select></label>
+    <label>Status <select id="agents-state">
+      <option value="">All</option><option value="working">Working</option>
+      <option value="idle">Idle</option><option value="blocked">Blocked</option>
+    </select></label>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <div id="agents-grid"></div>
+</section>
+
+<p id="hint">Drag to move; right-drag, Shift+drag or two fingers to turn. Scroll or pinch to zoom. Everything else is in the menu, top left.</p>
 <p id="offline" hidden>Lost contact with the server. Retrying...</p>
 
 <aside id="panel" hidden aria-live="polite">
@@ -46,5 +101,7 @@
 
 <script type="module" src="/office/static/office.js"></script>
 <script type="module" src="/office/static/admin.js"></script>
+<script type="module" src="/office/static/menu.js"></script>
+<script type="module" src="/office/static/agents.js"></script>
 </body>
 </html>

@@ -1212,36 +1212,29 @@ document.getElementById("mode").addEventListener("change", async (event) => {
   if (response.ok) render(await response.json());
 });
 
-/** One button per room along the bottom: the quick way to get from room to room. */
+/** One button per room in the menu: the quick way to get from room to room. */
 function renderRoomBar(list) {
   const bar = document.getElementById("rooms");
   const key = JSON.stringify(list.map((room) => [room.id, room.name]));
   if (bar.dataset.key === key) return;
   bar.dataset.key = key;
   bar.innerHTML = `
-    <button type="button" id="drag-mode" title="Switch what dragging does"></button>
-    <button type="button" data-turn="1" aria-label="Turn left" title="Turn left (Q)">&#x27F2;</button>
-    <button type="button" data-turn="-1" aria-label="Turn right" title="Turn right (E)">&#x27F3;</button>
-    <span class="gap"></span>
-    <button type="button" data-admin="home">Actions</button>
-    <button type="button" data-admin="agents">Agents</button>
-    <button type="button" data-admin="info" aria-label="What can I do here?" title="What can I do here?">i</button>
-    <span class="gap"></span>
     <button type="button" data-room="all">Whole office</button>
     <button type="button" data-room="atrium">Atrium</button>
     <button type="button" data-room="factory">Factory</button>` + list.map((room) =>
     `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
-  setDragTurns(dragTurns());
 }
 
-document.getElementById("rooms").addEventListener("click", (event) => {
+document.getElementById("camera").addEventListener("click", (event) => {
   if (event.target.closest("#drag-mode")) return setDragTurns(!dragTurns());
   const turn = event.target.closest("[data-turn]");
-  if (turn) {
-    flight = null;
-    turnOwed += Number(turn.dataset.turn) * (Math.PI / 4);
-    return;
-  }
+  if (!turn) return;
+  flight = null;
+  turnOwed += Number(turn.dataset.turn) * (Math.PI / 4);
+});
+setDragTurns(dragTurns());
+
+document.getElementById("rooms").addEventListener("click", (event) => {
   const button = event.target.closest("[data-room]");
   if (!button || !state) return;
   if (button.dataset.room === "all") {
