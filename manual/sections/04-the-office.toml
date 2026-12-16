@@ -13,7 +13,7 @@ covers = [
   "src/workforce/office_static/admin.js",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """The office is a web page, at `/office`, that shows the company as a building of rooms. Each room holds its people, a wall board of their tasks, and a few signs of how busy it is. It exists so you can see at a glance who is working, who is stuck and what is waiting on you, without reading logs. The same page holds the Actions menu, where you change teams, roles and models. Looks can be changed by anyone; everything else needs a password."""
 quick = [
   "Open `/office` to see every room, who is working, who is blocked, and what waits on you.",
@@ -33,6 +33,9 @@ done = [
   "Room theme per team and a whole-office look, both changeable without the password",
   "Actions menu for requests, teams, roles, training, machine share and runs, locked behind the office password",
   "A help screen listing every chat command and every terminal command",
+  "A Notifications view: one list of everything waiting on you, and what you have decided",
+  "A Rules of engagement view: a graph of who contacts whom, a rule on each line, and a Flow chart; rules need the password",
+  "Figures and tile portraits share one look per role; each agent has its own resting place, or stays at its desk if none is left",
 ]
 
 [[parts]]
@@ -41,7 +44,7 @@ heading = "The rooms"
 intro = "Every room is built from the data, so a new team gets a room without anyone drawing it. The order is fixed, and The Burrow is last so adding it never moved the rooms you already knew."
 columns = ["Room", "Who is in it", "Its wall board shows"]
 rows = [
-  ["Captain's Office", "The Captain", "Every team's tasks together"],
+  ["Captain's Office", "The Captain and the Architect", "Every team's tasks together"],
   ["Training Room", "The Coach", "Incidents, drills due, with Coach, passed, failed"],
   ["A team's room", "That team's Lead and members", "That team's tasks only"],
   ["The Burrow", "The Archivist", "Binder columns, still empty: nothing fills them yet"],
@@ -87,6 +90,8 @@ rows = [
   ["Adding or removing a team member", "yes:Password"],
   ["Changing a role's scope or tools, or one agent's model", "yes:Password"],
   ["Training actions, machine share, cancelling or promoting a run", "yes:Password"],
+  ["Setting or removing a rule of engagement", "yes:Password"],
+  ["Viewing Notifications and the Rules of engagement graph", "no:Open"],
 ]
 
 [[parts]]
@@ -106,6 +111,14 @@ does = "open the office and see every room, person and wall board"
 [[use]]
 how = "Menu › Views › Agents"
 does = "see a tile per person with model, spend this week and fitness"
+
+[[use]]
+how = "Menu › Views › Notifications"
+does = "see everything waiting on you in one list, and what you decided"
+
+[[use]]
+how = "Menu › Views › Rules of engagement"
+does = "see who contacts whom; click a line to set what is checked first and how many questions a day are too many; Flow shows how a request travels"
 
 [[use]]
 how = "Menu › Actions › Teams"
