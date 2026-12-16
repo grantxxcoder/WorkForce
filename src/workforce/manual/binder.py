@@ -1,6 +1,7 @@
 """Check and build the whole binder from a repository's ``manual`` folder."""
 
 import re
+import tomllib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -30,6 +31,31 @@ def check(root: Path) -> list[Report]:
         Report(path, section, problems(section, root), freshness(root, section))
         for path, section in load_all(root)
     ]
+
+
+@dataclass(frozen=True)
+class Planned:
+    number: int
+    title: str
+    group: str
+
+
+def missing(root: Path, reports: list[Report]) -> list[Planned]:
+    """Sections ``manual/plan.toml`` asks for that have no file yet."""
+    plan = root / "manual" / "plan.toml"
+    if not plan.exists():
+        return []
+    have = {r.section.number for r in reports}
+    wanted = [Planned(**row) for row in tomllib.loads(plan.read_text())["sections"]]
+    return [p for p in wanted if p.number not in have]
+
+
+def mark_reviewed(path: Path, commit: str, today: date) -> None:
+    """Record that a section was checked against this commit today. Done by code."""
+    text = path.read_text()
+    text = re.sub(r"(?m)^reviewed_at\s*=.*$", f'reviewed_at = "{commit}"', text)
+    text = re.sub(r"(?m)^reviewed\s*=.*$", f"reviewed = {today.isoformat()}", text)
+    path.write_text(text)
 
 
 def assign_badgers(root: Path, reports: list[Report]) -> list[str]:

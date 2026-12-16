@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # The daily morning brief. Off: one is made only when you ask with /morning.
     brief_daily: bool = False
     brief_time: time = time(7, 0)  # when the daily brief is made, in your time zone
+    # The Archivist's daily sweep of the binder. Off: it sweeps only when you ask.
+    binder_daily: bool = False
+    binder_time: time = time(17, 0)  # when the daily sweep runs, in your time zone
+    binder_max_sections: int = 15  # the most sections one sweep writes or revisits
     owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
     # Conversation runs on a cheaper model than planning; real work keeps each role's own.
     chat_model: str = "claude-sonnet-5-5"

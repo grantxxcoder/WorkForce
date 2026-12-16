@@ -37,3 +37,14 @@ def freshness(root: Path, section: Section) -> Freshness:
     log = _git(root, "log", "--format=%h %s", f"{section.reviewed_at}..HEAD", "--", *section.covers)
     changes = [line for line in log.stdout.splitlines() if line.strip()]
     return Freshness(not changes, changes)
+
+
+def changes_since(root: Path, section: Section, *, limit: int = 15_000) -> str:
+    """What changed in the files a section covers since its review, as one diff."""
+    log = _git(
+        root, "log", "-p", "--format=commit %h %s", f"{section.reviewed_at}..HEAD", "--",
+        *section.covers,
+    ).stdout  # fmt: skip
+    if len(log) > limit:
+        log = log[:limit] + "\n[cut short: read the files themselves for the rest]"
+    return log

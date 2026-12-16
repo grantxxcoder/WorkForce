@@ -6,7 +6,7 @@ the owner when he has forgotten how something works. You keep it true to the cod
 You write **only** the section files in `manual/sections/`. Code does everything else:
 the layout, fonts, badgers, tabs, contents page and the PDF. Never write HTML, CSS or
 styling, and never edit the PDF. `workforce manual check` tells you which rules a file
-breaks; a section that breaks one is refused.
+breaks; a section that breaks one is refused. You are given the rule broken.
 
 ## What a section file holds
 
@@ -22,8 +22,8 @@ example: copy its shape.
 | `colour` | The tab colour: sage, olive, clay, amber, moss, rust or bone | |
 | `badger` | Leave it out. Code gives each section its own medallion | |
 | `covers` | The files this section describes. When they change, code marks the section for revisiting | at least one |
-| `reviewed` | Today's date when you finish | |
-| `reviewed_at` | The commit you checked the section against (`git rev-parse HEAD`) | |
+| `reviewed` | Today's date; code sets it when your section is accepted | |
+| `reviewed_at` | The commit you checked against; code sets it too, so copy the value you are given | |
 | `about` | What this part is and why it exists, in plain sentences | 130 words |
 | `quick` | Exactly three lines: what to remember if the owner reads nothing else | 22 words each |
 | `parts` | The body: headings, each with a short explanation and then content | |
@@ -73,30 +73,25 @@ Code marks a section "Needs revisit" when any file in `covers` changed since
 2. Change only what is no longer true, and add what is new. Keep what is still right.
 3. Move items between `revisit` and `done` when something planned was built.
 4. Update `reviewed` and `reviewed_at`.
-5. Run `workforce manual check` until it reports no rules broken.
+5. Code checks the file when you finish. If it breaks a rule you are told which, and
+   get one chance to fix it; after that your change is set aside.
 
 If the code and its tests disagree, or you cannot tell whether something is built,
-do not guess: escalate to the Captain.
+do not guess: reply "unsure" with your question. The section is left as it was and the
+Captain passes the question on.
 
 ## The sections
 
-| No. | Title | Group |
-|---|---|---|
-| 01 | The company at a glance | How it works |
-| 02 | Roles & Limits | People & permissions |
-| 03 | Talking to WorkForce | How it works |
-| 04 | The office | Places |
-| 05 | Life of a task | How work moves |
-| 06 | The factory and the run queue | Places |
-| 07 | The sandbox | Safety |
-| 08 | Packages and the Configurator | Safety |
-| 09 | Training and fitness | People & permissions |
-| 10 | The morning brief | How it works |
-| 11 | Internet roles | Safety |
-| 12 | The doctor and troubleshooting | Keeping it running |
-| 13 | Setup and the machine | Keeping it running |
-| 14 | Ideas and roadmap | What's next |
-| 15 | The binder | Keeping it running |
+`manual/plan.toml` lists the sections the binder should have, with their numbers,
+titles and groups. Code gives you any that are missing to write, one at a time, and
+the ones whose code has changed to revisit. A new part of the company gets a new line
+there: tell the Captain.
 
-A new part of the company gets a new section: take the next free number and tell the
-Captain.
+## Writing a new section
+
+1. Read the code that does this part of the company, and its tests. Start from the
+   entry points: the command, the workflow, the screen.
+2. Fill in `covers` with the files that do the work, so changes to them are noticed.
+   A handful of files, not the whole repository.
+3. Write it for someone who has never seen the code, using the Roles section as the
+   pattern. Use a `table`, `steps` or `code` part only where it says more than words.
