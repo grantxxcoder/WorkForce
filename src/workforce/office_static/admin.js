@@ -355,8 +355,9 @@ const VIEWS = {
       ${back}<h2>What can I do here?</h2>
       <h3>In the office</h3>
       <ul class="plain">
-        <li><b>Actions</b> (bottom bar): send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
-        <li><b>Agents</b> (bottom bar): everyone in the office; click one and the view follows them.</li>
+        <li><b>The menu</b> (top left) holds everything: <b>Views</b> to change what you are looking at, <b>Actions</b> to change things.</li>
+        <li><b>Actions</b>: send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
+        <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
@@ -559,7 +560,7 @@ sheet.addEventListener("input", (event) => {
   if (output) output.textContent = `${event.target.value}%`;
 });
 
-document.getElementById("rooms").addEventListener("click", (event) => {
+document.getElementById("side").addEventListener("click", (event) => {
   const button = event.target.closest("[data-admin]");
   if (button) open(button.dataset.admin);
 });

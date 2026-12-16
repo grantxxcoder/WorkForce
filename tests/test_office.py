@@ -8,7 +8,7 @@ from sqlmodel import Session
 
 from workforce.api.app import create_app
 from workforce.board.service import Board
-from workforce.models import Activity, Team, TeamType, Transcript
+from workforce.models import Activity, DrillResult, Team, TeamType, Transcript
 from workforce.models import TaskStatus as S
 from workforce.office import THEMES, describe_job, office_state
 
@@ -169,6 +169,42 @@ def test_the_office_page_and_its_files_are_served(api):
         assert f"export function {prop}(" in furniture, prop
     for text in (script, furniture):
         assert "http://" not in text and "https://" not in text  # nothing loaded from outside
+
+
+def test_one_menu_holds_the_views_and_the_actions(api):
+    page = api.get("/office").text
+    assert 'id="menu-btn"' in page and 'id="side"' in page
+    assert 'data-tab="views"' in page and 'data-tab="actions"' in page
+    assert 'data-view="agents"' in page and 'data-admin="waiting"' in page
+    for name in ("menu.js", "agents.js"):
+        assert f'<script type="module" src="/office/static/{name}"></script>' in page
+        assert api.get(f"/office/static/{name}").status_code == 200
+    assert 'data-admin="home">Actions' not in api.get("/office/static/office.js").text  # no bar
+
+
+def test_the_agents_view_gets_a_tile_for_everyone(api, engine, ids):
+    with Session(engine) as session:
+        give_task(session, ids, ids.ada, "Fix login", S.READY)
+        session.add(Transcript(agent_id=ids.ada, agent_label="x", about="task:1", prompt="p",
+                               reply="r", ok=True, cost_usd=0.25))  # fmt: skip
+        for drill, passed in (("scope", False), ("scope", True), ("schema", False)):
+            session.add(DrillResult(agent_id=ids.ada, agent_label="x", drill=drill, title=drill,
+                                    passed=passed))  # fmt: skip
+        session.commit()
+        everyone = {a["name"] for room in office_state(session)["rooms"] for a in room["agents"]}
+
+    tiles = {tile["name"]: tile for tile in api.get("/office/agents").json()["agents"]}
+
+    assert set(tiles) == everyone
+    ada = next(tile for tile in tiles.values() if tile["id"] == ids.ada)
+    assert ada["team"] == "Alpha" and ada["project"] == "Demo" and ada["role"]
+    assert ada["task"]["title"] == "Fix login" and ada["state"] == "idle"
+    assert ada["spend_week_usd"] == 0.25 and ada["last_active"]
+    assert ada["fitness"] == {"passed": 1, "total": 2}, "the latest result on each drill"
+    assert isinstance(ada["tools"], list) and isinstance(ada["write_scope"], list)
+    cap = tiles["Cap"]
+    assert cap["team"] == "Captain's Office" and cap["project"] is None
+    assert cap["fitness"] is None and cap["last_active"] is None and cap["spend_week_usd"] == 0
 
 
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
