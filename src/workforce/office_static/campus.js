@@ -39,7 +39,61 @@ function bench(x, z, turn) {
   const made = new THREE.Group();
   made.add(box(2.2, 0.12, 0.6, flat(WOOD), 0, 0.5, 0), box(2.2, 0.5, 0.1, flat(WOOD), 0, 0.85, -0.25));
   for (const side of [-0.9, 0.9]) made.add(box(0.12, 0.5, 0.5, flat(DARK), side, 0.25, 0));
+  // Two can sit, looking out from the backrest.
+  made.userData.spots = [-0.55, 0.55].map((seat) => ({ x: seat, z: 0.05, face: Math.PI, pose: "sit" }));
   return at(made, x, 0, z, turn);
+}
+
+/** A small table with a chess game on it and a stool either side. */
+function chessTable(theme) {
+  const made = new THREE.Group();
+  made.add(cylinder(0.12, 0.3, 0.7, flat(DARK), 0, 0.35, 0, 8), box(0.9, 0.08, 0.9, flat(WOOD), 0, 0.74, 0));
+  for (let square = 0; square < 16; square += 1) {
+    const [column, row] = [square % 4, Math.floor(square / 4)];
+    const light = (column + row) % 2 === 0;
+    made.add(box(0.16, 0.02, 0.16, flat(light ? 0xf7f5ed : DARK), -0.24 + column * 0.16, 0.79, -0.24 + row * 0.16));
+  }
+  for (const [x, z, colour] of [[-0.24, -0.08, 0xf7f5ed], [0.08, 0.24, 0xf7f5ed], [0.24, -0.24, theme.accent], [-0.08, 0.08, theme.accent]]) {
+    made.add(cylinder(0.03, 0.05, 0.16, flat(colour), x, 0.88, z, 6));
+  }
+  for (const side of [-1, 1]) {
+    made.add(cylinder(0.24, 0.24, 0.08, flat(theme.accent), side * 0.95, 0.5, 0, 10), cylinder(0.05, 0.05, 0.46, flat(DARK), side * 0.95, 0.23, 0, 6));
+  }
+  made.userData.spots = [
+    { x: -0.95, z: 0, face: -Math.PI / 2, pose: "sit" },
+    { x: 0.95, z: 0, face: Math.PI / 2, pose: "sit" },
+  ];
+  return made;
+}
+
+/** A tall round table to stand at with a cup. */
+function standingTable(theme) {
+  const made = new THREE.Group();
+  made.add(
+    cylinder(0.06, 0.06, 1.05, flat(DARK), 0, 0.53, 0, 8),
+    cylinder(0.32, 0.32, 0.05, flat(DARK), 0, 0.03, 0, 12),
+    cylinder(0.5, 0.5, 0.06, flat(WOOD), 0, 1.08, 0, 14),
+    cylinder(0.07, 0.06, 0.14, flat(theme.accent), -0.15, 1.18, 0.1, 8),
+    cylinder(0.07, 0.06, 0.14, flat(0xffffff), 0.18, 1.18, -0.08, 8),
+  );
+  made.userData.spots = [0, 1, 2].map((place) => {
+    const angle = (place * Math.PI * 2) / 3;
+    // Round the table, each facing its middle.
+    return { x: Math.sin(angle) * 0.95, z: Math.cos(angle) * 0.95, face: angle, pose: "stand" };
+  });
+  return made;
+}
+
+/** Where to be at something placed in the atrium: its spots, moved and turned with it. */
+function spotsAt(object) {
+  const turn = object.rotation.y;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return (object.userData.spots || []).map((spot) => ({
+    ...spot,
+    x: object.position.x + spot.x * cos + spot.z * sin,
+    z: object.position.z - spot.x * sin + spot.z * cos,
+    face: spot.face + turn,
+  }));
 }
 
 /** A round table in the middle of the atrium. */
@@ -166,16 +220,36 @@ export function buildCommons(theme, length, month) {
       made.add(post);
     }
   }
-  made.add(planter(-7, 9.5, 0), planter(7, 9.5, 1), planter(7, -4.6, 0), bench(-7.6, 3.6, Math.PI / 2), bench(7.6, 3.6, -Math.PI / 2));
+  made.add(planter(-7, 9.5, 0), planter(7, 9.5, 1), planter(7, -4.6, 0));
+  // Places to hang out, all clear of the two lanes people walk (x = -5.4 and 5.4): along
+  // the walls, between the round table and the kitchen, and round the far end.
+  const side = Math.PI / 2;
+  const hangouts = [
+    bench(-7.6, 3.6, side),
+    bench(7.6, 3.6, -side),
+    at(chessTable(theme), 3.3, 0, 0.7),
+    at(standingTable(theme), -3.3, 0, 0.7),
+    at(props.beanBags(theme), -8.0, 0, -1.8, side),
+    at(props.vendingMachine(theme), 9.0, 0, -1.8, -side),
+    at(props.arcade(theme), 9.0, 0, 12.6, -side),
+    at(props.pingPong(theme), -3.5, 0, 19.6, side),
+    bench(3.4, 18.3, -side),
+    bench(3.4, 21.3, -side),
+    bench(-7.6, 14.6, side),
+  ];
+  made.add(...hangouts);
   const winter = month === 12 || month === 1 ? winterDressing(reach - 4) : null;
   if (winter) made.add(winter);
 
-  const world = (object, spot) => ({ ...spot, x: object.position.x + spot.x, z: object.position.z + spot.z });
+  // Shared out one place at a time, so a small office spreads over the whole atrium
+  // before anywhere gets a second visitor.
+  const places = [cook, deck, ...hangouts].map(spotsAt);
+  const socialSpots = [];
+  for (let turn = 0; places.some((spots) => spots.length > turn); turn += 1) {
+    for (const spots of places) if (spots[turn]) socialSpots.push(spots[turn]);
+  }
   made.userData = {
-    socialSpots: [
-      ...cook.userData.spots.map((spot) => world(cook, spot)),
-      ...deck.userData.spots.map((spot) => world(deck, spot)),
-    ],
+    socialSpots,
     tick(time, night, still) {
       for (const lamp of lamps) lamp.material.emissiveIntensity = night ? 2.2 : 0.15;
       if (winter && !still) winter.userData.twinkle(time);
