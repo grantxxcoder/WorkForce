@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from workforce import people as persons
 from workforce.board.service import BoardError, NotFoundError
 from workforce.chain import ChainOfCommand
 from workforce.labels import format_label
@@ -123,10 +124,24 @@ def graph(session: Session) -> dict[str, Any]:
     week = _asked_since(session, timedelta(days=7))
     owner = _Who(None, None)
 
+    host = persons.host(session)
     nodes: list[dict[str, Any]] = [
         {"id": OWNER, "label": "You", "role": "Owner", "kind": OWNER, "team": None,
-         "project": None, "level": 0}
+         "project": None, "level": 0, "owner": host.name}
     ]  # fmt: skip
+    # Anyone else with a Captain here stands at the top beside the host.
+    others = {
+        pk(person): person.name
+        for person in persons.everyone(session)
+        if not person.host
+        and any(w.agent and w.agent.kind is AgentKind.CAPTAIN and w.agent.person_id == person.id
+                for w in people.values())
+    }  # fmt: skip
+    for person_id, name in others.items():
+        nodes.append(
+            {"id": f"person:{person_id}", "label": name, "role": "Person", "kind": OWNER,
+             "team": None, "project": None, "level": 0, "owner": name}
+        )  # fmt: skip
     edges: list[dict[str, Any]] = []
     for who in people.values():
         agent, role = who.agent, who.role
@@ -141,6 +156,7 @@ def graph(session: Session) -> dict[str, Any]:
                 "team": team.name if team else None,
                 "project": projects.get(team.project_id) if team else None,
                 "level": _LEVELS.get(agent.kind, 2),
+                "owner": persons.owner_of(session, agent).name,
             }
         )
         above = _above(session, agent)
@@ -150,7 +166,11 @@ def graph(session: Session) -> dict[str, Any]:
         edges.append(
             {
                 "from": f"agent:{agent.id}",
-                "to": f"agent:{above.id}" if above else OWNER,
+                "to": f"agent:{above.id}"
+                if above
+                else f"person:{agent.person_id}"
+                if agent.person_id in others
+                else OWNER,
                 "locked": True,  # the chain of command: drawn by code, not by hand
                 "rule": _rule_view(rule),
                 "selectors": {"from": who.selectors(), "to": target.selectors()},

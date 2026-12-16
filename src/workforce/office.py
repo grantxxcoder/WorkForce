@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from workforce import people as persons
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.inbox import waiting
 from workforce.labels import NAMED, format_label, shown_name
@@ -224,6 +225,7 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
             {
                 **_agent_view(session, agent, role, activity.get(agent.id or 0)),
                 "project": project_of.get(agent.team_id) if agent.team_id is not None else None,
+                "whose": agent.person_id,  # for an agent with no team; None is the host's
             }
             for agent, role in people
             if agent.team_id == team_id
@@ -232,8 +234,10 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
     rooms: list[dict[str, Any]] = []
     # The Architect works beside the Captain: both answer to the owner alone.
     head_office = (AgentKind.CAPTAIN, AgentKind.ARCHITECT)
+    host = persons.host(session)
+    names = {pk(person): person.name for person in persons.everyone(session)}
     captains = sorted(
-        (m for m in members(None) if m["kind"] in head_office),
+        (m for m in members(None) if m["kind"] in head_office and m["whose"] is None),
         key=lambda m: head_office.index(m["kind"]),
     )
     if captains:
@@ -269,8 +273,24 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
                 "paused": team.paused,
                 "agents": members(team.id),
                 "board": wall_board(session, team.id),
+                "owner": names.get(team.person_id or 0, host.name),
             }
         )
+    # Anyone else with agents here has a Captain of their own, in an office of its own.
+    for person_id, name in names.items():
+        theirs = [m for m in members(None) if m["whose"] == person_id]
+        if theirs:
+            rooms.append(
+                {
+                    "id": f"captain-{person_id}",
+                    "name": f"{name}'s Captain",
+                    "theme": None,
+                    "paused": False,
+                    "agents": theirs,
+                    "board": wall_board(session),
+                    "owner": name,
+                }
+            )
     # Last, so adding it never moves a room you already know.
     archivists = [m for m in members(None) if m["kind"] == AgentKind.ARCHIVIST]
     if archivists:
@@ -285,6 +305,11 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
             }
         )
 
+    for room in rooms:
+        room.setdefault("owner", host.name)  # everything else is the host's
+        for member in room["agents"]:
+            member["owner"] = room["owner"]
+            del member["whose"]
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     spent = _spent_since(session, midnight)
     latest = session.exec(select(Directive).order_by(col(Directive.id).desc())).first()
@@ -361,7 +386,7 @@ def agents_directory(session: Session) -> list[dict[str, Any]]:
 
 
 _TILE_FIELDS = (
-    "id", "name", "named", "role", "kind", "project", "model", "model_own",
+    "id", "name", "named", "role", "kind", "project", "owner", "model", "model_own",
     "online", "state", "doing", "task",
 )  # fmt: skip
 

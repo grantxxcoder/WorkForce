@@ -163,7 +163,7 @@ function addCharacter(group, room, theme) {
   }
   // Wall art on the left wall: rings, a row of colour swatches, or nothing.
   const art = [props.ringArt, props.swatchArt, null][(seed >>> 4) % 3];
-  if (art && room.id !== "captain") {
+  if (art && !isCaptainsOffice(room)) {
     const made = art(theme);
     made.rotation.y = Math.PI / 2;
     made.position.set(-width / 2 + 0.17, 2.3, 1.2);
@@ -448,6 +448,10 @@ const rooms = new Map(); // room id -> { group, board, spots, extras }
 const figures = new Map(); // agent id -> figure
 const pickable = []; // meshes the pointer can hit
 
+// The host's Captain has the office at the head of the atrium ("captain"); anyone else's
+// Captain has one of its own among the rooms ("captain-<person>"), fitted out the same.
+const isCaptainsOffice = (room) => String(room.id).startsWith("captain");
+
 function themeKey(room) {
   if (officeMode === SO_MODE) return SO_MODE;
   if (room.id === TRAINING_ROOM) return "iron-gym";
@@ -475,7 +479,7 @@ function buildRoom(room, index) {
   const key = themeKey(room);
   const theme = roomTheme(room, index, key);
   const { width, depth, wall, corridor } = ROOM;
-  const isCaptain = room.id === "captain";
+  const isCaptain = isCaptainsOffice(room);
   const group = new THREE.Group();
   const placed = roomPlace(index);
   group.position.set(placed.x, 0, placed.z);

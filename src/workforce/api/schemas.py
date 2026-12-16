@@ -94,3 +94,13 @@ class RuleOfEngagement(BaseModel):
     guidance: str = ""
     check_first: list[str] = []
     per_day: int = Field(default=0, ge=0, le=1000)
+
+
+class NewPerson(BaseModel):
+    name: str = Field(min_length=1)
+    password: str = ""  # empty: they exist and can own teams, but cannot sign in yet
+    rank: int = Field(default=0, ge=0, le=99)  # the host is 100, above everyone
+
+
+class Rank(BaseModel):
+    rank: int = Field(ge=0, le=99)

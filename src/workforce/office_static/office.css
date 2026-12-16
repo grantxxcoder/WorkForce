@@ -330,6 +330,9 @@ html, body {
 .tile p { margin: 0; }
 .tile .role { color: var(--ink); }
 .tile .team { color: var(--muted); font-size: 13px; }
+.tile .whose { display: none; color: #7cc4ff; font: 600 11px var(--mono); }
+#agents-view.shared .tile .whose { display: block; }
+#agents-view label[hidden] { display: none; }
 .tile .back { transform: rotateY(180deg); overflow-y: auto; font-size: 12px; }
 .tile dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 0 0 8px; }
 .tile dt { color: var(--muted); white-space: nowrap; }

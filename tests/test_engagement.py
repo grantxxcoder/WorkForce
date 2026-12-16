@@ -30,7 +30,7 @@ def test_the_graph_is_the_chain_of_command_with_the_owner_at_the_top(engine, ids
 
     assert graph["nodes"][0] == {
         "id": "owner", "label": "You", "role": "Owner", "kind": "owner", "team": None,
-        "project": None, "level": 0,
+        "project": None, "level": 0, "owner": "Grant",
     }  # fmt: skip
     assert edge(graph, ids.ada)["to"] == f"agent:{ids.lena}", "a worker asks its Lead"
     assert edge(graph, ids.lena)["to"] == f"agent:{ids.cap}", "a Lead asks the Captain"

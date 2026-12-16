@@ -78,6 +78,19 @@ class Project(SQLModel, table=True):
     owner_only: list[str] = Field(default_factory=list, sa_column=Column(JSON))
 
 
+class Person(SQLModel, table=True):
+    """Someone with agents of their own in this office. The first is the host: the owner
+    of the machine, whose password is the office password."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    host: bool = False
+    # Higher outranks lower when two people's rules of engagement disagree.
+    rank: int = 0
+    password_hash: str = ""  # empty: cannot sign in yet (the host signs in another way)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class Team(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)  # what the room is called; the owner may change it
@@ -90,6 +103,8 @@ class Team(SQLModel, table=True):
     paused: bool = False  # a paused team starts no new work; running jobs finish
     retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view
+    # Whose team it is. None is the host's, as every team was before there were people.
+    person_id: int | None = None  # a person's id; a plain number, like other soft links
 
 
 class Role(SQLModel, table=True):
@@ -121,6 +136,9 @@ class Agent(SQLModel, table=True):
     role_id: int = Field(foreign_key="role.id")
     team_id: int | None = Field(default=None, foreign_key="team.id")  # None for the Captain
     model: str = ""  # the owner's choice for this one agent; empty means the role's model
+    # For an agent with no team (a Captain, say): whose it is. None is the host's. An
+    # agent in a team belongs to whoever the team belongs to.
+    person_id: int | None = None  # a person's id; a plain number, like other soft links
 
     def model_under(self, role: "Role") -> str:
         """The model this agent runs on: its own if the owner chose one, else its role's."""

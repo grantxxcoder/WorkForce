@@ -7,6 +7,7 @@ const count = document.getElementById("agents-count");
 const controls = {
   find: document.getElementById("agents-find"),
   sort: document.getElementById("agents-sort"),
+  owner: document.getElementById("agents-owner"),
   team: document.getElementById("agents-team"),
   project: document.getElementById("agents-project"),
   state: document.getElementById("agents-state"),
@@ -73,6 +74,7 @@ function ago(iso) {
 
 /** What each sort groups by, and the heading shown above the group. */
 const GROUPS = {
+  owner: (agent) => agent.owner,
   team: (agent) => agent.team,
   project: (agent) => agent.project || NONE,
   role: (agent) => agent.role,
@@ -84,7 +86,8 @@ const GROUPS = {
 function chosen() {
   const text = controls.find.value.trim().toLowerCase();
   const kept = agents.filter((agent) =>
-    (!controls.team.value || agent.team === controls.team.value)
+    (!controls.owner.value || agent.owner === controls.owner.value)
+    && (!controls.team.value || agent.team === controls.team.value)
     && (!controls.project.value || (agent.project || NONE) === controls.project.value)
     && (!controls.state.value || agent.state === controls.state.value)
     && (!text || `${agent.name} ${agent.role} ${agent.team}`.toLowerCase().includes(text)));
@@ -123,6 +126,7 @@ function tile(agent) {
           <h3>${escapeHtml(agent.name)}</h3>
           <p class="role">${escapeHtml(agent.role)}</p>
           <p class="team">${escapeHtml(agent.team)}</p>
+          <p class="whose">${escapeHtml(agent.owner)}'s</p>
         </div>
         <div class="back">
           <dl>
@@ -174,6 +178,11 @@ async function load() {
     return; // the office view already says when the server is out of reach
   }
   const unique = (pick) => [...new Set(agents.map(pick))].sort();
+  const owners = unique((agent) => agent.owner);
+  fill(controls.owner, owners, "All");
+  // With one person in the office there is nothing to choose between.
+  controls.owner.parentElement.hidden = owners.length < 2;
+  view.classList.toggle("shared", owners.length > 1);
   fill(controls.team, unique((agent) => agent.team), "All");
   fill(controls.project, unique((agent) => agent.project || NONE), "All");
   draw();

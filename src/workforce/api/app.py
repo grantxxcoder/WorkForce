@@ -1,5 +1,6 @@
 """HTTP API for the board. Bind it to localhost or a Tailscale address only."""
 
+import hashlib
 import hmac
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import engagement, machine, staffing, teams
+from workforce import engagement, machine, people, staffing, teams
 from workforce import inbox as inbox_items
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
@@ -21,7 +22,9 @@ from workforce.api.schemas import (
     InboxView,
     Mistake,
     NewMember,
+    NewPerson,
     QuestionView,
+    Rank,
     Reason,
     RoleChange,
     RuleOfEngagement,
@@ -62,6 +65,7 @@ from workforce.training import admin as training
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 PASSWORD_HEADER = "X-Office-Password"
 _ADMIN = "/office/admin"
+_OFFICE_PASSWORD = "That is the office password, which is the host's. Choose another."
 _NO_PASSWORD = (
     "Changing things from the office needs a password. Add WORKFORCE_OFFICE_PASSWORD=... to "
     "workforce.env and run `docker compose up -d`."
@@ -79,9 +83,24 @@ def create_app(
     github: Callable[[], GitHubClient] | None = None,
     max_running_agents: int = 5,
     models: Sequence[str] = (),
+    owner_name: str = "",
 ) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
     saved = staffing.Overlay(overlay)
+    known: dict[str, str] = {}  # a password's digest -> whose it is, once it has matched
+
+    def someone_elses(supplied: str) -> str:
+        """The name of the person, other than the host, this password belongs to; else ""."""
+        if not supplied:
+            return ""
+        digest = hashlib.sha256(supplied.encode()).hexdigest()
+        if digest not in known:
+            with session_scope(engine) as session:
+                person = people.signed_in(session, supplied)
+                if person is None:
+                    return ""
+                known[digest] = person.name
+        return known[digest]
 
     @app.middleware("http")
     async def lock(
@@ -96,10 +115,17 @@ def create_app(
         if not password:
             if path.startswith(_ADMIN):
                 return JSONResponse(status_code=403, content={"detail": _NO_PASSWORD})
-        elif not hmac.compare_digest(
-            request.headers.get(PASSWORD_HEADER, "").encode(), password.encode()
-        ):
-            return JSONResponse(status_code=401, content={"detail": "Wrong password."})
+        else:
+            supplied = request.headers.get(PASSWORD_HEADER, "")
+            if not hmac.compare_digest(supplied.encode(), password.encode()):
+                name = someone_elses(supplied)
+                if not name:
+                    return JSONResponse(status_code=401, content={"detail": "Wrong password."})
+                # Signed in, but for now only the host changes things from the office.
+                if path != _ADMIN + "/unlock":
+                    detail = f"You are signed in as {name}. For now only the host can change that."
+                    return JSONResponse(status_code=403, content={"detail": detail})
+                request.state.person = name
         return await call_next(request)
 
     def get_session() -> Iterator[Session]:
@@ -354,9 +380,49 @@ def create_app(
         }
 
     @app.post(_ADMIN + "/unlock")
-    def unlock() -> dict[str, bool]:
-        """Reaching this at all means the password was right."""
-        return {"ok": True}
+    def unlock(request: Request, session: SessionDep) -> dict[str, Any]:
+        """Reaching this at all means the password was right. Says whose it was."""
+        name = getattr(request.state, "person", "")
+        return {
+            "ok": True,
+            "person": name or people.host(session, owner_name).name,
+            "host": not name,
+        }
+
+    @app.get("/office/people")
+    def office_people(session: SessionDep) -> dict[str, Any]:
+        """Everyone with agents in this office, and how much of it is theirs."""
+        people.host(session, owner_name)
+        return {"people": people.listing(session)}
+
+    @app.post(_ADMIN + "/people", status_code=201)
+    def add_person(body: NewPerson, session: SessionDep) -> dict[str, Any]:
+        if password and hmac.compare_digest(body.password.encode(), password.encode()):
+            raise HTTPException(
+                status_code=409, detail="That is the office password. Choose another."
+            )
+        people.host(session, owner_name)
+        person = people.add(session, body.name, body.password, body.rank)
+        return {"id": person.id, "name": person.name}
+
+    @app.post(_ADMIN + "/people/{person_id}/password")
+    def person_password(person_id: int, body: Text, session: SessionDep) -> dict[str, str]:
+        if password and hmac.compare_digest(body.text.encode(), password.encode()):
+            raise HTTPException(
+                status_code=409, detail="That is the office password. Choose another."
+            )
+        known.clear()
+        return {"name": people.set_password(session, person_id, body.text).name}
+
+    @app.post(_ADMIN + "/people/{person_id}/rank")
+    def person_rank(person_id: int, body: Rank, session: SessionDep) -> dict[str, Any]:
+        person = people.set_rank(session, person_id, body.rank)
+        return {"name": person.name, "rank": person.rank}
+
+    @app.post(_ADMIN + "/people/{person_id}/remove")
+    def remove_person(person_id: int, session: SessionDep) -> dict[str, str]:
+        known.clear()
+        return {"name": people.remove(session, person_id).name}
 
     @app.post(_ADMIN + "/teams/copy", status_code=201)
     def copy_team(body: TeamCopies, session: SessionDep) -> dict[str, Any]:

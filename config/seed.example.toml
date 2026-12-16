@@ -71,6 +71,15 @@ default_branch = "main"   # must match the repo's default branch
 # types = "mypy src"
 # test = "pytest -q"
 
+# --- People: only if someone besides you will have agents of their own here ----------
+# You are the host and need no entry. Anyone else is named here (or added in the office
+# under Actions, People, which is also where you set their password: it is never kept
+# in this file). Give them a team with person = "Name" on the team, and a Captain of
+# their own with person = "Name" on the agent. Each person has one Captain.
+# [[people]]
+# name = "Sam"
+# rank = 5        # 0 to 99; higher outranks lower. You are above everyone.
+
 [[teams]]
 name = "GymGrowth Dev"
 type = "code"             # "code" or "research"

@@ -165,6 +165,42 @@ const VIEWS = {
       ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
   },
 
+  async people({ confirm } = {}) {
+    const { people } = await get("/office/people");
+    const card = (person) => `
+      <div class="card">
+        <p><b>${escapeHtml(person.name)}</b>${person.host ? " (the host: you)" : ""}</p>
+        <p class="role">${person.teams} team(s), ${person.agents} agent(s) · rank ${person.rank}${person.can_sign_in ? "" : " · cannot sign in yet: no password"}</p>
+        ${person.host ? "" : `
+          <form data-form="person-password" data-id="${person.id}">
+            <input type="password" name="text" autocomplete="new-password" minlength="8" placeholder="${person.can_sign_in ? "A new password" : "Set a password"}" aria-label="Password for ${escapeHtml(person.name)}" required>
+            <button type="submit">Set</button>
+          </form>
+          <form data-form="person-rank" data-id="${person.id}">
+            <input type="number" name="rank" min="0" max="99" value="${person.rank}" aria-label="Rank of ${escapeHtml(person.name)}">
+            <button type="submit">Set rank</button>
+          </form>
+          <button type="button" data-do="person-remove" data-id="${person.id}" data-name="${escapeHtml(person.name)}">Remove</button>`}
+      </div>`;
+    return `
+      ${back}<h2>People</h2>${flash()}
+      <p class="role">Everyone with agents of their own in this office. A team or a Captain is given to someone in the seed file, with <code>person = "Name"</code>.</p>
+      ${confirm ? `
+        <div class="card confirm"><p>${escapeHtml(confirm.text)}</p>
+          <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
+          <button type="button" data-go="people">No</button></div>` : ""}
+      ${people.map(card).join("")}
+      <h3>Add someone</h3>
+      <form data-form="person-add">
+        <label>Name <input name="name" required maxlength="40"></label>
+        <label>Their password (at least 8 characters; you tell it to them)
+          <input type="password" name="password" autocomplete="new-password" minlength="8"></label>
+        <label>Rank (0 to 99; higher outranks lower, and you are above everyone)
+          <input type="number" name="rank" min="0" max="99" value="0"></label>
+        <button type="submit">Add</button>
+      </form>`;
+  },
+
   async teams({ confirm, rename } = {}) {
     const options = await get("/office/admin/options");
     const live = options.teams.filter((team) => !team.retired);
@@ -380,6 +416,7 @@ const VIEWS = {
         <li><b>Rules of engagement</b> (under Views): everyone and the lines they contact each other along. Click a line to say what an agent checks before it asks, and how many questions a day are too many. <b>Flow</b> shows how a request and a question travel.</li>
         <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
+        <li><b>People:</b> add someone else who will have agents of their own here, with a password and a rank. Their teams and Captain are given to them in the seed file.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
         <li><b>Training:</b> see who is stuck and retrain them, report a mistake, set a standard, remove a lesson or a drill.</li>
@@ -464,6 +501,13 @@ const ACTIONS = {
   "member-remove": ({ id, name, team }) => show({ name: "teams", confirm: {
     text: `Remove ${name} from ${team}? Their history is kept.`,
     action: "member-remove-sure", data: { id, name } } }),
+  "person-remove": ({ id, name }) => show({ name: "people", confirm: {
+    text: `Remove ${name}? They can no longer sign in. Someone who still has teams or agents is not removed.`,
+    action: "person-remove-sure", data: { id } } }),
+  "person-remove-sure": ({ id }) => {
+    view = { name: "people" };
+    return send(`/office/admin/people/${id}/remove`, {}, (reply) => `${reply.name} removed.`);
+  },
   "member-remove-sure": ({ id, name }) => {
     view = { name: "teams" };
     return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
@@ -523,6 +567,22 @@ const FORMS = {
     return team
       ? send("/briefs", { team_id: Number(team), text }, () => "Sent to the team's Lead.")
       : send("/directives", { text }, () => "Sent to the Captain.");
+  },
+  "person-add": (data) => {
+    view = { name: "people" };
+    return send("/office/admin/people",
+      { name: data.get("name"), password: data.get("password"), rank: Number(data.get("rank")) || 0 },
+      (reply) => `${reply.name} added.`);
+  },
+  "person-password": (data, form) => {
+    view = { name: "people" };
+    return send(`/office/admin/people/${form.dataset.id}/password`, { text: data.get("text") },
+      (reply) => `${reply.name} has a new password. The old one no longer works.`);
+  },
+  "person-rank": (data, form) => {
+    view = { name: "people" };
+    return send(`/office/admin/people/${form.dataset.id}/rank`, { rank: Number(data.get("rank")) || 0 },
+      (reply) => `${reply.name} is now rank ${reply.rank}.`);
   },
   rename: (data, form) => {
     view = { name: "teams" };
