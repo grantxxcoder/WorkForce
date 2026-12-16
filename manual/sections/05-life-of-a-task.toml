@@ -3,7 +3,6 @@ title = "Life of a task"
 strap = "How a request becomes a merged change, and what happens at each step when something goes wrong."
 group = "How work moves"
 colour = "amber"
-badger = "05"
 covers = [
   "src/workforce/models.py",
   "src/workforce/board/service.py",
@@ -17,7 +16,7 @@ covers = [
   "src/workforce/workflows/integration.py",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """A task is one small change to one project, tracked on the board from the moment a Lead plans it until you merge it. The board is the single record: every move is checked against a fixed list of allowed steps and logged with who made it and why. Agents never move tasks by their own say-so; code does the moving, based on what the agent reported. Most tasks finish without asking you anything, and you see one only when it is ready to merge or truly stuck."""
 quick = [
   "A task goes ready, in progress, QA, Lead review, then your sign-off; merging is always your decision.",
@@ -106,7 +105,7 @@ heading = "Review and sending back"
 intro = "Work is checked by code first, then by QA, then by the Lead. Each can send it back to its author, with the reasons kept for the next attempt."
 text = """Before QA reads anything, the project's own named checks run on the finished branch. If one fails, the task goes straight back with the end of its output, and no review is spent.
 
-QA approves or asks for changes. If QA approved, every check passed and no protected file was touched, the Lead's approval is skipped and the task goes straight to your sign-off. Otherwise the Lead reviews.
+QA approves or asks for changes. If QA approved, every check passed and no protected file or owner-only file was touched, the Lead's approval is skipped and the task goes straight to your sign-off. Otherwise the Lead reviews. Owner-only files are ones a project lists as changeable by you alone; a worker's run is told to leave them untouched.
 
 A task sent back three times in review is blocked, an incident is recorded, and the question of how to proceed goes up the chain of command."""
 
