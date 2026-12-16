@@ -5,6 +5,7 @@ const side = document.getElementById("side");
 const pages = {
   agents: document.getElementById("agents-view"),
   inbox: document.getElementById("inbox-view"),
+  graph: document.getElementById("graph-view"),
 };
 let showing = "office";
 

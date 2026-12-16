@@ -581,3 +581,113 @@ html, body {
 #admin .people .dot { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
 #admin .people .dot.on { color: var(--online); }
 #admin .people .dot.stuck { color: var(--blocked); }
+
+/* The Rules of engagement view: a drawing you can move around, and a panel beside it. */
+#graph-view {
+  position: fixed;
+  inset: 0;
+  padding: calc(max(12px, env(safe-area-inset-top)) + 48px) 16px 16px;
+  background: #0a0c14;
+  display: flex;
+  flex-direction: column;
+  z-index: 4;
+}
+#graph-view[hidden], #graph-view [hidden] { display: none; }
+#graph-view .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+#graph-view h2 { margin: 0 auto 0 0; font-size: 20px; }
+#graph-view .tabs { display: flex; gap: 6px; }
+#graph-view label { color: var(--muted); font-size: 13px; }
+#graph-view select, #graph-view button, #graph-view textarea, #graph-view input[type="number"] {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font: 13px system-ui, sans-serif;
+}
+#graph-view button { font-weight: 600; cursor: pointer; }
+#graph-view select option { background: #0a0c14; }
+#graph-view select:focus-visible, #graph-view textarea:focus-visible, #graph-view input:focus-visible,
+#graph-view button:hover, #graph-view button:focus-visible { border-color: #7cc4ff; outline: none; }
+#graph-view [aria-selected="true"] { border-color: #7cc4ff; color: #7cc4ff; }
+#graph-view .facts { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+#graph-view .loud { color: var(--offline); }
+
+#graph-stage { position: relative; flex: 1; min-height: 0; border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; background: #0d1019; }
+#graph-svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
+#graph-svg:active { cursor: grabbing; }
+#graph-help { position: absolute; left: 12px; bottom: 10px; margin: 0; color: var(--muted); font-size: 12px; pointer-events: none; }
+
+#graph-svg .edge { stroke: #55607a; fill: none; }
+#graph-svg .edge.ruled { stroke: #7cc4ff; }
+#graph-svg .edge.noisy { stroke: var(--offline); }
+#graph-svg .edge.picked { stroke: #ffffff; }
+#graph-svg .hit { stroke: transparent; stroke-width: 18; cursor: pointer; }
+#graph-svg .about { fill: var(--muted); font: 11px system-ui, sans-serif; display: none; pointer-events: none; }
+#graph-svg.near .about { display: block; }
+#graph-svg .node { cursor: pointer; outline: none; }
+#graph-svg .node circle { stroke: #0d1019; stroke-width: 3; }
+#graph-svg .node.picked circle, #graph-svg .node:focus-visible circle { stroke: #ffffff; }
+#graph-svg .node text { text-anchor: middle; pointer-events: none; }
+#graph-svg .node .mark { fill: #0a0c14; font: 700 13px var(--mono); }
+#graph-svg .node .name { fill: var(--ink); font: 600 12px system-ui, sans-serif; }
+#graph-svg .node .sub { fill: var(--muted); font: 11px system-ui, sans-serif; display: none; }
+#graph-svg.near .node .sub { display: block; }
+#graph-svg.far .node .name { display: none; }
+#graph-svg .dim { opacity: 0.15; }
+
+#graph-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: min(360px, calc(100% - 20px));
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#graph-panel h3 { margin: 0 34px 4px 0; font-size: 16px; line-height: 1.3; }
+#graph-panel h4 { margin: 12px 0 4px; color: var(--muted); font: 600 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
+#graph-panel .shut { position: absolute; top: 10px; right: 10px; width: 32px; padding: 0; font-size: 18px; }
+#graph-panel ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+#graph-panel li { display: grid; gap: 2px; }
+#graph-panel li span { color: var(--muted); font-size: 12px; }
+#graph-panel li button { text-align: left; }
+#graph-panel form { display: grid; gap: 10px; }
+#graph-panel form label { display: grid; gap: 4px; }
+#graph-panel fieldset { margin: 0; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 8px; display: grid; gap: 4px; }
+#graph-panel legend { padding: 0 4px; color: var(--muted); font-size: 13px; }
+#graph-panel .tick { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+#graph-panel textarea, #graph-panel select, #graph-panel input[type="number"] { width: 100%; min-width: 0; }
+#graph-panel textarea { resize: vertical; }
+#graph-panel form label, #graph-panel fieldset { min-width: 0; }
+#graph-stage.with-panel #graph-flow { right: min(380px, 100%); }
+#graph-panel .buttons { display: flex; gap: 6px; margin: 0; }
+#graph-panel .problem { margin: 0; color: var(--offline); }
+
+#graph-flow { position: absolute; inset: 0; padding: 14px; overflow-y: auto; }
+#graph-flow .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; max-width: 980px; }
+#graph-flow h3 { margin: 0 0 10px; font-size: 16px; }
+#graph-flow ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 22px; }
+#graph-flow li { position: relative; display: grid; gap: 2px; padding: 10px 12px 10px 14px; border: 1px solid var(--edge); border-left: 3px solid var(--muted); border-radius: 10px; background: #141826; }
+#graph-flow li + li::before { content: "\2193"; position: absolute; top: -21px; left: 18px; color: var(--muted); }
+#graph-flow li.you { border-left-color: #7cc4ff; }
+#graph-flow li.agent { border-left-color: #da77f2; }
+#graph-flow li.code { border-left-color: var(--online); }
+#graph-flow li.hop { border-style: dashed; background: none; }
+#graph-flow li.hop.loud { border-color: var(--offline); }
+#graph-flow .by { position: absolute; top: 10px; right: 12px; color: var(--muted); font: 600 10px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+#graph-flow .what { color: var(--ink); }
+#graph-flow .more { color: var(--muted); font-size: 12px; }
+#graph-flow li button { justify-self: start; }
+@media (max-width: 640px) {
+  #graph-view .bar label { flex: 1 1 40%; }
+  #graph-view .bar select { width: 100%; }
+  #graph-panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 70%; border-radius: 14px 14px 0 0; }
+  #graph-help { display: none; }
+}

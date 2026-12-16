@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -387,6 +387,26 @@ class Lesson(SQLModel, table=True):
     role_id: int = Field(foreign_key="role.id", index=True)
     drill_id: int | None = Field(default=None, foreign_key="coachdrill.id")  # none: the owner's
     text: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class EngagementRule(SQLModel, table=True):
+    """A rule of engagement: what ``source`` does before it contacts ``target``.
+
+    Each side is a selector: one agent (``agent:7``), everyone with a role
+    (``role:Tester``), a whole team (``team:2``), everyone doing a kind of job
+    (``kind:worker``), or the owner (``owner``). The most exact rule for a pair wins.
+    """
+
+    __table_args__ = (UniqueConstraint("source", "target"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    source: str = Field(index=True)
+    target: str
+    guidance: str = ""  # in the owner's words: when to contact, and when not to
+    check_first: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # More contacts than this in a day marks the line as noisy. Nothing is ever held back.
+    per_day: int = 0
     created_at: datetime = Field(default_factory=utcnow)
 
 

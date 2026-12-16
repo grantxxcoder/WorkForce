@@ -60,6 +60,7 @@ def build_system_prompt(
     all_protected: Sequence[str] = (),
     machine_limits: str = "",
     owner_only: Sequence[str] = (),
+    engagement: str = "",
 ) -> str:
     sections = [
         (
@@ -85,6 +86,7 @@ def build_system_prompt(
         "Lessons from training. Follow them:\n" + "\n".join(f"- {text}" for text in lessons)
         if lessons
         else "",
+        engagement,
         _describe_tools(role, checks),
         _describe_web(role),
         machine_limits,

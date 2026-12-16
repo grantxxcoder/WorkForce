@@ -30,6 +30,7 @@
       <button type="button" data-view="office">Office</button>
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
+      <button type="button" data-view="graph">Rules of engagement</button>
     </div>
     <h3>Go to</h3>
     <div id="rooms" class="list"></div>
@@ -102,6 +103,34 @@
   <div id="inbox-list"></div>
 </section>
 
+<!-- Who contacts whom, and the rule on each line. -->
+<section id="graph-view" class="page" aria-label="Rules of engagement" hidden>
+  <div class="bar">
+    <h2>Rules of engagement</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-show="graph" aria-selected="true">Graph</button>
+      <button type="button" role="tab" data-show="flow" aria-selected="false">Flow</button>
+    </div>
+    <label>Team <select id="graph-team"></select></label>
+    <label>Project <select id="graph-project"></select></label>
+    <button type="button" id="graph-fit">Fit</button>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <div id="graph-stage">
+    <svg id="graph-svg" role="img" aria-label="Agents and the lines they contact each other along">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" fill="context-stroke"/>
+        </marker>
+      </defs>
+      <g id="graph-world"><g id="graph-edges"></g><g id="graph-nodes"></g></g>
+    </svg>
+    <p id="graph-help">Drag to move, scroll or pinch to zoom, drag a person to rearrange. Click a line to set its rule.</p>
+    <div id="graph-flow" hidden></div>
+    <aside id="graph-panel" hidden></aside>
+  </div>
+</section>
+
 <p id="hint">Drag to move; right-drag, Shift+drag or two fingers to turn. Scroll or pinch to zoom. Everything else is in the menu, top left.</p>
 <p id="offline" hidden>Lost contact with the server. Retrying...</p>
 
@@ -121,5 +150,6 @@
 <script type="module" src="/office/static/menu.js"></script>
 <script type="module" src="/office/static/agents.js"></script>
 <script type="module" src="/office/static/inbox.js"></script>
+<script type="module" src="/office/static/graph.js"></script>
 </body>
 </html>

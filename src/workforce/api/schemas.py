@@ -84,3 +84,13 @@ class RoleChange(BaseModel):
 class Mistake(BaseModel):
     role: str
     text: str
+
+
+class RuleOfEngagement(BaseModel):
+    """What ``source`` does before contacting ``target``; each is a selector."""
+
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
+    guidance: str = ""
+    check_first: list[str] = []
+    per_day: int = Field(default=0, ge=0, le=1000)

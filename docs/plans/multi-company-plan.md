@@ -60,7 +60,7 @@ Agreed 16 December 2026. A prototype for one owner. Project rule still applies: 
 ## Build order
 1. Side menu, Agents view (built)
 2. Notifications inbox (built for today's approvals)
-3. Architect (built), then the second-copy flow
-4. Rules graph for the owner's own agents
+3. Architect and the second-copy flow (built)
+4. Rules graph for the owner's own agents (built: the chain's lines, a rule per line, traffic, the flow chart; not yet: lines beyond the chain, rank, hours)
 5. Companies, people, setup lobby, campus
 6. Client representative over email

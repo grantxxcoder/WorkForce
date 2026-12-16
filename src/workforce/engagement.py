@@ -1,0 +1,251 @@
+"""Rules of engagement: who may contact whom, and what to do first.
+
+The lines agents can contact each other along are the chain of command, and code draws
+them: nobody can add to them here yet. What the owner sets is the rule on a line: what
+an agent checks before it bothers the one above it, and how many contacts a day are
+too many. A rule shapes what the agent is told and what the owner is shown. It never
+holds a question back: an agent who is unsure still asks.
+"""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from sqlmodel import Session, col, func, select
+
+from workforce.board.service import BoardError, NotFoundError
+from workforce.chain import ChainOfCommand
+from workforce.labels import format_label
+from workforce.models import (
+    Agent,
+    AgentKind,
+    EngagementRule,
+    Project,
+    Question,
+    Role,
+    Team,
+    pk,
+    utcnow,
+)
+from workforce.teams import retired_team_ids
+
+OWNER = "owner"
+# What an agent can be told to look at before it asks. The owner ticks these.
+CHECKS = {
+    "notes": "your own notes",
+    "team_notes": "your team's notes",
+    "lessons": "the lessons from training",
+    "plans": "the project's plans (docs/plans)",
+    "code": "the code itself",
+    "task": "the task and everything already answered about it",
+}
+_KINDS = ("agent", "role", "team", "kind")  # most exact first
+_MAX_GUIDANCE = 600
+
+
+@dataclass(frozen=True)
+class _Who:
+    """One end of a line: an agent with what is needed to match a selector, or the owner."""
+
+    agent: Agent | None
+    role: Role | None
+
+    def selectors(self) -> list[str]:
+        """Every selector that covers this one, most exact first."""
+        if self.agent is None or self.role is None:
+            return [OWNER]
+        found = [f"agent:{self.agent.id}", f"role:{self.role.name}"]
+        if self.agent.team_id is not None:
+            found.append(f"team:{self.agent.team_id}")
+        return [*found, f"kind:{self.agent.kind.value}"]
+
+
+def _people(session: Session) -> dict[int, _Who]:
+    gone = retired_team_ids(session)
+    found = select(Agent, Role).join(Role, col(Role.id) == col(Agent.role_id))
+    return {
+        pk(agent): _Who(agent, role)
+        for agent, role in session.exec(found.order_by(col(Agent.id)))
+        if agent.team_id not in gone
+    }
+
+
+def _above(session: Session, agent: Agent) -> Agent | None:
+    """Who this agent turns to. ``None`` is the owner."""
+    if agent.kind is AgentKind.ARCHITECT:
+        return None  # it talks with the owner alone
+    return ChainOfCommand(session).superior_of(agent)
+
+
+def _best(rules: list[EngagementRule], source: _Who, target: _Who) -> EngagementRule | None:
+    """The most exact rule for this pair: the asker's side decides first."""
+    by_pair = {(rule.source, rule.target): rule for rule in rules}
+    for mine in source.selectors():
+        for theirs in target.selectors():
+            if (mine, theirs) in by_pair:
+                return by_pair[(mine, theirs)]
+    return None
+
+
+def guidance_for(session: Session, agent: Agent) -> str:
+    """What an agent is told about contacting the one above it. "" if no rule is set."""
+    people = _people(session)
+    me = people.get(pk(agent))
+    if me is None:
+        return ""
+    above = _above(session, agent)
+    owner = _Who(None, None)
+    target = people.get(pk(above), owner) if above is not None else owner
+    rule = _best(list(session.exec(select(EngagementRule))), me, target)
+    if rule is None or not (rule.guidance.strip() or rule.check_first):
+        return ""
+    whom = format_label(above, target.role) if above and target.role else "the owner"
+    first = [CHECKS[key] for key in rule.check_first if key in CHECKS]
+    return "\n".join(
+        line
+        for line in (
+            f"Before you ask {whom} anything:",
+            f"- Look first in: {', '.join(first)}." if first else "",
+            f"- {rule.guidance.strip()}" if rule.guidance.strip() else "",
+            "- If you have looked and are still unsure, ask. Never guess to avoid asking.",
+        )
+        if line
+    )
+
+
+def graph(session: Session) -> dict[str, Any]:
+    """Everyone, the lines between them, the rule on each line and how busy it is."""
+    people = _people(session)
+    rules = list(session.exec(select(EngagementRule)))
+    teams = {pk(team): team for team in session.exec(select(Team))}
+    projects = {pk(project): project.name for project in session.exec(select(Project))}
+    today = _asked_since(session, timedelta(days=1))
+    week = _asked_since(session, timedelta(days=7))
+    owner = _Who(None, None)
+
+    nodes: list[dict[str, Any]] = [
+        {"id": OWNER, "label": "You", "role": "Owner", "kind": OWNER, "team": None,
+         "project": None, "level": 0}
+    ]  # fmt: skip
+    edges: list[dict[str, Any]] = []
+    for who in people.values():
+        agent, role = who.agent, who.role
+        assert agent is not None and role is not None
+        team = teams.get(agent.team_id) if agent.team_id is not None else None
+        nodes.append(
+            {
+                "id": f"agent:{agent.id}",
+                "label": format_label(agent, role),
+                "role": role.name,
+                "kind": agent.kind.value,
+                "team": team.name if team else None,
+                "project": projects.get(team.project_id) if team else None,
+                "level": _LEVELS.get(agent.kind, 2),
+            }
+        )
+        above = _above(session, agent)
+        target = people.get(pk(above), owner) if above is not None else owner
+        rule = _best(rules, who, target)
+        pair = (agent.id, above.id if above else None)
+        edges.append(
+            {
+                "from": f"agent:{agent.id}",
+                "to": f"agent:{above.id}" if above else OWNER,
+                "locked": True,  # the chain of command: drawn by code, not by hand
+                "rule": _rule_view(rule),
+                "selectors": {"from": who.selectors(), "to": target.selectors()},
+                "today": today.get(pair, 0),
+                "week": week.get(pair, 0),
+                "noisy": bool(rule and rule.per_day and today.get(pair, 0) > rule.per_day),
+            }
+        )
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "checks": CHECKS,
+        "teams": sorted({node["team"] for node in nodes if node["team"]}),
+        "projects": sorted({node["project"] for node in nodes if node["project"]}),
+    }
+
+
+_LEVELS = {AgentKind.CAPTAIN: 1, AgentKind.ARCHITECT: 1, AgentKind.LEAD: 2, AgentKind.WORKER: 3}
+
+
+def _rule_view(rule: EngagementRule | None) -> dict[str, Any] | None:
+    if rule is None:
+        return None
+    return {
+        "id": rule.id,
+        "source": rule.source,
+        "target": rule.target,
+        "guidance": rule.guidance,
+        "check_first": list(rule.check_first),
+        "per_day": rule.per_day,
+    }
+
+
+def _asked_since(session: Session, ago: timedelta) -> dict[tuple[int | None, int | None], int]:
+    """How many questions went along each line since then: (asker, asked) -> count."""
+    rows = session.exec(
+        select(Question.asker_id, Question.recipient_id, func.count())
+        .where(Question.created_at >= utcnow() - ago)
+        .group_by(col(Question.asker_id), col(Question.recipient_id))
+    )
+    return {(asker, asked): int(count) for asker, asked, count in rows}
+
+
+def set_rule(
+    session: Session,
+    source: str,
+    target: str,
+    *,
+    guidance: str = "",
+    check_first: list[str] | None = None,
+    per_day: int = 0,
+) -> EngagementRule:
+    """Set, or replace, the rule for everything ``source`` covers contacting ``target``."""
+    for selector in (source, target):
+        _check_selector(session, selector)
+    unknown = [key for key in check_first or [] if key not in CHECKS]
+    if unknown:
+        raise BoardError(f"Not something an agent can be told to check: {', '.join(unknown)}")
+    if per_day < 0:
+        raise BoardError("A day's limit cannot be less than nothing")
+    rule = session.exec(
+        select(EngagementRule).where(
+            EngagementRule.source == source, EngagementRule.target == target
+        )
+    ).first() or EngagementRule(source=source, target=target)
+    rule.guidance = guidance.strip()[:_MAX_GUIDANCE]
+    rule.check_first = [key for key in CHECKS if key in (check_first or [])]
+    rule.per_day = per_day
+    session.add(rule)
+    session.flush()
+    return rule
+
+
+def remove_rule(session: Session, rule_id: int) -> EngagementRule:
+    rule = session.get(EngagementRule, rule_id)
+    if rule is None:
+        raise NotFoundError(f"Rule {rule_id} does not exist")
+    session.delete(rule)
+    return rule
+
+
+def _check_selector(session: Session, selector: str) -> None:
+    if selector == OWNER:
+        return
+    kind, _, value = selector.partition(":")
+    known: bool
+    if kind == "agent" and value.isdigit():
+        known = session.get(Agent, int(value)) is not None
+    elif kind == "team" and value.isdigit():
+        known = session.get(Team, int(value)) is not None
+    elif kind == "role":
+        known = session.exec(select(Role).where(Role.name == value)).first() is not None
+    elif kind == "kind":
+        known = value in {member.value for member in AgentKind}
+    else:
+        known = False
+    if kind not in _KINDS or not known:
+        raise BoardError(f"{selector!r} does not name an agent, a role, a team or a kind of job")
