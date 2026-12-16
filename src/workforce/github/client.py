@@ -114,6 +114,19 @@ class GitHubClient:
         found = response.json()
         return found if isinstance(found, dict) else {}
 
+    def open_pull_request_from(self, *, owner: str, repo: str, prefix: str) -> str | None:
+        """An open pull request whose branch starts with ``prefix``, if there is one."""
+        response = self._http.get(
+            f"{self._api_url}/repos/{owner}/{repo}/pulls",
+            headers=self._headers(),
+            params={"state": "open", "per_page": 100},
+        )
+        response.raise_for_status()
+        for pull in response.json():
+            if str(pull["head"]["ref"]).startswith(prefix):
+                return str(pull["html_url"])
+        return None
+
     def _find_open_pull_request(self, *, owner: str, repo: str, head: str) -> str | None:
         response = self._http.get(
             f"{self._api_url}/repos/{owner}/{repo}/pulls",
