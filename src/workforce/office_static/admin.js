@@ -61,6 +61,24 @@ async function send(path, payload, done) {
   return show(view);
 }
 
+/** A change asked for by another view: the same password, and the view is told how it went. */
+async function sendFor(change) {
+  if (!password) return askPassword(change);
+  const response = await fetch(change.path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [HEADER]: password },
+    body: JSON.stringify(change.payload ?? {}),
+  });
+  if (response.status === 401) {
+    remember("");
+    return askPassword(change, "That password was not right.");
+  }
+  const reply = await response.json().catch(() => ({}));
+  const problem = typeof reply.detail === "string" ? reply.detail : "That did not go through.";
+  change.tell(response.ok, response.ok ? reply : problem);
+}
+addEventListener("office:change", (event) => sendFor({ ...event.detail, outside: true }));
+
 function askPassword(change, problem = "") {
   pending = change;
   body.innerHTML = `
@@ -358,6 +376,7 @@ const VIEWS = {
       <ul class="plain">
         <li><b>The menu</b> (top left) holds everything: <b>Views</b> to change what you are looking at, <b>Actions</b> to change things.</li>
         <li><b>Actions</b>: send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
+        <li><b>Notifications</b> (under Views): everything waiting for your yes, no or answer in one list, and what you have decided. The number on the menu button is how many wait.</li>
         <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
@@ -484,6 +503,10 @@ const FORMS = {
     if (!response.ok) return askPassword(change, "That password was not right.");
     remember(data.get("password"));
     pending = null;
+    if (change?.outside) {
+      sheet.hidden = true;
+      return sendFor(change);
+    }
     return change ? send(change.path, change.payload, change.done) : show({ name: "home" });
   },
   request: (data) => {
