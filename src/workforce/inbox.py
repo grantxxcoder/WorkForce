@@ -157,6 +157,15 @@ def waiting(session: Session) -> list[dict[str, Any]]:
     return sorted(items, key=lambda item: order.index(item["kind"]))
 
 
+def stuck_in_training(session: Session) -> list[str]:
+    """The lines chat and the terminal add to their inbox, so every count agrees."""
+    return [
+        f"Stuck in training: {item['who']}, {item['title']}: {item['why']}"
+        for item in waiting(session)
+        if item["kind"] == TRAINING
+    ]
+
+
 def decided(session: Session, limit: int = _HISTORY) -> list[dict[str, Any]]:
     """What the owner has already settled, newest first: the record of his decisions."""
     entries: list[dict[str, Any]] = []
