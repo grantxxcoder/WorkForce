@@ -11,13 +11,13 @@ covers = [
   "src/workforce/labels.py",
   "src/workforce/staffing.py",
 ]
-reviewed = 2026-12-07
-reviewed_at = "b015abe24676c74003d266da2fae51742259a75d"
+reviewed = 2026-12-16
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """A role is a job description that code enforces. It says what an agent is for, which tools it may hold, and which files it may change. Every agent has exactly one role; a team is a handful of roles under one Lead. Because the limits live in code rather than in the agent's good intentions, a role stays in its lane even when an instruction in a file, a web page or a chat message tells it otherwise."""
 quick = [
   "Work goes down one step and questions go up one step; nobody skips a rung.",
-  "What a role may change is enforced by code; anything outside its scope is thrown away and reported.",
-  "Only the Captain and the Leads have names; everyone else is their role.",
+  "Code enforces what a role may change; owner-only files are changed by nobody but you, not even the Configurator.",
+  "Only the Captain, the Leads and the Architect have names; everyone else is their role.",
 ]
 
 done = [
@@ -25,7 +25,9 @@ done = [
   "Tools limited to those the system can check; a shell is refused for every role",
   "Write scopes enforced on every change; anything outside is discarded and reported",
   "Protected files open to the Configurator alone",
-  "Only the Captain and Leads have names; everyone else is shown by role",
+  "Owner-only files that no agent may change, the Configurator included, set per project",
+  "Only the Captain, Leads and Architect have names; everyone else is shown by role",
+  "The Architect reads a whole project and its plans, changes nothing, and is never a team member",
   "Tasks routed by code to someone allowed to change their files, split when needed",
   "A role's scope and tools editable from the office, kept through a re-seed",
   "One agent's model can differ from its role's, set from its panel",
@@ -43,7 +45,7 @@ caption = "The Coach and the Archivist sit beside the Captain: they serve the wh
 [[parts]]
 kind = "table"
 heading = "Who's who"
-intro = "Only the Captain and the Leads have names, because they are the ones you talk to. Everyone else is known by their role, and numbered when a team has two of the same: \"Software Engineer 2\". Each agent keeps a hidden internal name for its memory and branches."
+intro = "Only the Captain, the Leads and the Architect have names, because they are the ones you talk to. Everyone else is known by their role, and numbered when a team has two of the same: \"Software Engineer 2\". Each agent keeps a hidden internal name for its memory and branches."
 columns = ["Role", "What it is for", "Changes files?"]
 rows = [
   ["Captain", "Turns your requests into briefs for the right teams; answers what it can so you don't have to.", "no:Never"],
@@ -55,6 +57,7 @@ rows = [
   ["Researcher", "Reads the web, but only the sites its role lists.", "yes:Its scope"],
   ["Coach", "Turns mistakes into drills and lessons for a whole role.", "no:Never"],
   ["Archivist", "Keeps this binder true to the code, from The Burrow.", "yes:manual/ only"],
+  ["Architect", "Thinks a whole project through with you: what exists, what a change touches, the order to build it. A plan waits for your go-ahead.", "no:Never"],
 ]
 
 [[parts]]
@@ -82,7 +85,7 @@ notes = [
 [[parts]]
 kind = "table"
 heading = "Who may touch what"
-intro = "The same rules read the other way: for each part of a project, which roles can change it. Two things are off limits to everyone, whatever a role says: the secrets file, and running a shell."
+intro = "The same rules read the other way: for each part of a project, which roles can change it. Three things are off limits to everyone, whatever a role says: the secrets file, running a shell, and any file a project lists as owner-only. Owner-only files are never routed to anyone."
 columns = ["", "src/", "tests/", "docs/ · README", "Package files", ".env", "The web"]
 rows = [
   ["Software Engineer", "●", "●", "○", "○", "✕", "✕"],
@@ -118,6 +121,14 @@ does = "run one agent on a bigger or cheaper model"
 [[use]]
 how = "/reassign 14 Software Engineer 2"
 does = "hand a task to a particular person"
+
+[[use]]
+how = "config/seed.toml › owner_only"
+does = "list files no agent may change; in a project that lets a team change WorkForce itself, list the files that keep agents safe"
+
+[[use]]
+how = "Start a message with the Architect's name"
+does = "talk a project through before anything is built"
 
 [[use]]
 how = "config/seed.toml"
