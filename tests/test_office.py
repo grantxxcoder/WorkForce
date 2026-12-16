@@ -226,6 +226,15 @@ def test_nobody_shares_a_place_to_relax_and_a_tile_has_a_portrait_by_role(api):
     assert "lookOf(agent.role)" in office and 'from "./looks.js"' in tiles
 
 
+def test_the_atrium_has_many_places_to_be_shared_out_one_at_a_time(api):
+    campus = api.get("/office/static/campus.js").text
+    places = ("chessTable", "standingTable", "props.pingPong", "props.arcade", "props.beanBags")
+    for place in (*places, "props.vendingMachine"):
+        assert f"{place}(theme)" in campus, place
+    assert campus.count("bench(") >= 6, "the two old benches, three new ones, and the function"
+    assert "places.some((spots) => spots.length > turn)" in campus, "one from each place first"
+
+
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
     script = api.get("/office/static/factory.js").text
     cores = next(line for line in script.splitlines() if line.strip().startswith('bar("CORES"'))

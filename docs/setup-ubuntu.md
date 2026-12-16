@@ -454,7 +454,10 @@ agent is already doing is never interrupted.
 ## The living office
 
 - **Layout:** two wings of rooms either side of an open atrium, with the Captain's
-  office at its head. The atrium has a round table, a kitchen and a roof terrace.
+  office at its head. The atrium has a round table, a kitchen and a roof terrace, and
+  places to hang out round them: benches, a chess table, a standing table, bean bags, a
+  vending machine, an arcade cabinet and a ping-pong table. Idle agents are shared out
+  one to a place, so a small office spreads over the whole atrium.
 - **Online means at the desk:** an agent runs to its desk the moment it goes online, from
   wherever it was, and is there within about four seconds. The one exception is an agent
   taking a drill, who runs to the Training Room instead.
