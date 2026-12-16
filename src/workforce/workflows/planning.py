@@ -54,7 +54,6 @@ class Planning:
 
     def pending(self, session: Session) -> list[Job]:
         chain = ChainOfCommand(session)
-        captain = chain.captain()
         jobs: list[Job] = []
         for brief in _open(session, Brief):
             lead = chain.lead_of(brief.team_id)
@@ -67,6 +66,7 @@ class Planning:
                 )
             )
         for directive in _open(session, Directive):
+            captain = chain.captain(directive.person_id)  # each person's own Captain plans
             jobs.append(
                 Job(
                     f"directive:{directive.id}",
@@ -93,13 +93,14 @@ class Planning:
             if directive.status is not PlanStatus.OPEN:
                 return
             chain = ChainOfCommand(session)
-            captain = chain.captain()
+            whose = directive.person_id
+            captain = chain.captain(whose)
             if captain is None or captain.id is None:
                 raise PlanningError("There is no Captain to plan this")
             actor = load_actor(session, captain.id)
             prompt = captain_plan_prompt(
                 directive.text,
-                _describe_teams(session),
+                _describe_teams(session, whose),
                 chain.clarifications(directive_id=directive_id),
             )
 
@@ -138,6 +139,11 @@ class Planning:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
                     if team is None or team.id is None or team.retired:
                         raise PlanningError(f"The Captain named an unknown team: {assignment.team}")
+                    if team.person_id != directive.person_id:
+                        # A Captain commands only the teams of the person it answers to.
+                        raise PlanningError(
+                            f"The Captain named a team that is someone else's: {assignment.team}"
+                        )
                     session.add(
                         Brief(
                             directive_id=directive_id,
@@ -275,11 +281,14 @@ def _worker_named(session: Session, team_id: int, name: str) -> Agent:
     return agent
 
 
-def _describe_teams(session: Session) -> str:
+def _describe_teams(session: Session, person_id: int | None = None) -> str:
+    """The teams a Captain may brief: those of the person it answers to."""
     chain = ChainOfCommand(session)
     lines = []
     for team in active_teams(session):
         assert team.id is not None
+        if team.person_id != person_id:
+            continue
         project = session.get_one(Project, team.project_id)
         lead = chain.lead_of(team.id)
         lines.append(

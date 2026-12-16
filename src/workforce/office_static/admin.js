@@ -25,8 +25,19 @@ function recall() {
   }
 }
 
+/** Who is signed in. Told to the rest of the office, which shows that person's things. */
+function announce(who) {
+  try {
+    who ? sessionStorage.setItem("office-who", JSON.stringify(who)) : sessionStorage.removeItem("office-who");
+  } catch {
+    // Kept for this page only.
+  }
+  dispatchEvent(new CustomEvent("office:who", { detail: who }));
+}
+
 function remember(value) {
   password = value;
+  if (!value) announce(null);
   try {
     value ? sessionStorage.setItem("office-password", value) : sessionStorage.removeItem("office-password");
   } catch {
@@ -35,7 +46,8 @@ function remember(value) {
 }
 
 async function get(path) {
-  const response = await fetch(path, { cache: "no-store" });
+  // Signed in, what is asked for is yours; otherwise it is the host's.
+  const response = await fetch(path, { cache: "no-store", headers: password ? { [HEADER]: password } : {} });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -190,6 +202,7 @@ const VIEWS = {
           <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
           <button type="button" data-go="people">No</button></div>` : ""}
       ${people.map(card).join("")}
+      <p><a href="/office/join" target="_blank" rel="noopener">Open the lobby in a new tab</a> to add someone together with their company, Captain and first team.</p>
       <h3>Add someone</h3>
       <form data-form="person-add">
         <label>Name <input name="name" required maxlength="40"></label>
@@ -554,6 +567,8 @@ const FORMS = {
     }
     if (!response.ok) return askPassword(change, "That password was not right.");
     remember(data.get("password"));
+    const who = await response.json().catch(() => null);
+    if (who?.person) announce({ person: who.person, host: who.host });
     pending = null;
     if (change?.outside) {
       sheet.hidden = true;
@@ -667,7 +682,10 @@ sheet.addEventListener("input", (event) => {
 
 document.getElementById("side").addEventListener("click", (event) => {
   const button = event.target.closest("[data-admin]");
-  if (button) open(button.dataset.admin);
+  if (!button) return;
+  // Signing in changes nothing: it only tells the office whose things to show.
+  if (button.dataset.admin === "signin") return askPassword(null);
+  open(button.dataset.admin);
 });
 
 // ---------------------------------------------------------------- right-click menu

@@ -235,7 +235,9 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
     # The Architect works beside the Captain: both answer to the owner alone.
     head_office = (AgentKind.CAPTAIN, AgentKind.ARCHITECT)
     host = persons.host(session)
-    names = {pk(person): person.name for person in persons.everyone(session)}
+    folk = persons.everyone(session)
+    names = {pk(person): person.name for person in folk}
+    company = {person.name: persons.company_of(session, person) for person in folk}
     captains = sorted(
         (m for m in members(None) if m["kind"] in head_office and m["whose"] is None),
         key=lambda m: head_office.index(m["kind"]),
@@ -307,6 +309,7 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
 
     for room in rooms:
         room.setdefault("owner", host.name)  # everything else is the host's
+        room["company"] = company[room["owner"]]
         for member in room["agents"]:
             member["owner"] = room["owner"]
             del member["whose"]

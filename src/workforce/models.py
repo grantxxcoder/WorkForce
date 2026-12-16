@@ -88,6 +88,8 @@ class Person(SQLModel, table=True):
     # Higher outranks lower when two people's rules of engagement disagree.
     rank: int = 0
     password_hash: str = ""  # empty: cannot sign in yet (the host signs in another way)
+    # The company they are with. Each company has a building; each person a floor in it.
+    company: str = ""
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -188,9 +190,10 @@ class TaskEvent(SQLModel, table=True):
 
 
 class Directive(SQLModel, table=True):
-    """Something the owner asked the Captain for."""
+    """Something a person asked their Captain for."""
 
     id: int | None = Field(default=None, primary_key=True)
+    person_id: int | None = None  # who asked; None is the host
     text: str
     status: PlanStatus = Field(default=PlanStatus.OPEN, index=True)
     detail: str = ""

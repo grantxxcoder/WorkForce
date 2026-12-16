@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, Any
@@ -20,6 +21,7 @@ from workforce.api.schemas import (
     BoardView,
     BriefCreate,
     InboxView,
+    Joining,
     Mistake,
     NewMember,
     NewPerson,
@@ -46,6 +48,7 @@ from workforce.models import (
     CoachDrill,
     Directive,
     DrillResult,
+    Person,
     Project,
     Question,
     Role,
@@ -65,6 +68,14 @@ from workforce.training import admin as training
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 PASSWORD_HEADER = "X-Office-Password"
 _ADMIN = "/office/admin"
+# What someone other than the host may do once signed in: ask, answer and settle their
+# own work, and set up their own agents. Each of these checks that the thing is theirs.
+_THEIR_OWN = re.compile(
+    r"/directives|/briefs|/questions/\d+/answer|/tasks/\d+/(request-changes|retry|cancel)"
+    r"|/office/join"
+    r"|/office/admin/(unlock|tasks/\d+/approve|requests/\d+/(replan|withdraw)"
+    r"|briefs/\d+/replan|packages/\d+/(approve|reject))"
+)
 _OFFICE_PASSWORD = "That is the office password, which is the host's. Choose another."
 _NO_PASSWORD = (
     "Changing things from the office needs a password. Add WORKFORCE_OFFICE_PASSWORD=... to "
@@ -87,20 +98,28 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
     saved = staffing.Overlay(overlay)
-    known: dict[str, str] = {}  # a password's digest -> whose it is, once it has matched
+    # A password's digest -> whose it is (name, id), once it has matched.
+    known: dict[str, tuple[str, int]] = {}
 
-    def someone_elses(supplied: str) -> str:
-        """The name of the person, other than the host, this password belongs to; else ""."""
-        if not supplied:
-            return ""
+    def someone_elses(supplied: str) -> tuple[str, int] | None:
+        """The person, other than the host, this password belongs to, if anyone."""
+        if not supplied or (password and hmac.compare_digest(supplied.encode(), password.encode())):
+            return None
         digest = hashlib.sha256(supplied.encode()).hexdigest()
         if digest not in known:
             with session_scope(engine) as session:
                 person = people.signed_in(session, supplied)
                 if person is None:
-                    return ""
-                known[digest] = person.name
+                    return None
+                known[digest] = (person.name, pk(person))
         return known[digest]
+
+    def who(request: Request) -> int | None:
+        """Whose desk a request is for: the signed-in person's, or the host's (None)."""
+        found = someone_elses(request.headers.get(PASSWORD_HEADER, ""))
+        return found[1] if found else None
+
+    Who = Annotated[int | None, Depends(who)]  # noqa: N806
 
     @app.middleware("http")
     async def lock(
@@ -118,14 +137,15 @@ def create_app(
         else:
             supplied = request.headers.get(PASSWORD_HEADER, "")
             if not hmac.compare_digest(supplied.encode(), password.encode()):
-                name = someone_elses(supplied)
-                if not name:
+                found = someone_elses(supplied)
+                if found is None:
                     return JSONResponse(status_code=401, content={"detail": "Wrong password."})
-                # Signed in, but for now only the host changes things from the office.
-                if path != _ADMIN + "/unlock":
-                    detail = f"You are signed in as {name}. For now only the host can change that."
+                # Signed in as someone else: their own work is theirs to run; the office
+                # itself (teams, roles, people, the machine) is the host's.
+                if not _THEIR_OWN.fullmatch(path):
+                    detail = f"You are signed in as {found[0]}. Only the host can change that."
                     return JSONResponse(status_code=403, content={"detail": detail})
-                request.state.person = name
+                request.state.person = found[0]
         return await call_next(request)
 
     def get_session() -> Iterator[Session]:
@@ -198,18 +218,18 @@ def create_app(
         return Board(session).transition(task_id, body.status, actor=OWNER, detail=body.detail)
 
     @app.post("/directives", status_code=201)
-    def create_directive(body: Text, session: SessionDep) -> Directive:
-        """Ask the Captain for something."""
-        return OwnerDesk(session).direct(body.text)
+    def create_directive(body: Text, session: SessionDep, me: Who) -> Directive:
+        """Ask your Captain for something."""
+        return OwnerDesk(session, me).direct(body.text)
 
     @app.get("/directives")
     def list_directives(session: SessionDep) -> list[Directive]:
         return list(session.exec(select(Directive).order_by(col(Directive.id))))
 
     @app.post("/briefs", status_code=201)
-    def create_brief(body: BriefCreate, session: SessionDep) -> Brief:
-        """Hand work straight to a team's Lead."""
-        return OwnerDesk(session).brief_team(body.team_id, body.text)
+    def create_brief(body: BriefCreate, session: SessionDep, me: Who) -> Brief:
+        """Hand work straight to the Lead of one of your teams."""
+        return OwnerDesk(session, me).brief_team(body.team_id, body.text)
 
     @app.get("/briefs")
     def list_briefs(session: SessionDep) -> list[Brief]:
@@ -221,9 +241,9 @@ def create_app(
         return [question_view(session, question) for question in questions]
 
     @app.get("/inbox")
-    def inbox(session: SessionDep) -> InboxView:
-        """Everything waiting on the owner."""
-        items = OwnerDesk(session).inbox()
+    def inbox(session: SessionDep, me: Who) -> InboxView:
+        """Everything waiting on whoever is asking."""
+        items = OwnerDesk(session, me).inbox()
         return InboxView(
             questions=[question_view(session, question) for question in items.questions],
             awaiting_signoff=items.awaiting_signoff,
@@ -233,21 +253,24 @@ def create_app(
         )
 
     @app.post("/questions/{question_id}/answer")
-    def answer_question(question_id: int, body: Text, session: SessionDep) -> Question:
-        return OwnerDesk(session).answer(question_id, body.text)
+    def answer_question(question_id: int, body: Text, session: SessionDep, me: Who) -> Question:
+        return OwnerDesk(session, me).answer(question_id, body.text)
 
     @app.post("/tasks/{task_id}/request-changes")
-    def request_changes(task_id: int, body: Text, session: SessionDep) -> Task:
-        return OwnerDesk(session).request_changes(task_id, body.text)
+    def request_changes(task_id: int, body: Text, session: SessionDep, me: Who) -> Task:
+        return OwnerDesk(session, me).request_changes(task_id, body.text)
 
     @app.post("/tasks/{task_id}/retry")
-    def retry_task(task_id: int, session: SessionDep) -> Task:
+    def retry_task(task_id: int, session: SessionDep, me: Who) -> Task:
         """Send a blocked task back to the stage that failed."""
-        return Board(session).retry(task_id, actor=OWNER)
+        board = Board(session)
+        if not people.owns_team(session, me, board.get_task(task_id).team_id):
+            raise BoardError(f"Task {task_id} is not yours")
+        return board.retry(task_id, actor=OWNER)
 
     @app.post("/tasks/{task_id}/cancel")
-    def cancel_task(task_id: int, body: Reason, session: SessionDep) -> Task:
-        return OwnerDesk(session).cancel(task_id, body.text)
+    def cancel_task(task_id: int, body: Reason, session: SessionDep, me: Who) -> Task:
+        return OwnerDesk(session, me).cancel(task_id, body.text)
 
     @app.get("/transcripts")
     def list_transcripts(
@@ -289,12 +312,12 @@ def create_app(
         return {"agents": agents_directory(session)}
 
     @app.get("/office/inbox")
-    def office_inbox(session: SessionDep) -> dict[str, Any]:
-        """Everything waiting on the owner in one list, and what he has decided."""
+    def office_inbox(session: SessionDep, me: Who) -> dict[str, Any]:
+        """Everything waiting on whoever is asking in one list, and what they have decided."""
         return {
             "kinds": inbox_items.KINDS,
-            "waiting": inbox_items.waiting(session),
-            "history": inbox_items.decided(session),
+            "waiting": inbox_items.waiting(session, me),
+            "history": inbox_items.decided(session, person_id=me),
         }
 
     @app.get("/office/graph")
@@ -569,26 +592,29 @@ def create_app(
         return {"id": pk(engagement.remove_rule(session, rule_id))}
 
     @app.post(_ADMIN + "/requests/{request_id}/{what}")
-    def settle_request(request_id: int, what: str, session: SessionDep) -> dict[str, int]:
+    def settle_request(request_id: int, what: str, session: SessionDep, me: Who) -> dict[str, int]:
         """Have a request that could not be planned tried again, or take it back."""
         if what not in ("replan", "withdraw"):
             raise HTTPException(status_code=404, detail="replan or withdraw")
-        desk = OwnerDesk(session)
+        desk = OwnerDesk(session, me)
         row = desk.replan(request_id) if what == "replan" else desk.withdraw(request_id)
         return {"request": pk(row)}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/replan")
-    def replan_brief(brief_id: int, session: SessionDep) -> dict[str, int]:
-        return {"brief": pk(OwnerDesk(session).replan(brief_id, brief=True))}
+    def replan_brief(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"brief": pk(OwnerDesk(session, me).replan(brief_id, brief=True))}
 
     @app.post(_ADMIN + "/packages/{package_id}/{what}")
     def decide_package(
-        package_id: int, what: str, body: Reason, session: SessionDep
+        package_id: int, what: str, body: Reason, session: SessionDep, me: Who
     ) -> dict[str, str]:
-        """The owner's own yes or no to a package an agent asked for."""
+        """A person's own yes or no to a package one of their agents asked for."""
         if what not in ("approve", "reject"):
             raise HTTPException(status_code=404, detail="approve or reject")
         request = packages.get(session, package_id)
+        task = session.get(Task, request.task_id)
+        if task is None or not people.owns_team(session, me, task.team_id):
+            raise BoardError(f"Package request {package_id} is not yours")
         note = body.text.strip()
         if what == "approve":
             packages.approve(session, request, decided_by=OWNER, note=note)
@@ -601,10 +627,70 @@ def create_app(
         return {"package": packages.spec(request)}
 
     @app.post(_ADMIN + "/tasks/{task_id}/approve")
-    def approve_task(task_id: int, session: SessionDep) -> Task:
+    def approve_task(task_id: int, session: SessionDep, me: Who) -> Task:
         if github is None:
             raise HTTPException(status_code=409, detail="GitHub is not set up on this server")
-        return OwnerDesk(session).approve(task_id, github())
+        return OwnerDesk(session, me).approve(task_id, github())
+
+    # ---- joining: someone sets up their agents before they enter the office ------------
+    @app.get("/office/join", include_in_schema=False)
+    def join_page() -> FileResponse:
+        """The lobby: a page of its own, apart from the office."""
+        return FileResponse(_OFFICE_STATIC / "join.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/office/join/options")
+    def join_options(session: SessionDep) -> dict[str, Any]:
+        """What the lobby offers: team shapes to copy, projects, companies and people."""
+        roles = {r.id: r.name for r in session.exec(select(Role))}
+        shapes = []
+        for team in teams.active_teams(session):
+            members = session.exec(select(Agent).where(Agent.team_id == team.id)).all()
+            if members:
+                made_of = ", ".join(sorted(roles[m.role_id] for m in members))
+                shapes.append({"id": team.id, "name": team.name, "roles": made_of})
+        listed = people.listing(session)
+        return {
+            "templates": shapes,
+            "projects": [
+                {"id": p.id, "name": p.name}
+                for p in session.exec(select(Project).order_by(col(Project.id)))
+            ],
+            "companies": sorted({row["company"] for row in listed}),
+            "people": [
+                {"id": row["id"], "name": row["name"], "set_up": row["agents"] > 0}
+                for row in listed
+                if not row["host"]
+            ],
+        }
+
+    @app.post("/office/join", status_code=201)
+    def join(body: Joining, session: SessionDep, me: Who) -> dict[str, Any]:
+        """Give someone a Captain and a first team, on a floor of their own."""
+        if not password:
+            raise HTTPException(status_code=403, detail=_NO_PASSWORD)
+        person_id = me if me is not None else body.person_id
+        if person_id is None:
+            raise HTTPException(status_code=422, detail="Say who is joining.")
+        person = session.get(Person, person_id)
+        if person is None or person.host:
+            raise HTTPException(status_code=404, detail="There is nobody like that to set up.")
+        if body.company.strip():
+            person.company = " ".join(body.company.split())[:60]
+            session.add(person)
+        captain = staffing.give_captain(
+            session, saved, person, name=body.captain_name, personality=body.personality
+        )
+        [team] = staffing.copy_team(
+            session, saved, template_id=body.template_id, count=1,
+            project_id=body.project_id, name=body.team_name, person=person,
+        )  # fmt: skip
+        return {
+            "person": person.name,
+            "company": person.company,
+            "captain": captain.name,
+            "team": team.name,
+            "note": staffing.crowding_note(session, max_running_agents),
+        }
 
     app.mount("/office/static", _FreshStatic(directory=_OFFICE_STATIC), name="office-static")
     return app

@@ -21,6 +21,8 @@
 
 <!-- The one menu: every view and every action lives here, so the office itself stays clear. -->
 <nav id="side" aria-label="Menu" hidden>
+  <p id="whoami"><span id="whoami-name">Not signed in</span>
+    <button type="button" data-admin="signin">Sign in</button></p>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" data-tab="views" aria-selected="true">Views</button>
     <button type="button" role="tab" data-tab="actions" aria-selected="false">Actions</button>
@@ -31,6 +33,10 @@
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
       <button type="button" data-view="graph">Rules of engagement</button>
+    </div>
+    <div id="floor-pick" hidden>
+      <h3>Floor</h3>
+      <select id="floor" aria-label="Whose floor to look at"></select>
     </div>
     <h3>Go to</h3>
     <div id="rooms" class="list"></div>
@@ -58,6 +64,7 @@
       <button type="button" data-admin="waiting">Waiting on you</button>
       <button type="button" data-admin="teams">Teams</button>
       <button type="button" data-admin="people">People</button>
+      <a class="menu-link" href="/office/join" target="_blank" rel="noopener">Add a person (the lobby)</a>
       <button type="button" data-admin="roles">Roles</button>
       <button type="button" data-admin="training">Training</button>
       <button type="button" data-admin="machine">Machine share</button>

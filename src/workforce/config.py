@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     binder_time: time = time(17, 0)  # when the daily sweep runs, in your time zone
     binder_max_sections: int = 15  # the most sections one sweep writes or revisits
     owner_name: str = "Grant"  # what the Captain and Leads call you in conversation
+    company_name: str = "Head office"  # your company: the name on your building
     # The most one conversation with the Architect may cost. It runs on the largest model;
     # at the cap it stops and says so. "/architect new" starts a fresh conversation.
     architect_cap_usd: float = 5.0

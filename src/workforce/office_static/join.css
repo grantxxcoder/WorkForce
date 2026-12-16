@@ -1,0 +1,23 @@
+:root { --ink: #e8ecf4; --muted: #9aa3b5; --edge: rgba(255, 255, 255, 0.14); --bad: #ff5468; --go: #7cc4ff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0a0c14; color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 32px 18px 60px; }
+h1 { margin: 0 0 8px; font: 700 16px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.28em; }
+h2 { margin: 26px 0 8px; font-size: 19px; }
+.lead, .small, legend, label { color: var(--muted); }
+.small { font-size: 13px; }
+form { display: grid; gap: 12px; }
+fieldset { margin: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; display: grid; gap: 10px; }
+legend { padding: 0 6px; font-size: 13px; }
+label { display: grid; gap: 4px; font-size: 13px; }
+input, select, button, .button {
+  min-height: 38px; padding: 7px 11px; border: 1px solid var(--edge); border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06); color: var(--ink); font: 15px system-ui, sans-serif;
+}
+select option { background: #0a0c14; }
+button, .button { font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+button[type="submit"], .button { border-color: var(--go); color: var(--go); }
+input:focus-visible, select:focus-visible, button:hover, button:focus-visible, .button:hover { border-color: var(--go); outline: none; }
+.problem { margin: 0; color: var(--bad); }
+[hidden] { display: none !important; }
+#brand-new { display: grid; gap: 10px; }

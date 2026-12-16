@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from workforce import people as persons
 from workforce.chain import ChainOfCommand
 from workforce.labels import OWNER, agent_label
 from workforce.models import (
@@ -52,9 +53,10 @@ _HISTORY = 60
 _SHORT = 400
 
 
-def waiting(session: Session) -> list[dict[str, Any]]:
-    """Everything that waits for the owner, grouped by kind, oldest first within a kind."""
-    desk = OwnerDesk(session).inbox()
+def waiting(session: Session, person_id: int | None = None) -> list[dict[str, Any]]:
+    """Everything that waits for one person (the host, if nobody is named), grouped by
+    kind, oldest first within a kind."""
+    desk = OwnerDesk(session, person_id).inbox()
     chain = ChainOfCommand(session)
     projects = _Projects(session)
     items: list[dict[str, Any]] = []
@@ -139,7 +141,8 @@ def waiting(session: Session) -> list[dict[str, Any]]:
     for owed, drill in session.exec(
         stuck.where(Retraining.status == RetrainingStatus.FAILED).order_by(col(Retraining.id))
     ):
-        if not drill.active:
+        # Training is the host's to look after, whoever's agent is stuck.
+        if not drill.active or person_id is not None:
             continue
         items.append(
             _item(
@@ -166,8 +169,10 @@ def stuck_in_training(session: Session) -> list[str]:
     ]
 
 
-def decided(session: Session, limit: int = _HISTORY) -> list[dict[str, Any]]:
-    """What the owner has already settled, newest first: the record of his decisions."""
+def decided(
+    session: Session, limit: int = _HISTORY, person_id: int | None = None
+) -> list[dict[str, Any]]:
+    """What one person has already settled, newest first: the record of their decisions."""
     entries: list[dict[str, Any]] = []
     projects = _Projects(session)
     events = session.exec(
@@ -179,7 +184,7 @@ def decided(session: Session, limit: int = _HISTORY) -> list[dict[str, Any]]:
     )
     for event, task in events:
         said = _decision(event)
-        if said:
+        if said and persons.owns_team(session, person_id, task.team_id):
             entries.append(
                 {
                     "at": event.created_at.isoformat(),
@@ -199,6 +204,8 @@ def decided(session: Session, limit: int = _HISTORY) -> list[dict[str, Any]]:
     for question in answered:
         when = question.answered_at
         assert when is not None
+        if not persons.owns_agent(session, person_id, chain.subject_of(question).asker_id):
+            continue
         entries.append(
             {
                 "at": when.isoformat(),

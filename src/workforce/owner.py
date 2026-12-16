@@ -5,6 +5,7 @@ from typing import TypeVar
 
 from sqlmodel import Session, col, select
 
+from workforce import people
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.github.client import ChecksState, GitHubClient
@@ -50,12 +51,26 @@ class Inbox:
 
 
 class OwnerDesk:
-    def __init__(self, session: Session) -> None:
+    """What one person can ask for and settle. With nobody named it is the host's desk.
+
+    Everyone's desk works the same way; each reaches only what is theirs.
+    """
+
+    def __init__(self, session: Session, person_id: int | None = None) -> None:
         self._session = session
+        self._person = person_id
+
+    def _mine_task(self, task_id: int) -> None:
+        task = self._session.get(Task, task_id)
+        if task is not None and not people.owns_team(self._session, self._person, task.team_id):
+            raise BoardError(f"Task {task_id} is not yours")
+
+    def _mine_question(self, question: Question) -> bool:
+        return people.owns_agent(self._session, self._person, question.asker_id)
 
     def direct(self, text: str, *, urgent: bool = False) -> Directive:
-        """Ask the Captain for something."""
-        directive = Directive(text=text, urgent=urgent)
+        """Ask your Captain for something."""
+        directive = Directive(text=text, urgent=urgent, person_id=self._person)
         self._session.add(directive)
         self._session.flush()
         return directive
@@ -70,6 +85,8 @@ class OwnerDesk:
         """Hand work straight to a team's Lead, bypassing the Captain."""
         if self._session.get(Team, team_id) is None:
             raise NotFoundError(f"Team {team_id} does not exist")
+        if not people.owns_team(self._session, self._person, team_id):
+            raise BoardError("That team is not yours")
         brief = Brief(team_id=team_id, text=text, created_by=OWNER)
         self._session.add(brief)
         self._session.flush()
@@ -81,6 +98,8 @@ class OwnerDesk:
             raise NotFoundError(f"Question {question_id} does not exist")
         if question.recipient_id is not None or question.status is not QuestionStatus.OPEN:
             raise BoardError(f"Question {question_id} is not waiting on the owner")
+        if not self._mine_question(question):
+            raise BoardError(f"Question {question_id} is not yours to answer")
         ChainOfCommand(self._session).answer(question_id, text, answered_by=OWNER)
         return question
 
@@ -88,6 +107,7 @@ class OwnerDesk:
         """Sign off: merge the task's pull request, then mark the task done."""
         board = Board(self._session)
         task = board.get_task(task_id)
+        self._mine_task(task_id)
         if task.status is not TaskStatus.AWAITING_SIGNOFF:
             raise BoardError(f"Task {task_id} is {task.status.value}, not awaiting sign-off")
         if not task.pr_url:
@@ -99,6 +119,7 @@ class OwnerDesk:
         """Send work awaiting sign-off back to its author."""
         board = Board(self._session)
         task = board.get_task(task_id)
+        self._mine_task(task_id)
         if task.status is not TaskStatus.AWAITING_SIGNOFF:
             raise BoardError(f"Task {task_id} is not awaiting sign-off")
         board.log(task, OWNER, "feedback", feedback)
@@ -115,6 +136,7 @@ class OwnerDesk:
 
     def cancel(self, task_id: int, reason: str = "") -> Task:
         """Stop a task for good and close any questions still open about it."""
+        self._mine_task(task_id)
         task = Board(self._session).transition(
             task_id, TaskStatus.CANCELLED, actor=OWNER, detail=reason
         )
@@ -132,6 +154,13 @@ class OwnerDesk:
         )
         if row is None:
             raise NotFoundError(f"{kind} {plan_id} does not exist")
+        theirs = (
+            people.owns_team(self._session, self._person, row.team_id)
+            if isinstance(row, Brief)
+            else row.person_id == self._person
+        )
+        if not theirs:
+            raise BoardError(f"{kind} {plan_id} is not yours")
         if row.status is not PlanStatus.FAILED:
             raise BoardError(
                 f"{kind} {plan_id} is {row.status.value}; only failed ones are replanned"
@@ -146,6 +175,8 @@ class OwnerDesk:
         directive = self._session.get(Directive, request_id)
         if directive is None:
             raise NotFoundError(f"Request {request_id} does not exist")
+        if directive.person_id != self._person:
+            raise BoardError(f"Request {request_id} is not yours")
         if directive.status is PlanStatus.PLANNED:
             raise BoardError(
                 f"Request {request_id} has already been planned; cancel its tasks instead"
@@ -166,17 +197,26 @@ class OwnerDesk:
             .where(Task.status == TaskStatus.BLOCKED, col(Task.id).not_in(waiting_on_answer))
             .order_by(col(Task.id))
         )
+        mine = {
+            team.id for team in self._session.exec(select(Team)) if team.person_id == self._person
+        }
         return Inbox(
-            questions=ChainOfCommand(self._session).open_for_owner(),
+            questions=[
+                question
+                for question in ChainOfCommand(self._session).open_for_owner()
+                if self._mine_question(question)
+            ],
             # A task whose pull request is still being checked is not his to look at yet.
             awaiting_signoff=[
                 task
                 for task in board.with_status(TaskStatus.AWAITING_SIGNOFF)
-                if task.ci != ChecksState.WAITING
+                if task.ci != ChecksState.WAITING and task.team_id in mine
             ],
-            blocked=list(blocked),
-            failed_directives=self._failed(Directive),
-            failed_briefs=self._failed(Brief),
+            blocked=[task for task in blocked if task.team_id in mine],
+            failed_directives=[
+                row for row in self._failed(Directive) if row.person_id == self._person
+            ],
+            failed_briefs=[row for row in self._failed(Brief) if row.team_id in mine],
         )
 
     def _failed(self, model: type[P]) -> list[P]:

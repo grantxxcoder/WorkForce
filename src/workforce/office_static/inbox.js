@@ -117,7 +117,15 @@ function fill(select, values, labels = {}) {
 
 async function load() {
   try {
-    const response = await fetch("/office/inbox", { cache: "no-store" });
+    // Signed in, the list is yours; otherwise it is the host's.
+    let key = "";
+    try {
+      key = sessionStorage.getItem("office-password") || "";
+    } catch {
+      key = "";
+    }
+    const headers = key ? { "X-Office-Password": key } : {};
+    const response = await fetch("/office/inbox", { cache: "no-store", headers });
     if (!response.ok) return;
     data = await response.json();
   } catch {
@@ -185,3 +193,6 @@ list.addEventListener("click", (event) => {
     },
   } }));
 });
+
+// Someone else signed in (or out): the list is now theirs.
+addEventListener("office:who", () => !document.getElementById("inbox-view").hidden && load());
