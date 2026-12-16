@@ -13,6 +13,10 @@ const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
 const PITCH = { x: ROOM.width + ROOM.gap, z: ROOM.depth + ROOM.corridor + 0.6 };
 const BOARD_AT = { x: -2.4, y: 2.75 }; // high on the back wall, clear of monitors and heads
 const WALK_SPEED = 2.6; // units per second, for an agent with nowhere it has to be
+const WALK_PACE = [0.7, 1.3]; // each agent's own share of that speed
+const REST_SECONDS = [20, 110]; // how long an idle agent stays in one place
+const LINGER_SECONDS = [2, 25]; // how long it stays at its desk once work ends
+const between = (low, high) => low + Math.random() * (high - low);
 // An agent who is called to work runs, and no run is allowed to take longer than this:
 // work can be over in seconds, and the desk must be reached while the agent is online.
 const RUN_SPEED = 6.5;
@@ -692,6 +696,8 @@ function buildDesk(room, agent, theme, seat, count) {
   return {
     person, body, legs, head, torso, arms, screens, lamp, papers, phones, alert, label, home,
     guest, visits: new Map(), visiting: null, idleSpot: null, placed: false, phase: Math.random() * Math.PI * 2, state: null, online: null,
+    // Each agent keeps its own time: how briskly it walks, where it is resting and until when.
+    pace: between(...WALK_PACE), rest: null, restUntil: 0,
   };
 }
 
@@ -701,6 +707,11 @@ function applyAgent(figure, agent) {
     figure.online = agent.online;
   }
   const working = agent.state === "working" && !agent.training;
+  if (agent.state === "idle" && figure.state !== null && figure.state !== "idle") {
+    // Work just ended: stay at the desk a little, each for a different while.
+    figure.rest = figure.home;
+    figure.restUntil = time + between(...LINGER_SECONDS);
+  }
   figure.state = agent.state;
   figure.training = agent.training;
   figure.meeting = agent.meeting;
@@ -719,10 +730,22 @@ const destination = (figure) => {
   if (figure.state === "working") return figure.home;
   if (figure.visiting) return figure.visiting;
   if (figure.state !== "idle") return figure.home;
-  // Now and then an idle agent wanders off to the kitchen or the terrace for a while.
-  const mingling = figure.socialSpot && (figure.seat * 7 + Math.floor(time / 50)) % 3 === 0;
-  return mingling ? figure.socialSpot : figure.idleSpot || figure.home;
+  return restingPlace(figure);
 };
+
+/** Where an idle agent is spending its time. Each one moves on by its own clock, to a
+ * place picked by chance: mostly its room's fun item or sofa, now and then the kitchen
+ * or the terrace, sometimes back to its desk. So no two get up at the same moment. */
+function restingPlace(figure) {
+  const places = [figure.idleSpot, figure.idleSpot, figure.socialSpot, figure.home].filter(Boolean);
+  if (time >= figure.restUntil || !places.includes(figure.rest)) {
+    const elsewhere = places.filter((place) => place !== figure.rest);
+    const choices = elsewhere.length ? elsewhere : places;
+    figure.rest = choices[Math.floor(Math.random() * choices.length)];
+    figure.restUntil = time + between(...REST_SECONDS);
+  }
+  return figure.rest;
+}
 
 const POSE_HEIGHT = { sit: 0, lounge: -0.16, stand: 0.44 };
 
@@ -797,7 +820,7 @@ function moveFigure(figure, dt, time) {
   }
   // Called to work, or to a meeting: run, fast enough to be there in a few seconds.
   const running = figure.state === "working" || target === figure.visiting;
-  const speed = running ? Math.max(RUN_SPEED, figure.trip / LONGEST_RUN_SECONDS) : WALK_SPEED;
+  const speed = running ? Math.max(RUN_SPEED, figure.trip / LONGEST_RUN_SECONDS) : WALK_SPEED * figure.pace;
   const next = figure.route[0] || target;
   const dx = next.x - person.position.x;
   const dz = next.z - person.position.z;
