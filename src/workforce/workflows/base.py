@@ -27,7 +27,7 @@ from workforce.memory import MemoryStore
 from workforce.models import Agent, Highlight, Project, Role, Team, Transcript, pk
 from workforce.packages.installer import Installer
 from workforce.sandbox.client import Checks, Sandbox
-from workforce.sandbox.setup import deps_home
+from workforce.sandbox.setup import deps_home, outdated
 from workforce.style import owner_style
 from workforce.training import incidents
 from workforce.workspace.git import GitWorkspace
@@ -173,10 +173,12 @@ class Staff:
         return Run(outcome, reply)
 
     def ensure_deps(self, project: Project) -> None:
-        """Install a project's dependencies for the sandbox if they are not there yet.
+        """Install a project's dependencies for the sandbox if they are not there, or were
+        installed from other files than the code has now.
 
-        Done by the installer service the first time anyone works on a project, so nobody
-        has to remember a setup command, and a check never fails for want of them.
+        Done by the installer service before anyone works on a project, so nobody has to
+        remember a setup command, and a check never fails for want of a dependency that
+        arrived with an update.
         """
         deps = self.deps
         if deps.installer is None or deps.deps_dir is None:
@@ -184,10 +186,13 @@ class Staff:
         if not project.setup_command or not project.deps:
             return
         home = deps_home(deps.deps_dir, project.name)
+        clone = deps.git.clone_path(project.repo_owner, project.repo_name)
         with _INSTALLING:
-            if all((home / name).exists() for name in project.deps):
+            present = all((home / name).exists() for name in project.deps)
+            if present and not outdated(clone, f"origin/{project.default_branch}", home):
                 return
-            log.info("Installing dependencies for %s", project.name)
+            why = "its dependency files changed" if present else "none are installed"
+            log.info("Installing dependencies for %s: %s", project.name, why)
             deps.installer.refresh(project.name)
 
     def checks_for(self, actor: Actor) -> Checks:

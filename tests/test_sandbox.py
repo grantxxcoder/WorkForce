@@ -22,7 +22,15 @@ from workforce.agents.runner import (
 from workforce.models import Agent, Project, Role
 from workforce.sandbox.client import Checks, SandboxClient, SandboxError
 from workforce.sandbox.server import MAX_OUTPUT_CHARS, RunResult, create_sandbox_app
-from workforce.sandbox.setup import SetupError, deps_home, install, project_from_seed
+from workforce.sandbox.setup import (
+    STAMP,
+    SetupError,
+    deps_home,
+    fingerprint,
+    install,
+    outdated,
+    project_from_seed,
+)
 from workforce.seed import SeedError, seed
 
 # The test client stands in for the network; it dislikes per-call timeouts, real HTTP does not.
@@ -303,3 +311,33 @@ def test_setup_explains_what_is_missing(cloned, tmp_path):
         broken = type(project)(**{**project.__dict__, "setup_command": command})
         with pytest.raises(SetupError, match=problem):
             install(broken, repos_dir=repos, deps_dir=deps)
+
+
+def test_installed_dependencies_know_what_they_were_made_from(cloned, tmp_path):
+    """Seen live: a dependency arrived with an update, the sandbox kept the old set, and a
+    task was sent back three times for a check that failed on a file it never touched."""
+    seed_file, repos, deps = cloned
+    project = project_from_seed(seed_file, "Gym Growth")
+    clone, ref = repos / "o" / "r", "origin/main"
+
+    home = install(project, repos_dir=repos, deps_dir=deps)
+    assert (home / STAMP).read_text() == fingerprint(clone, ref) != ""
+    assert not outdated(clone, ref, home)
+
+    origin = tmp_path / "origin"
+    (origin / "README.md").write_text("words")  # not a dependency file: nothing to redo
+    git(origin, "add", ".")
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "docs")
+    git(clone, "fetch", "-q", "origin")
+    assert not outdated(clone, ref, home)
+
+    (origin / "package.json").write_text('{"dependencies": {"left-pad": "1.3.0"}}')
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "a new dependency")
+    git(clone, "fetch", "-q", "origin")
+    assert outdated(clone, ref, home)
+    install(project, repos_dir=repos, deps_dir=deps)
+    assert not outdated(clone, ref, home)
+
+    (home / STAMP).unlink()  # installed before this was recorded: redone once
+    assert outdated(clone, ref, home)
+    assert not outdated(tmp_path / "no-such-clone", ref, home), "nothing to compare with"

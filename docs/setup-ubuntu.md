@@ -697,6 +697,18 @@ scripts/second-copy promote
 the second copy down. For a change to any other project there is nothing to promote:
 approving its pull request is all there is.
 
+## The sandbox's dependencies
+
+Agents' checks run against dependencies installed for the sandbox. WorkForce records
+which dependency files they were installed from (`pyproject.toml`, `uv.lock`,
+`package.json`, `package-lock.json` and the like).
+
+- When those files change on the project's main branch, the dependencies are reinstalled
+  by themselves before the next task starts. You do not have to remember to.
+- `workforce doctor` says so if they are older than the code, with the command to
+  reinstall them by hand: `docker compose run --rm sandbox-setup <project>`.
+- Dependencies installed before this was recorded are reinstalled once.
+
 ## What costs tokens
 
 Nothing runs by itself. Tokens are spent only on work and conversation you start.
