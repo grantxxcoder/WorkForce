@@ -449,3 +449,14 @@ def test_the_example_seed_has_an_archivist_who_may_only_write_the_binder():
     role = next(r for r in data["roles"] if r["name"] == "Archivist")
     assert role["write_scope"] == ["manual/*"]
     assert any(a.get("kind") == "archivist" for a in data["agents"])
+
+
+def test_the_campus_is_served_and_the_office_draws_it(api):
+    site = api.get("/office/static/site.js")
+    assert site.status_code == 200
+    for part in ("export function build", "slotOf", "STOREY", "highlight(owner)"):
+        assert part in site.text
+    office = api.get("/office/static/office.js").text
+    for part in ("siteParts.build", "towerPanel", 'data-room="campus"', "world.land"):
+        assert part in office
+    assert "land, trees" in api.get("/office/static/world.js").text

@@ -6,6 +6,7 @@ import { MONO, blob, box, css, cylinder, drawLabel, flat, glow, makeLabel } from
 import * as props from "./props.js";
 import * as campus from "./campus.js";
 import * as factoryFloor from "./factory.js";
+import * as siteParts from "./site.js";
 import { createWorld } from "./world.js";
 import { HATTED, SKIN, asNumber, lookOf } from "./looks.js";
 
@@ -234,7 +235,7 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = !reducedMotion;
 controls.maxPolarAngle = Math.PI / 2.15;
 controls.minDistance = 6;
-controls.maxDistance = 150;
+controls.maxDistance = 460; // far enough back to see every building on the campus
 // Like a map: drag slides across the floor, right-drag (or two fingers) turns the view.
 controls.screenSpacePanning = false;
 const DRAG_KEY = "workforce.dragTurns";
@@ -890,6 +891,8 @@ function layoutSignature(data) {
     data.mode,
     captainTheme,
     data.clock?.month,
+    data.campus?.open,
+    data.campus?.buildings.map((building) => [building.company, building.floors.map((floor) => [floor.owner, floor.rooms])]),
     data.rooms.map((room) => [room.id, room.name, room.theme, room.paused, room.level,
       room.agents.map((agent) => [agent.id, agent.name, agent.role, agent.kind])]),
   ]);
@@ -905,6 +908,7 @@ function rebuild(data) {
   buildCommons(data);
   assignGymSpots();
   releaseBadger();
+  buildSite(data);
   for (const figure of figures.values()) figure.online = null; // force labels to redraw
 }
 
@@ -1101,6 +1105,99 @@ function assignGymSpots() {
   }
 }
 
+// ---------------------------------------------------------------- the campus
+// Every company has a building, a storey to a person. The floor you are looking at is
+// the office above, drawn in full; everything else is drawn around it by site.js. The
+// land is what moves: going up a floor lowers it, going to another building slides it.
+let site = null;
+const landAt = new THREE.Vector3(); // where the land is heading
+let landed = false; // false until the land has been put somewhere once
+
+/** How much ground a floor with this many rooms covers, in the office's own coordinates. */
+function footprint(count) {
+  const half = WING_X + ROOM.depth / 2 + 1.5;
+  const back = HEAD_Z - ROOM.depth / 2 - 1.5;
+  const front = -8 + Math.max(wingLength(count), 26) + 6 + factoryFloor.SIZE.depth + 2.1;
+  return { size: { w: half * 2, d: front - back }, centre: { z: (front + back) / 2 } };
+}
+
+function buildSite(data) {
+  if (site) world.land.remove(site);
+  site = null;
+  if (!data.campus) return;
+  const { buildings, open } = data.campus;
+  const placed = buildings.map((building, index) => ({
+    ...building,
+    x: siteParts.slotOf(index),
+    ...footprint(Math.max(...building.floors.map((floor) => floor.rooms))),
+  }));
+  site = siteParts.build({ buildings: placed, open, pickable });
+  site.userData.buildings = placed;
+  world.land.add(site);
+  const here = placed.find((building) => building.company === open.company);
+  landAt.set(-here.x, -(open.level - 1) * siteParts.STOREY, 0);
+  if (!landed || reducedMotion) world.land.position.copy(landAt);
+  landed = true;
+  // No tree stands where a building, a walkway or the road is.
+  const { left, right } = site.userData.span;
+  for (const made of world.trees) {
+    const { x, z } = made.position;
+    made.visible = !(x > left - 8 && x < right + 8 && z > -40 && z < site.userData.roadZ + 22);
+  }
+}
+
+/** Where to stand to see a whole building, or with no company the whole campus. */
+function siteView(company) {
+  const { buildings, span } = site.userData;
+  const building = buildings.find((candidate) => candidate.company === company);
+  const tall = (building ? building.floors.length : Math.max(...buildings.map((each) => each.floors.length))) * siteParts.STOREY;
+  const narrow = Math.max(1, (innerHeight / innerWidth) * 1.3);
+  if (!building) {
+    const middle = (span.left + span.right) / 2 + landAt.x;
+    const reach = Math.min(430, ((span.right - span.left) * 0.62 + tall) * narrow);
+    const target = new THREE.Vector3(middle, landAt.y + tall * 0.3, 12);
+    return { target, position: target.clone().add(new THREE.Vector3(reach * 0.1, reach * 0.5, reach * 0.86)) };
+  }
+  const reach = (Math.max(building.size.d * 1.05, tall * 1.5) + 34) * narrow;
+  const target = new THREE.Vector3(building.x + landAt.x, landAt.y + tall * 0.45, building.centre.z);
+  return { target, position: target.clone().add(new THREE.Vector3(-reach * 0.5, reach * 0.42, reach * 0.76)) };
+}
+
+function lookAt(view) {
+  tracked = null;
+  flight = reducedMotion ? null : view;
+  if (reducedMotion) {
+    controls.target.copy(view.target);
+    camera.position.copy(view.position);
+  }
+}
+
+function towerPanel(company) {
+  const building = state.campus?.buildings.find((candidate) => candidate.company === company);
+  if (!building) return "";
+  const open = state.campus.open;
+  const floors = building.floors.map((floor, index) => ({ ...floor, level: index + 1 })).reverse();
+  const rows = floors.map((floor) => {
+    const here = company === open.company && floor.level === open.level;
+    const counts = [
+      floor.working ? `<span class="working">${floor.working} working</span>` : "",
+      floor.blocked ? `<span class="blocked">${floor.blocked} blocked</span>` : "",
+    ].filter(Boolean).join(" ") || '<span class="none">quiet</span>';
+    return `<button type="button" data-floor="${escapeHtml(floor.owner)}" aria-pressed="${here}">
+      <b>${floor.level}</b><span class="who">${escapeHtml(floor.owner)}</span>
+      <span class="counts">${counts}</span></button>`;
+  }).join("");
+  return `
+    <h2>${escapeHtml(company)}</h2>
+    <p class="role">${building.floors.length} ${building.floors.length === 1 ? "floor" : "floors"}. Point at a floor to
+      pick it out; choose one to go there.</p>
+    <div class="floors">${rows}</div>
+    <div class="actions">
+      <button type="button" data-site="${escapeHtml(company)}">Whole building</button>
+      <button type="button" data-site="">Whole campus</button>
+    </div>`;
+}
+
 function frameOffice() {
   const box3 = new THREE.Box3();
   for (const room of rooms.values()) {
@@ -1190,11 +1287,27 @@ function onFloor(data) {
   }
   if (document.activeElement !== floorPick) floorPick.value = chosen;
   const here = floors.find((floor) => floor.owner === chosen);
+  // The campus: a building per company, in the order the companies arrived, the host's
+  // first; and in each a storey per person, the first to arrive on the ground.
+  const buildings = [];
+  for (const floor of floors) {
+    let building = buildings.find((candidate) => candidate.company === floor.company);
+    if (!building) buildings.push((building = { company: floor.company, floors: [] }));
+    const theirs = every.filter((room) => room.owner === floor.owner);
+    const agents = theirs.flatMap((room) => room.agents);
+    building.floors.push({
+      owner: floor.owner,
+      rooms: theirs.length,
+      working: agents.filter((agent) => agent.state === "working").length,
+      blocked: agents.filter((agent) => agent.state === "blocked").length,
+    });
+  }
   return {
     ...data,
+    campus: here ? { buildings, open: { company: here.company, level: level(here) } } : null,
     everyRoom: every,
     rooms: every.filter((room) => room.owner === chosen),
-    floor: here && floors.length > 1 ? { ...here, level: level(here) } : null,
+    floor: here ? { ...here, level: level(here) } : null,
   };
 }
 
@@ -1240,6 +1353,10 @@ function render(data) {
     }
   }
   applySky(data);
+  if (site && data.campus) {
+    const busy = data.campus.buildings.flatMap((building) => building.floors).filter((floor) => floor.working);
+    site.userData.set(new Set(busy.map((floor) => floor.owner)));
+  }
   if (factory && data.factory) factory.userData.set(data.factory);
   const meeting = data.rooms.flatMap((room) => room.agents).filter((agent) => agent.meeting);
   if (meetingBubble) {
@@ -1309,7 +1426,9 @@ function renderRoomBar(list) {
   if (bar.dataset.key === key) return;
   bar.dataset.key = key;
   bar.innerHTML = `
-    <button type="button" data-room="all">Whole office</button>
+    <button type="button" data-room="campus">Whole campus</button>
+    <button type="button" data-room="building">Whole building</button>
+    <button type="button" data-room="all">Whole floor</button>
     <button type="button" data-room="atrium">Atrium</button>
     <button type="button" data-room="factory">Factory</button>` + list.map((room) =>
     `<button type="button" data-room="${room.id}">${escapeHtml(room.name)}</button>`).join("");
@@ -1331,6 +1450,11 @@ document.getElementById("rooms").addEventListener("click", (event) => {
     flight = null;
     return frameOffice();
   }
+  if (button.dataset.room === "campus" && site) return lookAt(siteView(""));
+  if (button.dataset.room === "building" && site) {
+    select("tower", state.campus.open.company);
+    return lookAt(siteView(state.campus.open.company));
+  }
   if (button.dataset.room === "atrium" || button.dataset.room === "factory") {
     const view = button.dataset.room === "atrium" ? atriumView() : factoryView();
     flight = reducedMotion ? null : view;
@@ -1346,13 +1470,18 @@ document.getElementById("rooms").addEventListener("click", (event) => {
 
 function renderSummary(summary, floor) {
   const where = floor
-    ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
+    ? `<li class="floor"><button type="button" data-tower="${escapeHtml(floor.company)}" title="Choose a floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</button></li>` : "";
   document.getElementById("summary").innerHTML = `${where}
     <li class="working"><b>${summary.working}</b> working</li>
     <li class="blocked"><b>${summary.blocked}</b> blocked</li>
     <li class="waiting"><b>${summary.waiting_on_owner}</b> waiting on you</li>
     <li>today <b>$${summary.spent_today_usd.toFixed(2)}</b></li>`;
 }
+
+document.getElementById("summary").addEventListener("click", (event) => {
+  const tower = event.target.closest("[data-tower]");
+  if (tower) select("tower", tower.dataset.tower);
+});
 
 const clock = (iso) =>
   new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`)
@@ -1491,7 +1620,11 @@ function factoryPanel(data) {
 function renderPanel() {
   const body = document.getElementById("panel-body");
   const scroll = document.getElementById("panel").scrollTop;
-  if (selected.kind === "run") {
+  if (selected.kind === "tower") {
+    const made = towerPanel(selected.id);
+    if (!made) return closePanel();
+    body.innerHTML = made;
+  } else if (selected.kind === "run") {
     const job = state.factory && allRuns().find((candidate) => candidate.id === selected.id);
     if (!job) return closePanel();
     body.innerHTML = runPanel(job);
@@ -1526,13 +1659,33 @@ function select(kind, id) {
 function closePanel() {
   tracked = null;
   selected = null;
+  site?.userData.highlight(null);
   document.getElementById("panel").hidden = true;
 }
 
 document.getElementById("close").addEventListener("click", closePanel);
 addEventListener("keydown", (event) => event.key === "Escape" && closePanel());
 
+// Pointing at a floor in the list picks it out on the building.
+for (const [on, off] of [["mouseover", "mouseout"], ["focusin", "focusout"]]) {
+  document.getElementById("panel-body").addEventListener(on, (event) => {
+    const floor = event.target.closest("[data-floor]");
+    if (floor) site?.userData.highlight(floor.dataset.floor);
+  });
+  document.getElementById("panel-body").addEventListener(off, (event) => {
+    if (event.target.closest("[data-floor]")) site?.userData.highlight(null);
+  });
+}
+
 document.getElementById("panel-body").addEventListener("click", async (event) => {
+  const floor = event.target.closest("[data-floor]");
+  if (floor) {
+    const company = selected?.id;
+    goToFloor(floor.dataset.floor);
+    return select("tower", company); // the list stays open, so the next floor is one click away
+  }
+  const whole = event.target.closest("[data-site]");
+  if (whole) return lookAt(siteView(whole.dataset.site));
   const agentButton = event.target.closest("[data-agent]");
   if (agentButton) return select("agent", Number(agentButton.dataset.agent));
   const follow = event.target.closest("[data-follow]");
@@ -1581,9 +1734,14 @@ canvas.addEventListener("pointerup", (event) => {
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(pickable, false)[0];
   if (!hit) return;
-  const { agentId, roomId, boardRoomId, runId, factory: gauge } = hit.object.userData;
+  const { agentId, roomId, boardRoomId, runId, factory: gauge, tower } = hit.object.userData;
+  // The storey under your feet is not a building to open: only its walls are.
+  const underfoot = tower !== undefined && tower === state?.campus?.open.company
+    && hit.face && hit.face.normal.y > 0.5;
+  if (underfoot) return;
   const picked =
-    runId !== undefined ? ["run", runId]
+    tower !== undefined ? ["tower", tower]
+    : runId !== undefined ? ["run", runId]
     : gauge ? ["factory", 0]
     : agentId !== undefined ? ["agent", agentId]
     : roomId !== undefined ? ["room", roomId]
@@ -1634,6 +1792,11 @@ function animate() {
     figure.label.material.opacity = THREE.MathUtils.clamp((distance - 6) / 6, 0, 1);
   }
   world.tick(dt, time, reducedMotion);
+  // The land glides to where it is going: down as you go up a floor, sideways to a neighbour.
+  if (world.land.position.distanceToSquared(landAt) > 1e-4) {
+    world.land.position.lerp(landAt, 1 - Math.exp(-dt * 3.2));
+  }
+  site?.userData.tick(time, world.isNight(), reducedMotion);
   commons?.userData.tick(time, world.isNight(), reducedMotion);
   factory?.userData.tick(dt, time);
   stepBadger(dt, time);

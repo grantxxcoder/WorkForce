@@ -712,8 +712,15 @@ Captain. You are the host; everything that was here before is yours.
 - **Companies and floors:** each person gets a floor of their own. A new company name
   starts a new building; a company that is already here gets one more floor. Your own
   company's name is `WORKFORCE_COMPANY_NAME` in `workforce.env` (default "Head
-  office"). In the office, the menu's **Floor** list moves between floors; the 3D view
-  shows one floor at a time. Buildings side by side with stairs are not drawn yet.
+  office"). In the office, the menu's **Floor** list moves between floors.
+- **The campus:** every company's building stands along one road, yours in the middle.
+  A building is its floors stacked, with a lift and a staircase up its left side. The
+  floor you are on is drawn in full; floors above it are outlines, floors below it and
+  other buildings are closed, and their windows light up when someone on that floor is
+  working. Click a building's walls or its lift (or the floor name in the header) for
+  its floor list: point at a floor to pick it out, choose one to go there. Menu, Go to
+  has **Whole campus**, **Whole building** and **Whole floor**. Agents do not use the
+  lift or stairs yet.
 - **Or by hand:** menu, Actions, **People** adds the person alone; then in
   `config/seed.toml` put `person = "Sam"` on a team and on a `kind = "captain"` agent,
   and seed again. `config/seed.example.toml` shows the lines.

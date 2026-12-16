@@ -92,14 +92,21 @@ export function createWorld(scene, camera, controls) {
   );
   grass.rotation.x = -Math.PI / 2;
   grass.position.y = -0.3;
-  scene.add(grass);
+  // Everything that stands on the ground is in one group: looking at an upper floor
+  // lowers the land, so the floor you are on is always where the camera expects it.
+  const land = new THREE.Group();
+  land.add(grass);
+  scene.add(land);
+  const trees = [];
 
   // A ring of trees and a few hills, far enough out never to block the rooms.
   const scenery = new THREE.Group();
   for (let index = 0; index < 46; index += 1) {
     const angle = (index / 46) * Math.PI * 2 + (index % 3) * 0.05;
     const reach = 78 + ((index * 37) % 60);
-    scenery.add(tree(Math.cos(angle) * reach + 8, Math.sin(angle) * reach + 10, 1 + (index % 4) * 0.35, index));
+    const made = tree(Math.cos(angle) * reach + 8, Math.sin(angle) * reach + 10, 1 + (index % 4) * 0.35, index);
+    trees.push(made);
+    scenery.add(made);
   }
   for (let index = 0; index < 7; index += 1) {
     const angle = (index / 7) * Math.PI * 2 + 0.4;
@@ -108,7 +115,7 @@ export function createWorld(scene, camera, controls) {
     hill.position.set(Math.cos(angle) * 210, -3, Math.sin(angle) * 210);
     scenery.add(hill);
   }
-  scene.add(scenery);
+  land.add(scenery);
 
   const disc = (colour, radius) =>
     new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), new THREE.MeshBasicMaterial({ color: colour, fog: false }));
@@ -221,5 +228,5 @@ export function createWorld(scene, camera, controls) {
   }
 
   const isNight = () => now.hour >= 20 || now.hour < 6;
-  return { set, tick, isNight, current: () => ({ ...now }) };
+  return { set, tick, isNight, land, trees, current: () => ({ ...now }) };
 }
