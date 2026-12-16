@@ -4,6 +4,7 @@ It is the one step that needs the internet, so it runs in its own short-lived co
 that has no secrets, and installs exactly what the default branch's lock file pins.
 """
 
+import hashlib
 import shutil
 import subprocess
 import tarfile
@@ -48,6 +49,47 @@ def deps_home(deps_dir: Path, project_name: str) -> Path:
     return deps_dir / project_name.lower().replace(" ", "-")
 
 
+STAMP = ".workforce-deps"  # in a project's dependencies: what they were installed from
+# The files that decide what a project depends on. A change to any of them means the
+# installed dependencies no longer match the code.
+_DEPENDENCY_FILES = (
+    "pyproject.toml",
+    "uv.lock",
+    "requirements.txt",
+    "constraints.txt",
+    "poetry.lock",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+)
+
+
+def fingerprint(clone: Path, ref: str) -> str:
+    """A short mark of what a project depends on at ``ref``. "" if that cannot be read."""
+    listed = subprocess.run(
+        ["git", "-C", str(clone), "ls-tree", ref, "--", *_DEPENDENCY_FILES],
+        capture_output=True,
+        check=False,
+    )
+    if listed.returncode != 0 or not listed.stdout.strip():
+        return ""
+    return hashlib.sha256(listed.stdout).hexdigest()[:16]
+
+
+def outdated(clone: Path, ref: str, home: Path) -> bool:
+    """Whether the installed dependencies were made from other files than the code has now.
+
+    Dependencies installed before this was recorded count as outdated, once. When the
+    code cannot be read there is nothing to compare, so they are left alone.
+    """
+    wanted = fingerprint(clone, ref)
+    if not wanted:
+        return False
+    stamp = home / STAMP
+    return (stamp.read_text().strip() if stamp.is_file() else "") != wanted
+
+
 def install(project: ProjectSetup, *, repos_dir: Path, deps_dir: Path) -> Path:
     """Check out the default branch and run the project's setup command there."""
     if not project.setup_command:
@@ -73,6 +115,7 @@ def install(project: ProjectSetup, *, repos_dir: Path, deps_dir: Path) -> Path:
     missing = [name for name in project.deps if not (fresh / name).exists()]
     if missing:
         raise SetupError(f"Setup finished but did not create: {', '.join(missing)}")
+    (fresh / STAMP).write_text(fingerprint(clone, f"origin/{project.default_branch}"))
     if home.exists():
         home.rename(old)
     fresh.rename(home)

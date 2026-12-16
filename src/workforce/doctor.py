@@ -24,7 +24,7 @@ from workforce.models import (
     TaskStatus,
 )
 from workforce.runs.scheduler import OUT_OF_TIME
-from workforce.sandbox.setup import deps_home
+from workforce.sandbox.setup import deps_home, outdated
 from workforce.teams import active_teams
 
 
@@ -173,6 +173,15 @@ def _project(check: Check, probes: Probes, project: Project, *, check_github: bo
             "also done by itself when the next task starts)"
         )
         check(not missing, f"{name}: dependencies are installed for the sandbox", fix)
+        clone = probes.repos_dir / owner / repo
+        if not missing and outdated(clone, f"origin/{project.default_branch}", home):
+            fix = (
+                f"docker compose run --rm sandbox-setup {name}  (the project's dependency "
+                "files changed after they were installed, so checks may fail on a "
+                "dependency the sandbox lacks; it is also done by itself when the next "
+                "task starts)"
+            )
+            check(False, f"{name}: the sandbox's dependencies are older than the code", fix)
 
 
 def _team(check: Check, name: str, members: list[Agent], roles: dict[int | None, Role]) -> None:

@@ -715,6 +715,17 @@ Captain. You are the host; everything that was here before is yours.
 - **Signing in:** they use their own password in the office. For now that only says who
   they are: changing things from the office is still the host's alone, and Discord is
   the host's. Their own requests, inbox and private view come next.
+## The sandbox's dependencies
+
+Agents' checks run against dependencies installed for the sandbox. WorkForce records
+which dependency files they were installed from (`pyproject.toml`, `uv.lock`,
+`package.json`, `package-lock.json` and the like).
+
+- When those files change on the project's main branch, the dependencies are reinstalled
+  by themselves before the next task starts. You do not have to remember to.
+- `workforce doctor` says so if they are older than the code, with the command to
+  reinstall them by hand: `docker compose run --rm sandbox-setup <project>`.
+- Dependencies installed before this was recorded are reinstalled once.
 
 ## What costs tokens
 

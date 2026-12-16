@@ -7,9 +7,10 @@ from pathlib import Path
 
 from sqlmodel import Session
 
+from tests.conftest import git
 from workforce.doctor import NOT_FROM_HERE, Probes, examine, report
 from workforce.models import Brief, PlanStatus, Project, RunJob, RunStatus, Task, TaskStatus
-from workforce.sandbox.setup import deps_home
+from workforce.sandbox.setup import STAMP, deps_home, fingerprint
 from workforce.workspace.git import GitWorkspace
 
 
@@ -205,3 +206,44 @@ def test_a_check_that_cannot_finish_in_time_is_named(engine, ids, tmp_path):
     assert "FIX   Demo: the 'test' check keeps being stopped for time" in said
     assert "raise WORKFORCE_CHECK_TIMEOUT_SECONDS" in said
     assert "'lint'" not in said
+
+
+def test_dependencies_are_reinstalled_when_the_code_asks_for_others(harness, engine, ids, tmp_path):
+    staff = harness.staff
+    staff.deps = replace(staff.deps, deps_dir=tmp_path / "deps")
+    with Session(engine) as session:
+        project = session.get_one(Project, ids.project)
+        session.expunge(project)
+    project.setup_command, project.deps, project.checks = "uv sync", [".venv"], {"test": "t"}
+    source = tmp_path / "source"  # a working copy of the repository agents clone from
+
+    def push(text: str, message: str) -> None:
+        (source / "pyproject.toml").write_text(text)
+        git(source, "add", "-A")
+        git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
+        git(source, "push", "-q", str(harness.remote), "main")
+
+    push("[project]\nname = 'demo'\n", "a manifest")
+    clone = staff.deps.git.sync_clone(project.repo_owner, project.repo_name, token="")
+    home = deps_home(tmp_path / "deps", "Demo")
+    (home / ".venv").mkdir(parents=True)
+    (home / STAMP).write_text(fingerprint(clone, "origin/main"))
+
+    staff.ensure_deps(project)
+    assert harness.installer.refreshed == [], "they match the code: nothing to do"
+
+    push("[project]\nname = 'demo'\ndependencies = ['x']\n", "a new dependency")
+    staff.deps.git.sync_clone(project.repo_owner, project.repo_name, token="")
+    with Session(engine) as session:
+        project_row = session.get_one(Project, ids.project)
+        project_row.setup_command, project_row.deps = "uv sync", [".venv"]
+        project_row.checks = {"test": "t"}
+        session.add(project_row)
+        session.commit()
+        found = examine(session, probes(tmp_path, repos_dir=clone.parent.parent))
+    assert "Demo: the sandbox's dependencies are older than the code" in wrong(found)
+    fix = next(f.fix for f in found if "older than the code" in f.what)
+    assert fix.startswith("docker compose run --rm sandbox-setup Demo")
+
+    staff.ensure_deps(project)
+    assert harness.installer.refreshed == ["Demo"], "and it is put right before the next task"
