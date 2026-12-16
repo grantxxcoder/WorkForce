@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Work Force: districts mock-up</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{"imports": {"three": "/office/static/vendor/three.module.min.js"}}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #86c5f4; font: 14px system-ui, sans-serif; color: #e8ecf5; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #note, #info, #go { position: fixed; background: rgba(12, 15, 24, 0.86); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; }
+  #note { top: 12px; left: 12px; max-width: min(420px, calc(100% - 24px)); padding: 10px 14px; }
+  #note h1 { margin: 0 0 4px; font-size: 15px; letter-spacing: 0.12em; }
+  #note p { margin: 0; color: #aab3c5; font-size: 13px; }
+  #go { left: 12px; bottom: 12px; padding: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 24px); }
+  button { min-height: 34px; padding: 5px 11px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; background: rgba(255, 255, 255, 0.06); color: inherit; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+  button:hover, button:focus-visible { border-color: #7cc4ff; outline: none; }
+  #info { top: 12px; right: 12px; width: min(330px, calc(100% - 24px)); padding: 14px 16px; }
+  #info[hidden] { display: none; }
+  #info h2 { margin: 0 0 2px; font-size: 18px; }
+  #info .sub { margin: 0 0 10px; color: #aab3c5; }
+  #info ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column-reverse; gap: 5px; }
+  #info li { padding: 7px 10px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; }
+  #info li b { display: inline-block; min-width: 22px; color: #ffc857; }
+  #info p { margin: 8px 0 0; color: #aab3c5; font-size: 13px; }
+  #close { float: right; min-height: 28px; padding: 0 9px; }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="3D mock-up of three company districts"></canvas>
+<section id="note">
+  <h1>DISTRICTS MOCK-UP</h1>
+  <p>Made-up companies and numbers, to judge the look. Drag to move, right-drag or two
+    fingers to turn, scroll to zoom. Click a building.</p>
+</section>
+<nav id="go" aria-label="Go to"></nav>
+<aside id="info" hidden aria-live="polite">
+  <button id="close" type="button" aria-label="Close">&times;</button>
+  <div id="info-body"></div>
+</aside>
+<script type="module" src="/office/static/districts.js"></script>
+</body>
+</html>
