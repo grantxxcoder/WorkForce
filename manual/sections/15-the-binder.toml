@@ -1,0 +1,107 @@
+number = 15
+title = "The binder"
+strap = "How this manual is kept true to the code, and how to ask for a fresh copy."
+group = "Keeping it running"
+colour = "olive"
+badger = "15"
+covers = [
+  "src/workforce/manual/binder.py",
+  "src/workforce/manual/sections.py",
+  "src/workforce/manual/stale.py",
+  "src/workforce/workflows/binder.py",
+  "manual/plan.toml",
+  "manual/RULES.md",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """The binder is this manual: one PDF with one section per part of the company. The Archivist writes the sections in plain words; code does everything else. Code decides which sections are missing or out of date, checks every section against written rules, gives each one a medallion, builds the PDF and opens a pull request for you to merge. The Archivist can only write files in the manual's sections folder, so the manual cannot drift into changing the product."""
+quick = [
+  "Ask for a fresh binder with /binder; nothing runs on its own unless you turn the daily sweep on.",
+  "A section is out of date when a file it covers changed in git since its review.",
+  "Sections that break a rule are set aside; you merge the pull request to keep the rest.",
+]
+
+done = [
+  "One TOML file per section, checked by code for length, colour, headings, covered files and pull request numbers",
+  "Missing sections found from manual/plan.toml and written from scratch",
+  "Out-of-date sections found from git history of the files each one covers",
+  "The Archivist may change only files in manual/sections, enforced on every attempt",
+  "A broken section gets one chance to be fixed, then is discarded and reported",
+  "Medallions handed out by code; the PDF is built only when every section passes",
+  "One pull request per sweep, and no new sweep while the last one is unmerged",
+  "Sweeps on request with /binder, or daily at a set time if switched on",
+  "Command-line checks: manual check, manual build and manual badgers",
+]
+
+[[parts]]
+kind = "steps"
+heading = "What a sweep does"
+intro = "A sweep is one pass over the binder. Code does the deciding and the checking; the Archivist only writes the words. Each project that keeps a manual folder is swept in turn."
+steps = [
+  { title = "Find the work", text = "Code lists sections named in the plan that have no file, then sections whose covered files changed since their review." },
+  { title = "Write each section", text = "The Archivist reads the code and writes one section at a time, with the rules and the Roles section as its pattern." },
+  { title = "Check and record", text = "Code checks the file; a section that passes is stamped with today's date and the commit, and committed." },
+  { title = "Build and hand over", text = "Code assigns medallions, builds the PDF, pushes one branch and opens one pull request, and the Captain tells you." },
+]
+
+[[parts]]
+kind = "text"
+heading = "How a section goes stale"
+intro = "Every section lists the files it describes and the commit it was last checked against. Git, not an agent, decides whether the section still matches. This keeps the manual honest without anyone remembering to update it."
+text = """If any covered file has a commit after the section's review commit, the section is marked as needing revisit, and the list of those commits and their changes is given to the Archivist. If the review commit is not in the repository at all, the section is also treated as out of date.
+
+A sweep writes at most 15 sections (the setting `binder_max_sections`). Missing sections come first, then stale ones; whatever is left waits for the next sweep."""
+
+[[parts]]
+kind = "table"
+heading = "What code refuses"
+intro = "A section that breaks a rule is refused, and the Archivist is told which rule. It gets one more attempt; after that the attempt is discarded and reported to you, and the old file stays as it was."
+columns = ["Rule", "Limit"]
+rows = [
+  ["Title", "8 words"],
+  ["Strap line", "22 words"],
+  ["About", "130 words"],
+  ["Each quick line (exactly three)", "22 words"],
+  ["Each heading's explanation", "70 words"],
+  ["Each done or revisit line", "30 words"],
+  ["Headings, covered files, figures, table rows", "Unique, existing, existing, matching columns"],
+  ["Pull request numbers", "Never allowed"],
+]
+
+[[parts]]
+kind = "list"
+heading = "Settings"
+intro = "The daily sweep is off by default because a sweep spends tokens. These settings change that."
+items = [
+  "`binder_daily`: run a sweep every day; off by default",
+  "`binder_time`: when the daily sweep runs, in your time zone; 17:00 by default",
+  "`binder_max_sections`: the most sections one sweep writes; 15 by default",
+]
+
+[[use]]
+how = "/binder"
+does = "ask the Archivist to sweep the binder now; the Captain tells you when it is done"
+
+[[use]]
+how = "workforce manual check"
+does = "list which sections break a rule or no longer match the code"
+
+[[use]]
+how = "workforce manual build"
+does = "build manual/WorkForce Binder.pdf from the sections"
+
+[[use]]
+how = "workforce manual badgers"
+does = "write the twenty medallions into manual/badgers, keeping any already there"
+
+[[use]]
+how = "manual/plan.toml"
+does = "add a line here when a new part of the company needs its own section"
+
+[[revisit]]
+tag = "revisit"
+text = "Only twenty medallions exist; once all are used, a sweep stops and asks for new engravings"
+
+[[revisit]]
+tag = "revisit"
+text = "A sweep that finds the last pull request unmerged writes nothing, so stale sections wait until you merge"

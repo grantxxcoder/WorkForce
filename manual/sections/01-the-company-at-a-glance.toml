@@ -1,0 +1,127 @@
+number = 1
+title = "The company at a glance"
+strap = "What WorkForce is, who is in it, and how a request becomes a finished change."
+group = "How it works"
+colour = "olive"
+badger = "02"
+covers = [
+  "README.md",
+  "src/workforce/chain.py",
+  "src/workforce/cli.py",
+  "src/workforce/owner.py",
+  "src/workforce/board/service.py",
+  "src/workforce/models.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """WorkForce is a small company of AI agents that you direct. You tell the Captain what you want; the Captain briefs the right teams; each team's Lead breaks the brief into small tasks; workers do them in isolated copies of your project and hand each one back as a pull request. Rules about who may touch what are enforced by code, not by the agents' good intentions. Nothing reaches your main branch until you merge it."""
+quick = [
+  "You talk to the Captain; work goes down one level at a time and questions come up one level at a time.",
+  "Every finished task waits for your sign-off, and you merge the pull request yourself.",
+  "Limits are enforced in code, and every run and board change is recorded.",
+]
+
+done = [
+  "Board of tasks with a fixed set of states and a record of every change",
+  "Captain, Team Leads and workers connected by a chain of command",
+  "Questions travel up one level at a time, word for word; answers return unchanged",
+  "QA review, then Lead approval, before a task reaches you",
+  "Every agent run recorded and readable with `workforce log`",
+  "Notes files for each agent and team, kept between runs",
+  "Discord chat with the Captain, and a live 3D office view",
+  "Sandbox, package approval, run queue and internet for research roles",
+  "Agents never push to the default branch; all work arrives as a pull request",
+]
+
+[[parts]]
+kind = "figure"
+heading = "The chain of command"
+intro = "Work travels down one step at a time and questions travel up one step at a time. This keeps each decision with whoever has the context, and a question reaches you only after everyone below has tried to settle it."
+figure = "chain.svg"
+caption = "The Coach and the Archivist sit beside the Captain: they serve the whole company, not one team."
+
+[[parts]]
+kind = "steps"
+heading = "From request to merged change"
+intro = "Every request follows the same path. Each step is done by a different role, and nobody reviews their own work."
+steps = [
+  { title = "You tell the Captain", text = "Send a request with `workforce tell` or in Discord; you may also brief a Lead directly." },
+  { title = "Leads plan", text = "The Captain writes a brief for each team needed, and each Lead splits it into small tasks." },
+  { title = "A worker does the task", text = "It works in its own worktree and opens a pull request." },
+  { title = "QA, then the Lead, review", text = "Either can send the work back with feedback; the worker continues on the same branch." },
+  { title = "You sign off", text = "The task waits for you; you merge the pull request and mark it done." },
+]
+
+[[parts]]
+kind = "table"
+heading = "The states of a task"
+intro = "Every task is in exactly one state, and the board records each move. Work sent back goes to ready again; a task that cannot continue is blocked until its question is answered."
+columns = ["State", "Meaning"]
+rows = [
+  ["backlog", "Created but not yet ready to start"],
+  ["ready", "Waiting for a worker, or sent back with feedback"],
+  ["in_progress", "A worker is on it"],
+  ["in_qa", "The QA reviewer is checking it"],
+  ["in_lead_review", "The Lead is giving final approval"],
+  ["awaiting_signoff", "Waiting for you"],
+  ["blocked", "Waiting on an answer to a question"],
+  ["done", "Finished and merged"],
+  ["cancelled", "Stopped on purpose"],
+]
+
+[[parts]]
+kind = "list"
+heading = "How the company stays in check"
+intro = "The rules are code, so an agent cannot talk its way past them. Details of roles and limits are in the Roles section."
+items = [
+  "An agent only holds the tools its role lists; a shell is never allowed.",
+  "Every file change must match the role's write scope, or the whole change is discarded.",
+  "Work sent back three times stops and asks for a decision.",
+  "A blocked task can be retried at most three times.",
+  "Every run is capped by its role's task budget and turn limit.",
+  "Every board change and run is recorded.",
+]
+
+[[parts]]
+kind = "text"
+heading = "Where your attention is needed"
+intro = "Most of the company runs without you. Only two things come to you: questions the Captain cannot settle, and finished work awaiting sign-off."
+text = """Open questions appear in your inbox. Your answer is relayed back down unchanged, and the blocked work resumes by itself.
+
+Notifications on Discord are held outside 07:00 to 16:00 UK time, except replies to your own messages."""
+
+[[use]]
+how = "workforce tell \"...\""
+does = "give the Captain a request"
+
+[[use]]
+how = "workforce inbox, then workforce answer 7 \"...\""
+does = "see and answer questions only you can settle"
+
+[[use]]
+how = "workforce approve 14 / workforce reject 14 \"feedback\""
+does = "sign off a finished task or send it back"
+
+[[use]]
+how = "workforce log --follow"
+does = "watch what agents are saying and doing, live"
+
+[[use]]
+how = "/office"
+does = "see the company working in a live 3D view"
+
+[[use]]
+how = "workforce memory"
+does = "review or clear agents' notes files"
+
+[[revisit]]
+tag = "planned"
+text = "Budgets, spending caps, a kill switch and a GitHub Issues mirror; the README lists this phase as planned"
+
+[[revisit]]
+tag = "planned"
+text = "Meetings by voice"
+
+[[revisit]]
+tag = "revisit"
+text = "The README says a full design spec exists outside the repository; this section is written from the code alone"

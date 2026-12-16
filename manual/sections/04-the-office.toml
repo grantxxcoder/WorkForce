@@ -1,0 +1,132 @@
+number = 4
+title = "The office"
+strap = "Where you watch the company work, and the controls you may use from there."
+group = "Places"
+colour = "clay"
+badger = "04"
+covers = [
+  "src/workforce/office.py",
+  "src/workforce/office_life.py",
+  "src/workforce/api/app.py",
+  "src/workforce/office_static/index.html",
+  "src/workforce/office_static/office.js",
+  "src/workforce/office_static/admin.js",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """The office is a web page, at `/office`, that shows the company as a building of rooms. Each room holds its people, a wall board of their tasks, and a few signs of how busy it is. It exists so you can see at a glance who is working, who is stuck and what is waiting on you, without reading logs. The same page holds the Actions menu, where you change teams, roles and models. Looks can be changed by anyone; everything else needs a password."""
+quick = [
+  "Open `/office` to see every room, who is working, who is blocked, and what waits on you.",
+  "Changing teams, roles, models or training from the office needs the office password.",
+  "Weather, time of day and room levels are decoration only; they never change the work.",
+]
+
+done = [
+  "A Captain's Office, a Training Room, one room per active team, and The Burrow, always in that order",
+  "Each room has a wall board folding task states into five columns: To do, Doing, Review, Sign-off, Done",
+  "Each agent shows as working, blocked or idle, with its current job in words and its last eight replies",
+  "A summary bar: people working, people blocked, items waiting on you, and spend today and this month against the cap",
+  "An Agents view with a tile per person: model, tools, write scope, spend this week, fitness and last active",
+  "Time of day, the date and live weather from Open-Meteo, with a clear sky if the weather cannot be fetched",
+  "Rooms level up with work signed off; urgent work lights a room; Leads meet the Captain while planning a brief",
+  "A wall of fame for the five people with the most work signed off this month",
+  "Room theme per team and a whole-office look, both changeable without the password",
+  "Actions menu for requests, teams, roles, training, machine share and runs, locked behind the office password",
+  "A help screen listing every chat command and every terminal command",
+]
+
+[[parts]]
+kind = "table"
+heading = "The rooms"
+intro = "Every room is built from the data, so a new team gets a room without anyone drawing it. The order is fixed, and The Burrow is last so adding it never moved the rooms you already knew."
+columns = ["Room", "Who is in it", "Its wall board shows"]
+rows = [
+  ["Captain's Office", "The Captain", "Every team's tasks together"],
+  ["Training Room", "The Coach", "Incidents, drills due, with Coach, passed, failed"],
+  ["A team's room", "That team's Lead and members", "That team's tasks only"],
+  ["The Burrow", "The Archivist", "Binder columns, still empty: nothing fills them yet"],
+]
+
+[[parts]]
+kind = "text"
+heading = "What the wall board shows"
+intro = "The board folds the task states into five columns so the picture stays simple. Read it as a snapshot of where work stands right now."
+text = """A blocked task stays in the column where it got stuck and is marked as blocked. Cancelled tasks are left off. Under Done only the five most recently finished tasks show, with a count of how many are hidden.
+
+The Training Room board is different: an incident starts at the left, and retraining moves right through Drill due, With Coach, and then Passed or Failed. Failed cards are marked blocked."""
+
+[[parts]]
+kind = "text"
+heading = "Who is doing what"
+intro = "Each person's state comes from what the system says they are running at this moment, not from a guess. That makes the office a trustworthy answer to \"is anything happening?\""
+text = """An agent is working while it has a live job, blocked when it holds a blocked task and has no live job, and idle otherwise. The job is written in words, for example \"Reviewing a task\" or \"Taking the fitness test\". Agents on a training or fitness job are shown as in training.
+
+Opening an agent shows its open tasks, the model it runs on and whether that model was chosen for it or inherited from its role, and its recent replies, shortened to a readable excerpt."""
+
+[[parts]]
+kind = "list"
+heading = "Signs of life"
+intro = "These touches make the office readable at a glance. They are added on top of the plain state and change nothing about how work is done."
+items = [
+  "Clock and calendar follow the configured timezone",
+  "Weather is fetched every quarter hour; any failure quietly shows a clear sky",
+  "Room level rises at 2, 5, 10 and 20 tasks signed off; the Captain's room counts all teams, the Training Room counts drills passed",
+  "A team room is marked urgent while it has an unfinished urgent task or a brief being planned; the Captain's room also reacts to urgent requests",
+  "A Lead working through a brief is shown meeting the Captain, with the start of the brief as the topic",
+]
+
+[[parts]]
+kind = "table"
+heading = "What needs the password"
+intro = "Looking is free and so is choosing how a room looks. Anything that changes the company is locked, and stays locked if no password has been set."
+columns = ["Action", "Needs the password?"]
+rows = [
+  ["Viewing the office, the Agents view and help", "no:Open"],
+  ["Choosing a team's room theme or the whole-office look", "no:Open"],
+  ["Copying, renaming, pausing, retiring or restoring a team", "yes:Password"],
+  ["Adding or removing a team member", "yes:Password"],
+  ["Changing a role's scope or tools, or one agent's model", "yes:Password"],
+  ["Training actions, machine share, cancelling or promoting a run", "yes:Password"],
+]
+
+[[parts]]
+kind = "steps"
+heading = "Unlocking the controls"
+intro = "The password is set once in the environment file. Without it the Actions menu refuses every change and tells you how to set it."
+steps = [
+  { title = "Set the password", text = "Add `WORKFORCE_OFFICE_PASSWORD=...` to `workforce.env` and run `docker compose up -d`." },
+  { title = "Open Actions", text = "Use the menu button, choose the Actions tab, and enter the password when asked." },
+  { title = "Make the change", text = "Each change is sent with the password; a wrong one is refused with no change made." },
+]
+
+[[use]]
+how = "/office"
+does = "open the office and see every room, person and wall board"
+
+[[use]]
+how = "Menu › Views › Agents"
+does = "see a tile per person with model, spend this week and fitness"
+
+[[use]]
+how = "Menu › Actions › Teams"
+does = "copy, rename, pause, retire or restore a team, or add and remove members"
+
+[[use]]
+how = "Menu › Actions › Waiting on you"
+does = "see questions, sign-offs and failures that need you"
+
+[[use]]
+how = "Menu › Actions › What can I do here?"
+does = "list every chat and terminal command"
+
+[[use]]
+how = "WORKFORCE_OFFICE_PASSWORD in workforce.env"
+does = "turn on the office controls"
+
+[[revisit]]
+tag = "revisit"
+text = "The Burrow's wall board is always empty; binder sections are not yet fed into it"
+
+[[revisit]]
+tag = "revisit"
+text = "With no password set, the office controls cannot be used at all; there is no way to set one from the office"

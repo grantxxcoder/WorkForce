@@ -1,0 +1,125 @@
+number = 6
+title = "The factory and the run queue"
+strap = "Where checks and long experiments wait their turn, how much of the machine they get, and how to steer them."
+group = "Places"
+colour = "clay"
+badger = "06"
+covers = [
+  "src/workforce/runs/queue.py",
+  "src/workforce/runs/scheduler.py",
+  "src/workforce/runs/service.py",
+  "src/workforce/machine.py",
+  "src/workforce/office_static/factory.js",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """Agents run two kinds of command: checks (the project's tests) and experiments (long jobs a worker cannot wait for). Both go into one run queue and are carried out in the sandbox. Plain arithmetic, never a model, decides what starts next, so the machine is never asked for more than the share you allow. The factory is how the office shows the queue: crates on a belt, machines, a gauge and an alarm."""
+quick = [
+  "Every check and experiment waits in one queue; code, not an agent, decides what starts when.",
+  "Agents may use only the share of the machine you set with `/machine`; the default is half.",
+  "A run is stopped at twice its estimate; waiting runs can be cancelled or moved first, running ones cannot.",
+]
+
+done = [
+  "One queue for checks and experiments, worked by the worker process and run inside the sandbox",
+  "Three sizes: quick (up to 2 min), medium (up to 15 min), long (up to 4 hours)",
+  "Checks always take the quick lane; only one long run goes at a time, and nobody overtakes in the heavy lane",
+  "Estimates come from the last five runs of the same thing, with a margin; the first is a guess",
+  "A run that could never fit is refused with the reason; after three refusals the task goes to its Lead",
+  "Machine share set from chat or the office, as a percentage or exact cores and memory",
+  "A run stopped at its limit keeps its files, and the next request for it continues there",
+  "Runs cut short by a restart are reported as stopped, never left hanging",
+  "The office factory shows crates, machines, a load gauge and an overload alarm",
+  "Waiting runs can be cancelled or moved to the front from chat or the office",
+]
+
+[[parts]]
+kind = "text"
+heading = "What the factory is"
+intro = "Agents work in a sandbox that cannot reach the rest of the machine. The factory is the place in front of that sandbox where their commands queue up. It keeps one busy agent from starving the others and keeps you from losing the whole machine."
+text = """A check is one of the project's named commands, such as its tests. The agent calling it waits for the answer. An experiment is a longer command a worker asks for by reporting status "run" with the command's name, arguments, expected minutes, cores and memory. The task is then put on hold until the run finishes.
+
+The worker process holds the queue and starts up to 16 runs at once, always within the machine's allowance. An experiment runs on a clean copy of the code on the task's branch; a check runs in the agent's own folder.
+
+When the sandbox reports its own cores and memory, the queue remembers them and never promises a run more than that."""
+
+[[parts]]
+kind = "table"
+heading = "Lanes and sizes"
+intro = "Size comes from the estimated time. Quick runs have a lane of their own so a test never waits behind an experiment. The rest share what is left, in strict order."
+columns = ["Size", "Estimated time", "Rule"]
+rows = [
+  ["Quick", "Up to 2 minutes", "Own lane. Every check is quick."],
+  ["Medium", "Up to 15 minutes", "Shares the heavy lane, first come first served."],
+  ["Long", "Up to 4 hours", "Heavy lane, and only one long run at a time."],
+]
+
+[[parts]]
+kind = "steps"
+heading = "How a run is sized and started"
+intro = "Each run gets an estimate, a time limit and a place in line before it starts. Nothing here asks a model."
+steps = [
+  { title = "Estimate", text = "The median of the last five finished runs of the same thing, plus a margin; with none, the agent's own figure." },
+  { title = "Limit", text = "Twice the estimate, at least a minute, and never past the ceiling: `WORKFORCE_CHECK_TIMEOUT_SECONDS` for checks." },
+  { title = "Order", text = "Urgent tasks first, then runs you moved up, then oldest first." },
+  { title = "Start", text = "Once cores and memory fit, the run starts. One core stays free for the quick lane when there are several." },
+  { title = "Report", text = "The result, time and peak memory go back to the agent who asked, as the answer to its held question." },
+]
+
+[[parts]]
+kind = "list"
+heading = "When a run does not finish"
+intro = "Runs fail in a few set ways, and each one teaches the next estimate. Agents are told the reason in plain words."
+items = [
+  "Out of time: stopped at its limit. The next estimate is at least double what it ran for.",
+  "Out of memory: stopped. The next request gets at least double the memory it used.",
+  "Refused: asked for more cores or memory than allowed, or over 4 hours. The agent is told the limits and asked to try smaller.",
+  "Third refusal: the agent must stop asking and tell its Lead what the experiment needs.",
+  "A check that cannot finish within the owner's ceiling says so, and only you can raise that ceiling.",
+  "Worker restarted mid-run: the run is reported as stopped.",
+  "Kept files: an experiment stopped at its limit leaves its folder until it is used again or the task ends.",
+]
+
+[[parts]]
+kind = "list"
+heading = "Reading the factory"
+intro = "The factory sits at the far end of the atrium and only draws what the queue has already decided. Crates are coloured by team; a bigger crate means more cores and memory."
+items = [
+  "Gauge: the machine's cores, memory and GPU, your share, and bars for cores and memory in use. Green is calm, amber from 70% of the allowance, red when full.",
+  "Belt: waiting runs, the next to start nearest the machines. Urgent ones are marked.",
+  "Machines: Express holds quick runs; Press 1 and Press 2 hold the rest. The lamp shows the load.",
+  "Pallet and bin: runs that finished in the last ten minutes, passed or failed or stopped.",
+  "Alarm and steam: overloaded means everything allowed is in use and something has waited over a minute.",
+]
+
+[[use]]
+how = "/runs"
+does = "list what is running and waiting, with estimates, and the latest experiments"
+
+[[use]]
+how = "/run cancel 14  or  /run first 14"
+does = "cancel a waiting run, or send it ahead of every other"
+
+[[use]]
+how = "/machine 80%  or  /machine 6 cores 8 GB"
+does = "set what agents' runs may use; with no argument, show the machine"
+
+[[use]]
+how = "Office › Actions › Machine share and Runs"
+does = "the same, with a slider, exact amounts, and buttons on each waiting run"
+
+[[use]]
+how = "WORKFORCE_CHECK_TIMEOUT_SECONDS in workforce.env"
+does = "raise the longest a check may run; the default is 600 seconds"
+
+[[revisit]]
+tag = "revisit"
+text = "A run already going cannot be cancelled or paused; it is left to finish or reach its limit"
+
+[[revisit]]
+tag = "revisit"
+text = "Only an NVIDIA GPU is detected, and runs cannot ask for one; GPU work is not scheduled"
+
+[[revisit]]
+tag = "revisit"
+text = "The factory has three fixed machines on screen however many runs go at once"

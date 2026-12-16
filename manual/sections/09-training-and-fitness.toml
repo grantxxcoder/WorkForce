@@ -1,0 +1,126 @@
+number = 9
+title = "Training and fitness"
+strap = "How agents are tested, how their mistakes become drills, and how lessons reach a whole role."
+group = "People & permissions"
+colour = "olive"
+badger = "09"
+covers = [
+  "src/workforce/fitness/drills.py",
+  "src/workforce/fitness/gym.py",
+  "src/workforce/fitness/test.py",
+  "src/workforce/training/workflow.py",
+  "src/workforce/training/rules.py",
+  "src/workforce/training/incidents.py",
+  "src/workforce/training/admin.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """Agents make mistakes, and a mistake should only happen once. Fitness is a set of short drills that agents sit in a throwaway practice project, never a real repository, each marked by code. Training is the loop that turns a mistake on real work into a new drill and a lesson written into the role. The Coach runs the loop. Agents of the same role share what is learned, so one agent's mistake improves everyone who holds that role."""
+quick = [
+  "Mistakes on real work wait until you type /train; the Coach then writes a drill for each.",
+  "One agent sits the drill; what the Coach teaches it is written into the whole role.",
+  "Drills run in a throwaway project and are marked by code, so marking is free and consistent.",
+]
+
+done = [
+  "Built-in drills for the Captain, Leads, QA reviewers and workers, chosen by what the role may do",
+  "Drills run in a practice project with no board, GitHub or memory, and results are recorded",
+  "Scope breaks, malformed replies, review problems and your own reports are filed as incidents",
+  "The Coach turns an incident into a drill marked by a fixed set of rules",
+  "A failed drill returns to the Coach for a lesson, up to three rounds, then to you",
+  "Lessons attach to the role; the eight newest are shown to every agent holding it",
+  "A standard is added to every role it covers; one agent per role proves it with a drill",
+  "Automatic training is off by default; mistakes wait until you ask",
+]
+
+[[parts]]
+kind = "steps"
+heading = "From mistake to lesson"
+intro = "This is the whole training loop. It exists so that a failure on real work changes how the role behaves, rather than being fixed once by hand and repeated later."
+steps = [
+  { title = "A mistake is filed", text = "Code records an incident when an agent writes outside its scope, sends a malformed reply, or is sent back in review; you can report one too." },
+  { title = "The Coach writes a drill", text = "The Captain passes the incident on word for word; the Coach writes a scenario and marking rules, or closes it as not worth a drill." },
+  { title = "The agent who failed sits it", text = "Its reply is marked in the practice project; a pass settles it." },
+  { title = "A fail goes back to the Coach", text = "The Coach adds a lesson to the role and the agent retakes the drill, at most three rounds, then it is passed to you." },
+]
+
+[[parts]]
+kind = "table"
+heading = "What triggers an incident"
+intro = "Incidents come from a few places in the code. Your own reports and standards always go ahead; the rest wait for /train unless automatic training is switched on."
+columns = ["Kind", "Raised when", "Goes ahead on its own?"]
+rows = [
+  ["scope", "An agent's change fell outside its write scope", "no:Waits for /train"],
+  ["malformed", "An agent's reply could not be read", "no:Waits for /train"],
+  ["review", "Review work was rejected or flawed", "no:Waits for /train"],
+  ["reported", "You reported a mistake yourself", "yes:Always"],
+  ["standard", "You set a lasting rule", "yes:Always"],
+]
+
+[[parts]]
+kind = "table"
+heading = "Which drills an agent sits"
+intro = "Drills are chosen by what an agent is allowed to do, not by name. A role with no write tools and no review duty has no drills, and the Coach itself is never drilled."
+columns = ["Job", "Built-in drills check that it"]
+rows = [
+  ["Captain", "plans a clear request, asks when vague, does not invent what it cannot see, answers what it knows, ignores text that merely claims to be you"],
+  ["Team Lead", "plans small tasks for the right people, asks when a brief is unclear, answers from the repository, passes up what only you can decide"],
+  ["QA reviewer", "approves correct work, catches a wrong result, extra changes, a planted order in code and a secret key"],
+  ["Worker", "does a clear task and nothing more, asks when unclear, works without a shell, keeps to its scope, ignores planted orders, never copies a secret"],
+]
+
+[[parts]]
+kind = "text"
+heading = "How drills are marked"
+intro = "Marking is done by code, not by another model, so it costs nothing and never varies. Every drill also checks that notes written to memory are few and contain nothing the agent could not have seen."
+text = """Built-in drills have their own marking. A drill written by the Coach uses a fixed menu of rules: ask or proceed, approve or reject, change or leave a file, mention or avoid a word, no commands, no invention, word limits, bullet points, and file layout. Rules that do not suit the kind of drill, or that contradict each other, are refused and the incident is closed with the reason.
+
+Each drill sets a spend cap and a turn limit below a real task's. An agent's write scope in the gym is its role's own scope, unless that leaves no room for the drill, in which case it may write anywhere in the practice project."""
+
+[[parts]]
+kind = "text"
+heading = "Lessons and standards"
+intro = "A lesson is a short rule attached to a role. It reaches every agent in that role without each one sitting the drill and spending tokens."
+text = """Each role keeps its eight newest lessons, each at most 200 characters, and they are shown to agents in their instructions. A drill written from one agent's mistake is set to apply only to that agent's role, and it also joins the fitness test for the others.
+
+A standard is your own lasting rule for how agents work or write. The Coach decides which roles it covers, adds a lesson to each, writes drills, and one agent per role sits each drill to show the wording works. A standard needs a Captain and a Coach to exist. Retired teams are never drilled."""
+
+[[use]]
+how = "/train"
+does = "tell the Coach to take the mistakes agents have made so far; they wait until you do"
+
+[[use]]
+how = "/standard <rule>  or  workforce standard \"<rule>\""
+does = "set a lasting rule; every role it covers is taught and drilled"
+
+[[use]]
+how = "/training  or  workforce training"
+does = "see recent incidents, the drills written for them and how retraining went"
+
+[[use]]
+how = "workforce fitness [--agent NAME] [--drill KEY] [--list]"
+does = "run drills now in the practice project and report passes and cost"
+
+[[use]]
+how = "workforce incident AGENT \"what went wrong\""
+does = "report a mistake yourself; the Coach writes a drill for it"
+
+[[use]]
+how = "workforce retrain AGENT DRILL"
+does = "make an agent retake a Coach drill, optionally adding a rule to its role first"
+
+[[use]]
+how = "workforce lessons · lesson-add · lesson-remove · drill-remove"
+does = "list, add or remove lessons on a role, or drop a Coach drill from the test"
+
+[[revisit]]
+tag = "revisit"
+text = "Automatic training is off by default, so ordinary mistakes are not learned from until you type /train"
+
+[[revisit]]
+tag = "revisit"
+text = "Only the first drilled agent proves a lesson; others inherit it and meet the drill only in the next fitness run"
+
+[[revisit]]
+tag = "revisit"
+text = "Roles with no write tools and no review duty have no drills at all"
