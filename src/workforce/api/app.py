@@ -258,6 +258,21 @@ def create_app(
         """Everyone in the office, for the Agents view: a tile's front and back."""
         return {"agents": agents_directory(session)}
 
+    @app.get("/office/help")
+    def office_help() -> dict[str, Any]:
+        """How to use WorkForce: every chat command, and every command for the terminal."""
+        import typer.main
+
+        from workforce.chat.commands import HELP
+        from workforce.cli import app as cli  # imported here: the CLI itself imports this app
+
+        group = typer.main.get_command(cli)
+        terminal = [
+            {"name": name, "does": command.get_short_help_str(limit=200)}
+            for name, command in sorted(getattr(group, "commands", {}).items())
+        ]
+        return {"chat": HELP, "terminal": [entry for entry in terminal if entry["does"]]}
+
     @app.post("/office/teams/{team_id}/theme")
     def choose_theme(team_id: int, body: Text, session: SessionDep) -> Team:
         return set_theme(session, team_id, body.text)

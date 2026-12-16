@@ -351,6 +351,7 @@ const VIEWS = {
   },
 
   async info() {
+    const help = await get("/office/help");
     return `
       ${back}<h2>What can I do here?</h2>
       <h3>In the office</h3>
@@ -378,6 +379,19 @@ const VIEWS = {
         <li><code>/pause Team</code>, <code>/resume Team</code>, <code>/retire Team</code>, <code>/restore Team</code>, <code>/rename Team: New name</code>.</li>
         <li><code>/incident Ada: what went wrong</code>, <code>/standard a rule</code>, <code>/training</code>, <code>/lessons</code>.</li>
         <li><code>/help</code> lists everything.</li>
+      </ul>
+      <h3>What costs tokens</h3>
+      <ul class="plain">
+        <li>Nothing runs by itself. Tokens are spent only on work and conversation you start.</li>
+        <li>The daily brief, the daily binder sweep and training from agents' own mistakes are off. <code>/morning</code>, <code>/binder</code> and <code>/train</code> each run once, when you ask.</li>
+        <li>To switch one on for good, add <code>WORKFORCE_BRIEF_DAILY=true</code>, <code>WORKFORCE_BINDER_DAILY=true</code> or <code>WORKFORCE_TRAINING_AUTO=true</code> to <code>workforce.env</code> and restart.</li>
+      </ul>
+      <h3>Every Discord command</h3>
+      <pre class="help">${escapeHtml(help.chat)}</pre>
+      <h3>In the terminal</h3>
+      <p>From the WorkForce folder: <code>docker compose run --rm api workforce &lt;command&gt;</code>. Add <code>--help</code> to see a command's options.</p>
+      <ul class="plain">
+        ${help.terminal.map((entry) => `<li><code>${escapeHtml(entry.name)}</code> ${escapeHtml(entry.does)}</li>`).join("")}
       </ul>`;
   },
 };

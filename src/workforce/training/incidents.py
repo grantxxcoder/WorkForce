@@ -3,7 +3,7 @@
 from sqlmodel import Session, col, select
 
 from workforce.labels import agent_label
-from workforce.models import Agent, AgentKind, Incident, IncidentStatus, Lesson
+from workforce.models import Agent, AgentKind, Incident, IncidentStatus, Lesson, Setting, pk
 
 SCOPE, MALFORMED, REVIEW, REJECTED, REPORTED = (
     "scope",
@@ -13,6 +13,8 @@ SCOPE, MALFORMED, REVIEW, REJECTED, REPORTED = (
     "reported",
 )
 STANDARD = "standard"  # not a failure: a standing instruction from the owner
+FROM_THE_OWNER = (REPORTED, STANDARD)  # he asked for these himself, so they always go ahead
+_ASKED_UPTO = "training_asked_upto"  # the newest mistake he has asked the Coach to take
 MAX_LESSONS = 8
 MAX_LESSON_CHARS = 200
 _MAX_DETAIL_CHARS = 1500
@@ -53,3 +55,25 @@ def lessons_for(session: Session, role_id: int) -> list[str]:
 
 def add_lesson(session: Session, role_id: int, drill_id: int | None, text: str) -> None:
     session.add(Lesson(role_id=role_id, drill_id=drill_id, text=text.strip()[:MAX_LESSON_CHARS]))
+
+
+def asked_upto(session: Session) -> int:
+    """With automatic training off: mistakes up to this incident were asked for by the owner."""
+    setting = session.get(Setting, _ASKED_UPTO)
+    return int(setting.value) if setting else 0
+
+
+def ask_for_training(session: Session) -> int:
+    """The owner wants the Coach to take what agents got wrong so far. Returns how many wait."""
+    held = [
+        pk(incident)
+        for incident in session.exec(
+            select(Incident).where(
+                Incident.status == IncidentStatus.OPEN,
+                col(Incident.kind).not_in(FROM_THE_OWNER),
+            )
+        )
+    ]
+    if held:
+        session.merge(Setting(key=_ASKED_UPTO, value=str(max(held))))
+    return len(held)

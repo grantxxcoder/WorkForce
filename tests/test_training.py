@@ -31,7 +31,7 @@ from workforce.owner import OwnerDesk
 from workforce.seed import SeedError, seed
 from workforce.training import admin, incidents
 from workforce.training.rules import RuleError, check_rules, to_drill
-from workforce.training.workflow import MAX_ROUNDS
+from workforce.training.workflow import MAX_ROUNDS, Training
 from workforce.workflows.base import load_actor
 
 
@@ -609,3 +609,45 @@ def test_a_drill_from_an_incident_stays_with_the_role_that_made_the_mistake(coac
     with Session(coached.engine) as session:
         assert session.exec(select(CoachDrill)).one().roles == ["Engineer"]
     assert [r.agent_id for r in rows(coached, Retraining)] == [ids.ada]
+
+
+def test_with_automatic_training_off_a_mistake_waits_until_the_owner_says_train(coached, ids):
+    from workforce.chat.commands import OwnerCommands
+    from workforce.github.client import GitHubClient
+
+    training = next(w for w in coached.dispatcher._workflows if isinstance(w, Training))
+    training._auto = False
+    out_of_scope_task(coached, ids)
+    coached.drain()
+    [incident] = rows(coached, Incident)
+    assert incident.status is IncidentStatus.OPEN and "Rex" not in coached.runner.order
+
+    with Session(coached.engine) as session:
+        said = OwnerCommands(session, GitHubClient.__new__(GitHubClient)).handle("/train")
+        session.commit()
+    assert said.startswith("The Coach will take the 1 mistake(s) waiting")
+    coached.runner.script("Rex", design(), json.dumps({"lesson": LESSON}))
+    coached.runner.script("Ada", writes("docs/again.md"), idle)
+    coached.drain()
+    assert "Rex" in coached.runner.order
+    assert rows(coached, Incident)[0].status is not IncidentStatus.OPEN
+
+
+def test_what_the_owner_reports_himself_is_trained_on_even_with_automatic_training_off(
+    coached, ids
+):
+    training = next(w for w in coached.dispatcher._workflows if isinstance(w, Training))
+    training._auto = False
+    with Session(coached.engine) as session:
+        admin.report_incident(session, "Ada", "Edited a file outside its limits")
+        session.commit()
+    coached.runner.script("Rex", design(), json.dumps({"lesson": LESSON}))
+    coached.runner.script("Ada", writes("docs/again.md"), idle)
+    coached.drain()
+    assert "Rex" in coached.runner.order
+
+
+def test_automatic_training_is_off_unless_turned_on():
+    from workforce.config import Settings
+
+    assert Settings().training_auto is False

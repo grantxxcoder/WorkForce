@@ -207,6 +207,15 @@ def test_the_agents_view_gets_a_tile_for_everyone(api, engine, ids):
     assert cap["fitness"] is None and cap["last_active"] is None and cap["spend_week_usd"] == 0
 
 
+def test_the_help_sheet_gets_every_chat_command_and_terminal_command(api):
+    help_ = api.get("/office/help").json()
+    assert all(command in help_["chat"] for command in ("/train - ", "/morning", "/binder"))
+    assert "Nothing spends tokens by itself" in help_["chat"]
+    named = {entry["name"]: entry["does"] for entry in help_["terminal"]}
+    assert {"doctor", "fitness", "seed"} <= set(named) and all(named.values())
+    assert "/office/help" in api.get("/office/static/admin.js").text
+
+
 def test_factory_gauge_bars_are_sized_by_the_whole_machine(api):
     script = api.get("/office/static/factory.js").text
     cores = next(line for line in script.splitlines() if line.strip().startswith('bar("CORES"'))

@@ -42,7 +42,13 @@ from workforce.models import (
     pk,
 )
 from workforce.teams import retired_team_ids
-from workforce.training.incidents import STANDARD, add_lesson, lessons_for
+from workforce.training.incidents import (
+    FROM_THE_OWNER,
+    STANDARD,
+    add_lesson,
+    asked_upto,
+    lessons_for,
+)
 from workforce.training.rules import RuleError, check_rules, fits, target_of, to_drill
 from workforce.workflows.base import Actor, Job, Staff, load_actor, slug
 
@@ -53,9 +59,11 @@ OWNER_STANDARD = "your standard"
 
 
 class Training:
-    def __init__(self, engine: Engine, staff: Staff) -> None:
+    def __init__(self, engine: Engine, staff: Staff, *, auto: bool = True) -> None:
+        """``auto`` off: a mistake made on real work waits until the owner asks for training."""
         self._engine = engine
         self._staff = staff
+        self._auto = auto
         self._gym = FitnessTest(engine, staff.deps.runner)
 
     def pending(self, session: Session) -> list[Job]:
@@ -65,9 +73,13 @@ class Training:
             for retraining in _retraining(session, RetrainingStatus.COACHING):
                 run = partial(self.coach, pk(retraining))
                 jobs.append(Job(f"coaching:{retraining.id}", coach.id, run))
+            asked = asked_upto(session)
             for incident in session.exec(
                 select(Incident).where(Incident.status == IncidentStatus.OPEN)
             ):
+                mine = incident.kind in FROM_THE_OWNER or pk(incident) <= asked
+                if not (self._auto or mine):
+                    continue  # nothing is spent on it until he says so
                 run = partial(self.design, pk(incident))
                 jobs.append(Job(f"incident:{incident.id}", coach.id, run))
         for retraining in _retraining(session, RetrainingStatus.DUE):
