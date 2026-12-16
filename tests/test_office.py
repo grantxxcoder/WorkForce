@@ -449,3 +449,12 @@ def test_the_example_seed_has_an_archivist_who_may_only_write_the_binder():
     role = next(r for r in data["roles"] if r["name"] == "Archivist")
     assert role["write_scope"] == ["manual/*"]
     assert any(a.get("kind") == "archivist" for a in data["agents"])
+
+
+def test_the_districts_mock_up_is_served_and_linked_from_the_menu(api):
+    page = api.get("/office/static/districts.html")
+    assert page.status_code == 200 and "districts.js" in page.text
+    script = api.get("/office/static/districts.js").text
+    for part in ("floorsFor", "oneFloor", "studio(", "containers(", "pavilion(", "VEHICLE_COLOURS"):
+        assert part in script
+    assert "/office/static/districts.html" in api.get("/office").text
