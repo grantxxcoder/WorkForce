@@ -3,6 +3,7 @@ title = "Internet roles"
 strap = "Which roles may reach the web, which sites they may read, and what stops a web page giving orders."
 group = "Safety"
 colour = "rust"
+badger = "11"
 covers = [
   "src/workforce/agents/policy.py",
   "src/workforce/agents/runner.py",

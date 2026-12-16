@@ -3,6 +3,7 @@ title = "Talking to WorkForce"
 strap = "How you reach the company from Discord, what each message does, and when it talks back."
 group = "How it works"
 colour = "amber"
+badger = "03"
 covers = [
   "src/workforce/chat/commands.py",
   "src/workforce/discord/bot.py",

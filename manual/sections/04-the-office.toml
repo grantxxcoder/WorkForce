@@ -3,6 +3,7 @@ title = "The office"
 strap = "Where you watch the company work, and the controls you may use from there."
 group = "Places"
 colour = "clay"
+badger = "04"
 covers = [
   "src/workforce/office.py",
   "src/workforce/office_life.py",

@@ -3,6 +3,7 @@ title = "The factory and the run queue"
 strap = "Where checks and long experiments wait their turn, how much of the machine they get, and how to steer them."
 group = "Places"
 colour = "clay"
+badger = "06"
 covers = [
   "src/workforce/runs/queue.py",
   "src/workforce/runs/scheduler.py",

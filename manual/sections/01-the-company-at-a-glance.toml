@@ -3,6 +3,7 @@ title = "The company at a glance"
 strap = "What WorkForce is, who is in it, and how a request becomes a finished change."
 group = "How it works"
 colour = "olive"
+badger = "02"
 covers = [
   "README.md",
   "src/workforce/chain.py",

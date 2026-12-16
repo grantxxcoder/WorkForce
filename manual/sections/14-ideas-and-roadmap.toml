@@ -3,6 +3,7 @@ title = "Ideas and roadmap"
 strap = "What is finished, what is decided but not built, and where a new idea goes today."
 group = "What's next"
 colour = "amber"
+badger = "14"
 covers = [
   "README.md",
   "manual/plan.toml",

@@ -3,6 +3,7 @@ title = "The morning brief"
 strap = "How you hear what the last day amounted to, without having to ask anyone."
 group = "How it works"
 colour = "amber"
+badger = "10"
 covers = [
   "src/workforce/workflows/morning.py",
   "src/workforce/brief.py",

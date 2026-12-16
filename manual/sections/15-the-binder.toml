@@ -3,6 +3,7 @@ title = "The binder"
 strap = "How this manual is kept true to the code, and how to ask for a fresh copy."
 group = "Keeping it running"
 colour = "olive"
+badger = "15"
 covers = [
   "src/workforce/manual/binder.py",
   "src/workforce/manual/sections.py",
