@@ -103,7 +103,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         connection.exec_driver_sql("ALTER TABLE chatmessage DROP COLUMN agent_id")
         connection.exec_driver_sql("ALTER TABLE notification DROP COLUMN attachment")
-        for column in ("checks", "setup_command", "deps", "protected"):
+        for column in ("checks", "setup_command", "deps", "protected", "owner_only"):
             connection.exec_driver_sql(f"ALTER TABLE project DROP COLUMN {column}")
         for table in ("notification", "chatmessage", "activity"):
             connection.exec_driver_sql(f"DROP TABLE {table}")
@@ -177,6 +177,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN web_domains")
         connection.exec_driver_sql("ALTER TABLE chatmessage DROP COLUMN agent_id")
         connection.exec_driver_sql("ALTER TABLE notification DROP COLUMN attachment")
+        connection.exec_driver_sql("ALTER TABLE project DROP COLUMN owner_only")
         connection.exec_driver_sql("PRAGMA user_version = 15")
         connection.commit()
 
@@ -302,6 +303,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         run("ALTER TABLE role DROP COLUMN web_domains")
         run("ALTER TABLE chatmessage DROP COLUMN agent_id")
         run("ALTER TABLE notification DROP COLUMN attachment")
+        run("ALTER TABLE project DROP COLUMN owner_only")
         run("DROP TABLE lesson")
         run(
             "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "

@@ -73,6 +73,9 @@ class Project(SQLModel, table=True):
     deps: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     # Files only a role marked ``config_editor`` may change, as shell-style patterns.
     protected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # Files no agent may change at all, the Configurator included: only the owner does.
+    # For the parts that keep everything else safe, such as the guard on agents' tools.
+    owner_only: list[str] = Field(default_factory=list, sa_column=Column(JSON))
 
 
 class Team(SQLModel, table=True):

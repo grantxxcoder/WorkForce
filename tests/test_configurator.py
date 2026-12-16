@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from tests.conftest import _role, fresh_seed, writes
 from tests.test_flows import add_ready_task
 from workforce.agents.policy import check_tool_call, in_scope, out_of_scope
-from workforce.models import Incident
+from workforce.models import Incident, Project
 from workforce.models import TaskStatus as S
 from workforce.seed import seed
 
@@ -122,3 +122,81 @@ def test_the_guard_names_the_configurator_when_refusing():
         protected=PROTECTED,
     )  # fmt: skip
     assert refused == "package.json is a protected file. Only a Configurator may change it."
+
+
+# --- files only the owner changes -----------------------------------------------------
+
+OWNER_ONLY = ["src/guard.py", "deploy/*"]
+
+
+@pytest.fixture
+def locked(guarded):
+    """On top of the protected files, Demo has files that no agent may change at all."""
+    with Session(guarded.engine) as session:
+        project = session.exec(select(Project)).one()
+        project.owner_only = OWNER_ONLY
+        session.add(project)
+        session.commit()
+    return guarded
+
+
+def test_not_even_the_configurator_can_change_a_file_only_the_owner_changes(locked, ids):
+    locked.runner.script("Bo", writes("deploy/compose.yml"))
+    task = add_ready_task(locked, ids.alpha, ids.bo)
+    locked.drain()
+
+    assert locked.task(task).status is S.BLOCKED
+    request = locked.runner.requests_for("Bo")[0]
+    assert request.protected == tuple(OWNER_ONLY) and request.owner_only == tuple(OWNER_ONLY)
+    assert (
+        "Only the owner changes these files; no agent may, whatever its role: "
+        "src/guard.py, deploy/*" in request.system_prompt
+    )
+    assert "You are the only one who may change this project's protected files: package.json" in (
+        request.system_prompt
+    )
+
+
+def test_an_engineer_is_told_which_files_are_the_configurators_and_which_the_owners(locked, ids):
+    locked.runner.script("Ada", writes("src/guard.py"))
+    task = add_ready_task(locked, ids.alpha, ids.ada)
+    locked.drain()
+
+    assert locked.task(task).status is S.BLOCKED
+    request = locked.runner.requests_for("Ada")[0]
+    assert request.protected == (*PROTECTED, *OWNER_ONLY)
+    assert "Protected files: package.json, vite.config.*, .github/*. You cannot" in (
+        request.system_prompt
+    )
+    assert "no agent may, whatever its role: src/guard.py, deploy/*" in request.system_prompt
+
+
+def test_the_guard_says_only_the_owner_may_when_refusing():
+    refused = check_tool_call(
+        "Edit", {"file_path": "deploy/compose.yml"}, worktree=Path("/w"), write_scope=["*"],
+        owner_only=OWNER_ONLY,
+    )  # fmt: skip
+    assert refused == "deploy/compose.yml may be changed only by the owner. No agent may write it."
+    reading = check_tool_call(
+        "Read", {"file_path": "deploy/compose.yml"}, worktree=Path("/w"), write_scope=[],
+        owner_only=OWNER_ONLY,
+    )  # fmt: skip
+    assert reading is None, "anyone may read them"
+
+
+def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
+    from sqlalchemy import text
+
+    from workforce.db import SCHEMA_VERSION, init_db, make_engine
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    init_db(engine)
+    with engine.begin() as connection:  # as it was one version ago
+        connection.execute(text("ALTER TABLE project DROP COLUMN owner_only"))
+        columns = "name, repo_owner, repo_name, default_branch, checks, setup_command, deps"
+        row = "'Old', 'o', 'r', 'main', '{}', '', '[]', '[]'"
+        connection.execute(text(f"INSERT INTO project ({columns}, protected) VALUES ({row})"))
+        connection.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION - 1}"))
+    init_db(engine)
+    with Session(engine) as session:
+        assert session.exec(select(Project)).one().owner_only == []

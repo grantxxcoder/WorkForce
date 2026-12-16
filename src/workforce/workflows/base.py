@@ -242,10 +242,14 @@ class Staff:
 
     @staticmethod
     def protected_from(actor: Actor) -> tuple[str, ...]:
-        """The project's protected files, unless this agent's role may edit them."""
-        if actor.project is None or actor.role.config_editor:
+        """The project files this agent may not change: its protected files unless the
+        agent's role may edit them, and always the ones only the owner changes."""
+        if actor.project is None:
             return ()
-        return tuple(actor.project.protected)
+        only_owner = tuple(actor.project.owner_only)
+        if actor.role.config_editor:
+            return only_owner
+        return (*actor.project.protected, *only_owner)
 
     def system_prompt(self, actor: Actor) -> str:
         memory = self.deps.memory
@@ -263,8 +267,14 @@ class Staff:
             lessons=lessons,
             checks=self.checks_for(actor),
             owner_style=style,
-            protected=self.protected_from(actor),
+            # Told apart in the prompt: a Configurator can change the first, nobody the second.
+            protected=tuple(
+                pattern
+                for pattern in self.protected_from(actor)
+                if actor.project is None or pattern not in actor.project.owner_only
+            ),
             all_protected=tuple(actor.project.protected) if actor.project else (),
+            owner_only=tuple(actor.project.owner_only) if actor.project else (),
             machine_limits=machine.limits_for_agents(machine.profile(), part, within)
             if runs_things
             else "",
@@ -298,6 +308,7 @@ class Staff:
                     budget_usd=actor.role.task_budget_usd if budget_usd is None else budget_usd,
                     reply_model=reply_model,
                     checks=self.checks_for(actor),
+                    owner_only=tuple(actor.project.owner_only) if actor.project else (),
                     web_search=web_search,
                     web=actor.role.internet,
                     web_domains=tuple(actor.role.web_domains),

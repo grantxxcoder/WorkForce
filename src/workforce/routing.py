@@ -110,7 +110,11 @@ def _workers(session: Session, team_id: int) -> list[_Worker]:
             agent,
             role,
             format_label(agent, role),
-            () if role.config_editor else tuple(project.protected),
+            # Nobody is routed a file only the owner changes.
+            (
+                *(() if role.config_editor else tuple(project.protected)),
+                *project.owner_only,
+            ),
             open_tasks.get(agent.id, 0),
         )
         for agent, role in session.exec(found)

@@ -118,7 +118,7 @@ class Designing:
                 project=project.name,
                 owner=self._staff.deps.owner_name,
                 earlier=_earlier(session, chat),
-                protected=tuple(project.protected),
+                protected=(*project.protected, *project.owner_only),
             )
         run = self._staff.consult(
             actor,

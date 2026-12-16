@@ -156,6 +156,7 @@ class Execution:
                     reply_model=WorkReport,
                     checks=self._staff.checks_for(actor),
                     protected=self._staff.protected_from(actor),
+                    owner_only=tuple(actor.project.owner_only) if actor.project else (),
                     add_package=assignment.package,
                     web=actor.role.internet,
                     web_domains=tuple(actor.role.web_domains),

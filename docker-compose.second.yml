@@ -1,0 +1,16 @@
+# The second copy: one build of WorkForce to look at before it replaces the one you run.
+# Started and stopped by scripts/second-copy; not meant to be run by hand.
+#
+# It is a look, not a lever. It has a copy of your database and nothing else: no secrets,
+# no GitHub, no Discord, no worker and no agents. So it cannot merge, message or spend.
+services:
+  api:
+    image: workforce:second
+    build: .
+    command: ["workforce", "serve", "--host", "0.0.0.0"]
+    restart: "no"
+    ports:
+      - "127.0.0.1:${SECOND_COPY_PORT:-8001}:8000"   # this machine only
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
