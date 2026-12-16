@@ -18,6 +18,7 @@ from workforce.models import (
     Activity,
     Agent,
     AgentKind,
+    Person,
     Project,
     Role,
     Task,
@@ -131,12 +132,21 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
 
 
 def copy_team(
-    session: Session, overlay: Overlay, *, template_id: int, count: int, project_id: int, name: str
+    session: Session,
+    overlay: Overlay,
+    *,
+    template_id: int,
+    count: int,
+    project_id: int,
+    name: str,
+    person: Person | None = None,
 ) -> list[Team]:
     """Make ``count`` new teams with the template's structure: same roles, new people.
 
     The first is called ``name``; any more are called "name 2", "name 3" and so on.
+    They are the host's unless ``person`` says whose.
     """
+    whose = None if person is None or person.host else person
     wanted = " ".join(name.split())
     if not wanted:
         raise BoardError("Please give the new team a name.")
@@ -180,6 +190,7 @@ def copy_team(
             project_id=pk(project),
             max_agents=template.max_agents,
             theme=template.theme,
+            person_id=whose.id if whose else None,
         )
         taken_teams.add(team.name.lower())
         session.add(team)
@@ -192,6 +203,7 @@ def copy_team(
                 "project": project.name,
                 "max_agents": team.max_agents,
                 "theme": team.theme,
+                **({"person": whose.name} if whose else {}),
             },
         )
         for member in members:
@@ -215,6 +227,45 @@ def copy_team(
         made.append(team)
     session.flush()
     return made
+
+
+def give_captain(
+    session: Session, overlay: Overlay, person: Person, *, name: str = "", personality: str = ""
+) -> Agent:
+    """Give someone a Captain of their own, with the same role as the host's Captain."""
+    if person.host:
+        raise BoardError("The host's Captain comes from the seed file.")
+    captains = list(session.exec(select(Agent).where(Agent.kind == AgentKind.CAPTAIN)))
+    if any(captain.person_id == person.id for captain in captains):
+        raise BoardError(f"{person.name} already has a Captain.")
+    model = next((captain for captain in captains if captain.person_id is None), None)
+    if model is None:
+        raise BoardError("There is no Captain to model a new one on. Add one to the seed file.")
+    taken = {agent.name.lower() for agent in session.exec(select(Agent))}
+    wanted = " ".join(name.split())
+    if wanted and wanted.lower() in taken:
+        raise BoardError(f"There is already an agent called {wanted}. Please choose another name.")
+    captain = Agent(
+        name=wanted or _free_name(taken),
+        kind=AgentKind.CAPTAIN,
+        personality=personality.strip() or "Calm and decisive. Gets to the point.",
+        role_id=model.role_id,
+        person_id=person.id,
+    )
+    session.add(captain)
+    session.flush()
+    role = session.get_one(Role, model.role_id)
+    overlay.add(
+        "agents",
+        {
+            "name": captain.name,
+            "kind": "captain",
+            "role": role.name,
+            "personality": captain.personality,
+            "person": person.name,
+        },
+    )
+    return captain
 
 
 def _free_name(taken: set[str]) -> str:

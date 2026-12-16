@@ -71,3 +71,16 @@ addEventListener("keydown", (event) => {
 addEventListener("pointerdown", (event) => {
   if (!side.hidden && !side.contains(event.target) && !button.contains(event.target)) setOpen(false);
 });
+
+// Who is signed in, shown at the top of the menu.
+function showWho(who) {
+  document.getElementById("whoami-name").textContent = who
+    ? `Signed in as ${who.person}${who.host ? " (host)" : ""}`
+    : "Not signed in";
+}
+addEventListener("office:who", (event) => showWho(event.detail));
+try {
+  showWho(JSON.parse(sessionStorage.getItem("office-who") || "null"));
+} catch {
+  showWho(null);
+}

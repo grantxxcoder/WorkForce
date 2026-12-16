@@ -104,3 +104,15 @@ class NewPerson(BaseModel):
 
 class Rank(BaseModel):
     rank: int = Field(ge=0, le=99)
+
+
+class Joining(BaseModel):
+    """What someone sets up before their agents enter the office."""
+
+    person_id: int | None = None  # only the host says for whom; anyone else is themselves
+    company: str = ""
+    captain_name: str = ""  # empty: a name is chosen
+    personality: str = ""
+    team_name: str = Field(min_length=1)
+    template_id: int  # the team whose structure the new one copies
+    project_id: int

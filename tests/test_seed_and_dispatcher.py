@@ -98,6 +98,8 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         for table in ("directive", "brief", "task"):
             connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN urgent")
+        connection.exec_driver_sql("ALTER TABLE directive DROP COLUMN person_id")
+        connection.exec_driver_sql("DROP TABLE person")
         connection.exec_driver_sql("ALTER TABLE role DROP COLUMN config_editor")
         connection.exec_driver_sql("ALTER TABLE coachdrill DROP COLUMN roles")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
@@ -181,6 +183,8 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
         connection.exec_driver_sql("ALTER TABLE chatmessage DROP COLUMN agent_id")
         connection.exec_driver_sql("ALTER TABLE notification DROP COLUMN attachment")
         connection.exec_driver_sql("ALTER TABLE project DROP COLUMN owner_only")
+        connection.exec_driver_sql("ALTER TABLE directive DROP COLUMN person_id")
+        connection.exec_driver_sql("DROP TABLE person")
         connection.exec_driver_sql("PRAGMA user_version = 15")
         connection.commit()
 
@@ -309,6 +313,8 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
         run("ALTER TABLE chatmessage DROP COLUMN agent_id")
         run("ALTER TABLE notification DROP COLUMN attachment")
         run("ALTER TABLE project DROP COLUMN owner_only")
+        run("ALTER TABLE directive DROP COLUMN person_id")
+        run("DROP TABLE person")
         run("DROP TABLE lesson")
         run(
             "CREATE TABLE lesson (id INTEGER NOT NULL PRIMARY KEY, role_id INTEGER NOT NULL, "

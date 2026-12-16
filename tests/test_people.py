@@ -7,11 +7,11 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from tests.conftest import _role, fresh_seed
-from workforce import engagement, people
+from workforce import engagement, people, staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
-from workforce.board.service import BoardError
+from workforce.board.service import Board, BoardError
 from workforce.chain import ChainOfCommand
-from workforce.models import Agent, Person, Team
+from workforce.models import Agent, Brief, Directive, Person, PlanStatus, TaskStatus, Team
 from workforce.office import agents_directory, office_state
 from workforce.seed import SeedError, seed
 
@@ -147,10 +147,11 @@ def test_the_host_adds_people_from_the_office_and_they_sign_in_as_themselves(api
         "ok": True, "person": "Sam", "host": False,
     }  # fmt: skip
     assert api.post("/office/admin/unlock", headers={PASSWORD_HEADER: "nope"}).status_code == 401
-    # Signed in, she still cannot change the host's office.
-    refused = api.post("/directives", json={"text": "x"}, headers=HERS)
+    # Signed in, she runs her own work; the office itself is still the host's to change.
+    refused = api.post("/office/admin/people", json={"name": "Eve"}, headers=HERS)
     assert refused.status_code == 403 and "signed in as Sam" in refused.json()["detail"]
-    assert api.post("/office/admin/people", json={"name": "Eve"}, headers=HERS).status_code == 403
+    assert api.post("/office/admin/machine", json={"text": "80%"}, headers=HERS).status_code == 403
+    assert api.post("/office/mode", json={"text": "classic"}, headers=HERS).status_code != 403
 
     again = api.post(f"/office/admin/people/{made['id']}/password", json={"text": "new battery"},
                      headers=KEY)  # fmt: skip
@@ -162,3 +163,171 @@ def test_the_host_adds_people_from_the_office_and_they_sign_in_as_themselves(api
         "name": "Sam"
     }
     assert [row["name"] for row in api.get("/office/people").json()["people"]] == ["Grant"]
+
+
+# --- part 2: each person's own requests, questions and inbox ---------------------------
+
+
+def plan(team: str) -> str:
+    brief = {"team": team, "brief": "Do it."}
+    return json.dumps({"decision": "plan", "assignments": [brief], "question": "",
+                       "notes": [], "team_notes": []})  # fmt: skip
+
+
+def signed_in_api(engine) -> tuple[TestClient, int]:
+    with_a_second_person(engine)
+    with Session(engine) as session:
+        sam = people.named(session, "Sam")
+        people.set_password(session, sam.id, "correct horse")
+        session.commit()
+        return TestClient(create_app(engine, password="open sesame", owner_name="Grant")), sam.id
+
+
+def test_a_request_goes_to_the_captain_of_whoever_asked_and_only_to_their_teams(harness, ids):
+    api, sam = signed_in_api(harness.engine)
+    assert api.post("/directives", json={"text": "Build hers"}, headers=HERS).status_code == 201
+    assert api.post("/directives", json={"text": "Build his"}, headers=KEY).status_code == 201
+    harness.runner.script("Sky", plan("Gamma"))
+    harness.runner.script("Cap", plan("Alpha"))
+    harness.runner.script("Gil", "QUESTION: which?")
+    harness.runner.script("Lena", "QUESTION: which?")
+    harness.drain()
+
+    sky = harness.runner.requests_for("Sky")[0]
+    assert "Build hers" in sky.prompt and "Gamma" in sky.prompt
+    assert "Alpha" not in sky.prompt, "her Captain is not offered the host's teams"
+    cap = harness.runner.requests_for("Cap")[0]
+    assert "Build his" in cap.prompt and "Gamma" not in cap.prompt
+    with Session(harness.engine) as session:
+        hers, his = session.exec(select(Directive).order_by(Directive.id)).all()
+        assert (hers.person_id, his.person_id) == (sam, None)
+        briefs = {b.directive_id: b.team_id for b in session.exec(select(Brief))}
+        gamma = session.exec(select(Team).where(Team.name == "Gamma")).one().id
+        assert briefs == {hers.id: gamma, his.id: ids.alpha}
+
+
+def test_a_captain_that_names_someone_elses_team_is_refused(harness, ids):
+    api, _ = signed_in_api(harness.engine)
+    api.post("/directives", json={"text": "Build hers"}, headers=HERS)
+    harness.runner.script("Sky", plan("Alpha"))
+    harness.drain()
+    with Session(harness.engine) as session:
+        [request] = session.exec(select(Directive)).all()
+        assert request.status is PlanStatus.FAILED and "someone else's" in request.detail
+        assert session.exec(select(Brief)).all() == []
+
+
+def test_each_person_sees_and_settles_only_what_is_theirs(harness, ids):
+    api, _ = signed_in_api(harness.engine)
+    engine = harness.engine
+    with Session(engine) as session:
+        gus = session.exec(select(Agent).where(Agent.name == "Gus")).one()
+        sky = session.exec(select(Agent).where(Agent.name == "Sky")).one()
+        gamma = session.exec(select(Team).where(Team.name == "Gamma")).one().id
+        board = Board(session)
+        hers = board.create_task(team_id=gamma, title="Her task", created_by="owner")
+        board.assign(hers.id, gus.id, actor="owner")
+        his = board.create_task(team_id=ids.alpha, title="His task", created_by="owner")
+        board.assign(his.id, ids.ada, actor="owner")
+        for task in (hers, his):
+            task.status, task.blocked_reason = TaskStatus.BLOCKED, "boom"
+            session.add(task)
+        her_question = ChainOfCommand(session).ask(sky, "Hers?").id
+        his_question = ChainOfCommand(session).ask(session.get_one(Agent, ids.cap), "His?").id
+        session.commit()
+        her_task, his_task = hers.id, his.id
+
+    mine = api.get("/office/inbox", headers=HERS).json()["waiting"]
+    assert sorted(item["title"] for item in mine) == ["Her task", "Hers?"]
+    yours = api.get("/office/inbox").json()["waiting"]
+    assert sorted(item["title"] for item in yours) == ["His task", "His?"]
+    assert api.get("/office/state").json()["summary"]["waiting_on_owner"] == 2
+    assert [q["question"]["text"] for q in api.get("/inbox", headers=HERS).json()["questions"]] == [
+        "Hers?"
+    ]
+
+    for path, body in (
+        (f"/questions/{his_question}/answer", {"text": "x"}),
+        (f"/tasks/{his_task}/cancel", {"text": ""}),
+        (f"/tasks/{his_task}/retry", {}),
+        ("/briefs", {"team_id": ids.alpha, "text": "x"}),
+    ):
+        refused = api.post(path, json=body, headers=HERS)
+        assert refused.status_code == 409 and "not yours" in refused.json()["detail"], path
+    assert (
+        api.post(f"/questions/{her_question}/answer", json={"text": "x"}, headers=KEY).status_code
+        == 409
+    )
+
+    assert (
+        api.post(
+            f"/questions/{her_question}/answer", json={"text": "Yes"}, headers=HERS
+        ).status_code
+        == 200
+    )
+    assert (
+        api.post(f"/tasks/{her_task}/cancel", json={"text": "No need"}, headers=HERS).status_code
+        == 200
+    )
+    assert api.get("/office/inbox", headers=HERS).json()["waiting"] == []
+    decided = [entry["what"] for entry in api.get("/office/inbox", headers=HERS).json()["history"]]
+    assert sorted(decided) == ["Answered: Yes", "Dropped: No need"]
+    assert api.get("/office/inbox").json()["history"] == [], "none of it is in the host's record"
+
+
+def test_the_lobby_gives_someone_a_company_a_captain_and_a_first_team(engine, ids, tmp_path):
+    saved = tmp_path / "office.toml"
+    api = TestClient(create_app(engine, password="open sesame", owner_name="Grant", overlay=saved))
+    assert "Join the Work Force office" in api.get("/office/join").text
+    assert api.get("/office/static/join.js").status_code == 200
+    offered = api.get("/office/join/options").json()
+    assert [t["name"] for t in offered["templates"]] == ["Alpha", "Beta"]
+    assert offered["companies"] == ["Head office"] and offered["people"] == []
+
+    kim = api.post("/office/admin/people", json={"name": "Kim", "password": "long enough"},
+                   headers=KEY).json()["id"]  # fmt: skip
+    setup = {"person_id": kim, "company": "Acme", "captain_name": "Nova", "team_name": "Kim Devs",
+             "template_id": ids.alpha, "project_id": ids.project}  # fmt: skip
+    assert api.post("/office/join", json=setup).status_code == 401
+    joined = api.post("/office/join", json=setup, headers=KEY).json()
+    assert (joined["person"], joined["company"], joined["captain"], joined["team"]) == (
+        "Kim", "Acme", "Nova", "Kim Devs",
+    )  # fmt: skip
+    again = api.post("/office/join", json=setup, headers=KEY)
+    assert again.status_code == 409 and "already has a Captain" in again.json()["detail"]
+
+    rooms = {room["name"]: room for room in api.get("/office/state").json()["rooms"]}
+    assert (rooms["Kim Devs"]["owner"], rooms["Kim Devs"]["company"]) == ("Kim", "Acme")
+    assert (
+        rooms["Kim's Captain"]["company"] == "Acme" and rooms["Alpha"]["company"] == "Head office"
+    )
+    assert len(rooms["Kim Devs"]["agents"]) == len(rooms["Alpha"]["agents"])
+    offered = api.get("/office/join/options").json()
+    assert offered["companies"] == ["Acme", "Head office"]
+    assert offered["people"] == [{"id": kim, "name": "Kim", "set_up": True}]
+
+    # It survives a re-seed: what the lobby made is kept with the office's other changes.
+    text = saved.read_text()
+    assert 'person = "Kim"' in text and 'kind = "captain"' in text
+    with Session(engine) as session:
+        seed(session, fresh_seed())
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        session.commit()
+        nova = session.exec(select(Agent).where(Agent.name == "Nova")).one()
+        assert nova.person_id == kim
+        assert session.exec(select(Team).where(Team.name == "Kim Devs")).one().person_id == kim
+
+
+def test_someone_signed_in_sets_themselves_up_and_nobody_else(engine, ids):
+    api = TestClient(create_app(engine, password="open sesame", owner_name="Grant"))
+    kim = api.post("/office/admin/people", json={"name": "Kim", "password": "long enough"},
+                   headers=KEY).json()["id"]  # fmt: skip
+    eve = api.post("/office/admin/people", json={"name": "Eve", "password": "another long"},
+                   headers=KEY).json()["id"]  # fmt: skip
+    hers = {PASSWORD_HEADER: "long enough"}
+    setup = {"person_id": eve, "team_name": "Mine", "template_id": ids.alpha,
+             "project_id": ids.project}  # fmt: skip
+    joined = api.post("/office/join", json=setup, headers=hers).json()
+    assert joined["person"] == "Kim", "whoever is signed in, whatever the form says"
+    with Session(engine) as session:
+        assert session.exec(select(Team).where(Team.name == "Mine")).one().person_id == kim

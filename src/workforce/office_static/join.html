@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join the Work Force office</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/office/static/join.css">
+</head>
+<body>
+<main>
+  <h1>WORK FORCE</h1>
+  <p class="lead">The lobby. Set someone up here before their agents walk into the office: who they are, their company, their Captain and their first team.</p>
+
+  <section id="step-key">
+    <h2>1. Who is setting this up?</h2>
+    <p>Type your password. The host uses the office password and can add someone new; anyone the host has already added uses their own.</p>
+    <form id="key-form">
+      <input type="password" id="key" autocomplete="current-password" aria-label="Your password" required>
+      <button type="submit">Continue</button>
+    </form>
+    <p class="problem" id="key-problem" role="alert" hidden></p>
+  </section>
+
+  <section id="step-form" hidden>
+    <h2 id="who"></h2>
+    <form id="join-form">
+      <fieldset id="new-person" hidden>
+        <legend>The person</legend>
+        <label>Who is joining
+          <select name="person"></select></label>
+        <div id="brand-new">
+          <label>Their name <input name="name" maxlength="40"></label>
+          <label>A password for them (at least 8 characters; you tell it to them)
+            <input type="password" name="password" autocomplete="new-password" minlength="8"></label>
+          <label>Rank (0 to 99; higher outranks lower, and the host is above everyone)
+            <input type="number" name="rank" min="0" max="99" value="0"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Their company</legend>
+        <label>Company (a new name puts up a new building; an existing one adds a floor to it)
+          <input name="company" list="companies" maxlength="60" required></label>
+        <datalist id="companies"></datalist>
+      </fieldset>
+      <fieldset>
+        <legend>Their Captain</legend>
+        <label>Name (leave empty and one is chosen)
+          <input name="captain_name" maxlength="30"></label>
+        <label>Personality, in a sentence
+          <input name="personality" maxlength="200" placeholder="Calm and decisive. Gets to the point."></label>
+      </fieldset>
+      <fieldset>
+        <legend>Their first team</legend>
+        <label>Team name <input name="team_name" maxlength="40" required></label>
+        <label>Built like
+          <select name="template_id" required></select></label>
+        <label>Working on
+          <select name="project_id" required></select></label>
+      </fieldset>
+      <button type="submit">Enter the office</button>
+      <p class="problem" id="join-problem" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="step-done" hidden>
+    <h2>They are in</h2>
+    <p id="done-words"></p>
+    <p><a class="button" href="/office">Open the office</a></p>
+    <p class="small">In the office, open the menu and press Sign in with that person's password to see their floor, send their Captain a request and settle what waits on them.</p>
+    <p><button type="button" id="again">Set up someone else</button></p>
+  </section>
+</main>
+<script type="module" src="/office/static/join.js"></script>
+</body>
+</html>

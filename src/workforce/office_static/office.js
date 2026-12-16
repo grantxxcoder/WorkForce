@@ -1153,7 +1153,64 @@ function applySky(data) {
   world.set(hour, weather === "live" ? data.weather : { kind: weather });
 }
 
+// ---------------------------------------------------------------- floors
+// Each person's rooms are a floor of their company's building. One floor is shown at a
+// time, so the office stays the same size to look at however many people join.
+const FLOOR_KEY = "workforce.floor";
+const floorPick = document.getElementById("floor");
+
+function signedInAs() {
+  try {
+    return JSON.parse(sessionStorage.getItem("office-who") || "null")?.person || "";
+  } catch {
+    return "";
+  }
+}
+
+/** The state with only the chosen floor's rooms. Safe to apply to what it returned. */
+function onFloor(data) {
+  const every = data.everyRoom || data.rooms;
+  const floors = [];
+  for (const room of every) {
+    if (!floors.some((floor) => floor.owner === room.owner)) {
+      floors.push({ owner: room.owner, company: room.company });
+    }
+  }
+  const owners = floors.map((floor) => floor.owner);
+  let chosen = sessionStorage.getItem(FLOOR_KEY) || "";
+  if (!owners.includes(chosen)) chosen = owners.includes(signedInAs()) ? signedInAs() : owners[0] || "";
+  // Numbered within each company, in the order people arrived.
+  const level = (floor) => floors.filter((other) => other.company === floor.company).indexOf(floor) + 1;
+  const key = JSON.stringify(floors);
+  if (floorPick.dataset.key !== key) {
+    floorPick.dataset.key = key;
+    floorPick.innerHTML = floors.map((floor) =>
+      `<option value="${escapeHtml(floor.owner)}">${escapeHtml(floor.company)} · floor ${level(floor)} · ${escapeHtml(floor.owner)}</option>`).join("");
+    document.getElementById("floor-pick").hidden = floors.length < 2;
+  }
+  if (document.activeElement !== floorPick) floorPick.value = chosen;
+  const here = floors.find((floor) => floor.owner === chosen);
+  return {
+    ...data,
+    everyRoom: every,
+    rooms: every.filter((room) => room.owner === chosen),
+    floor: here && floors.length > 1 ? { ...here, level: level(here) } : null,
+  };
+}
+
+function goToFloor(owner) {
+  sessionStorage.setItem(FLOOR_KEY, owner);
+  selected = null;
+  tracked = null;
+  framed = false; // a different set of rooms: lay them out and look at the whole of it
+  if (state) render(state);
+}
+floorPick.addEventListener("change", () => goToFloor(floorPick.value));
+// Whoever signs in is taken to their own floor.
+addEventListener("office:who", (event) => event.detail?.person && goToFloor(event.detail.person));
+
 function render(data) {
+  data = onFloor(data);
   state = data;
   roleOf.clear();
   for (const room of data.rooms) for (const agent of room.agents) roleOf.set(agent.id, agent.role);
@@ -1197,7 +1254,7 @@ function render(data) {
       ]);
     }
   }
-  renderSummary(data.summary);
+  renderSummary(data.summary, data.floor);
   renderRoomBar(data.rooms);
   renderModes(data);
   if (selected) renderPanel();
@@ -1287,8 +1344,10 @@ document.getElementById("rooms").addEventListener("click", (event) => {
   if (room) flyToRoom(room.id);
 });
 
-function renderSummary(summary) {
-  document.getElementById("summary").innerHTML = `
+function renderSummary(summary, floor) {
+  const where = floor
+    ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
+  document.getElementById("summary").innerHTML = `${where}
     <li class="working"><b>${summary.working}</b> working</li>
     <li class="blocked"><b>${summary.blocked}</b> blocked</li>
     <li class="waiting"><b>${summary.waiting_on_owner}</b> waiting on you</li>

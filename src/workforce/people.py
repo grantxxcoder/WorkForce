@@ -110,6 +110,31 @@ def owner_of(session: Session, agent: Agent) -> Person:
     return found or host(session)
 
 
+def company_of(session: Session, person: Person) -> str:
+    """The company someone is with. Unless they say otherwise, the host's."""
+    return person.company or host(session).company or get_settings().company_name
+
+
+def id_or_none(person: Person | None) -> int | None:
+    """How ownership is recorded: a person's id, or None for the host."""
+    return None if person is None or person.host else person.id
+
+
+def owns_team(session: Session, person_id: int | None, team_id: int | None) -> bool:
+    """Whether a team is this person's. ``person_id`` None is the host."""
+    team = session.get(Team, team_id) if team_id is not None else None
+    return team is not None and team.person_id == person_id
+
+
+def owns_agent(session: Session, person_id: int | None, agent_id: int | None) -> bool:
+    agent = session.get(Agent, agent_id) if agent_id is not None else None
+    if agent is None:
+        return False
+    if agent.team_id is not None:
+        return owns_team(session, person_id, agent.team_id)
+    return agent.person_id == person_id
+
+
 def listing(session: Session) -> list[dict[str, Any]]:
     """Everyone, with what they own. Never anything a password could be worked out from."""
     teams = list(session.exec(select(Team)))
@@ -124,6 +149,7 @@ def listing(session: Session) -> list[dict[str, Any]]:
                 "name": person.name,
                 "host": person.host,
                 "rank": person.rank,
+                "company": company_of(session, person),
                 "can_sign_in": person.host or bool(person.password_hash),
                 "teams": sum(team.person_id == mine and not team.retired for team in teams),
                 "agents": sum(
