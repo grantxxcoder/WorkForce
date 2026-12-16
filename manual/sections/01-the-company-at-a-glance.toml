@@ -13,7 +13,7 @@ covers = [
   "src/workforce/models.py",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """WorkForce is a small company of AI agents that you direct. You tell the Captain what you want; the Captain briefs the right teams; each team's Lead breaks the brief into small tasks; workers do them in isolated copies of your project and hand each one back as a pull request. Rules about who may touch what are enforced by code, not by the agents' good intentions. Nothing reaches your main branch until you merge it."""
 quick = [
   "You talk to the Captain; work goes down one level at a time and questions come up one level at a time.",
@@ -31,6 +31,10 @@ done = [
   "Discord chat with the Captain, and a live 3D office view",
   "Sandbox, package approval, run queue and internet for research roles",
   "Agents never push to the default branch; all work arrives as a pull request",
+  "An Architect that thinks a whole project through with you; it reads everything and changes nothing",
+  "Owner-only files per project that no agent may change, the Configurator included",
+  "Rules of engagement stored per pair: guidance, checks first, and a daily count that only flags noise",
+  "The inbox also lists anything stuck in training",
 ]
 
 [[parts]]
@@ -76,6 +80,8 @@ intro = "The rules are code, so an agent cannot talk its way past them. Details 
 items = [
   "An agent only holds the tools its role lists; a shell is never allowed.",
   "Every file change must match the role's write scope, or the whole change is discarded.",
+  "Files a project lists as owner-only cannot be changed by any agent; only you change them.",
+  "A rule of engagement says what one party does before contacting another; the most exact rule for a pair wins, and nothing is ever held back.",
   "Work sent back three times stops and asks for a decision.",
   "A blocked task can be retried at most three times.",
   "Every run is capped by its role's task budget and turn limit.",

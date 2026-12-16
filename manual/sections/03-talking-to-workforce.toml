@@ -13,8 +13,8 @@ covers = [
   "src/workforce/config.py",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
-about = """Talking to WorkForce means a private Discord conversation between you and the company. The bot listens to you alone. Ordinary sentences go to the Captain, or to a Team Lead if you open with their name. Commands are short shortcuts for things you want done exactly, such as approving a task. The same bot sends you what needs your attention: questions, finished work and stuck tasks. Nothing in the chat code depends on Discord, so another chat app could be added."""
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+about = """Talking to WorkForce means a private Discord conversation between you and the company. The bot listens to you alone. Ordinary sentences go to the Captain, or to a Team Lead or the Architect if you open with their name. Commands are short shortcuts for things you want done exactly, such as approving a task. The same bot sends you what needs your attention: questions, finished work and stuck tasks. Nothing in the chat code depends on Discord, so another chat app could be added."""
 quick = [
   "Just talk; the Captain replies. Start with a Lead's name to talk to that Lead.",
   "In Discord, type commands with `!`, for example `!approve 5`. Type `!help` for the list.",
@@ -23,7 +23,10 @@ quick = [
 
 done = [
   "Private Discord conversation with one person, the owner; messages from anyone else are ignored",
-  "Ordinary messages go to the Captain, or to the Lead named at the start",
+  "Ordinary messages go to the Captain, or to the Lead or Architect named at the start",
+  "`/architect` talks to the Architect, with a spending cap per conversation and `new` to start afresh",
+  "`/dropblocked` lists blocked tasks; `/dropblocked confirm` cancels them all",
+  "`/inbox` also lists training that is stuck, the same list the office shows",
   "A message shaped like `Team name: what to do` becomes a brief to that team's Lead",
   "Plain 'drop task 15' style messages are carried out by code, at no cost",
   "About forty commands for tasks, requests, teams, training, packages, runs and settings",
@@ -58,12 +61,13 @@ heading = "The commands"
 intro = "Commands are grouped here by what they are for. `!help` shows the full list with arguments. Commands that fail answer with 'Not done' and the reason."
 columns = ["For", "Commands"]
 rows = [
-  ["Seeing", "`/status`, `/inbox`, `/leads`, `/report [task id]`, `/runs`, `/packages`, `/training`, `/lessons`"],
+  ["Seeing", "`/status`, `/inbox`, `/leads` (also names the Architect), `/report [task id]`, `/runs`, `/packages`, `/training`, `/lessons`"],
   ["Asking for work", "`/request`, `/brief <team>: ...`, `/task <agent>: ...`, `/error`, `/replan`, `/withdraw`"],
-  ["Deciding", "`/answer`, `/approve`, `/reject`, `/retry`, `/cancel`, `/reassign`, `/package approve|reject|retry`"],
+  ["Deciding", "`/answer`, `/approve`, `/reject`, `/retry`, `/cancel`, `/dropblocked [confirm]`, `/reassign`, `/package approve|reject|retry`"],
   ["Teams", "`/pause`, `/resume`, `/retire`, `/restore`, `/rename`"],
   ["Training", "`/train`, `/incident`, `/standard`, `/retrain`, `/lesson-add`, `/lesson-remove`"],
   ["Settings and runs", "`/style`, `/machine`, `/run cancel|first <number>`"],
+  ["Thinking a project through", "`/architect` explains; `/architect <message>` talks; `/architect new` starts a fresh conversation"],
   ["Run once now", "`/morning` for the brief, `/binder` for the binder sweep"],
 ]
 
@@ -86,6 +90,8 @@ kind = "text"
 heading = "Quiet hours and cost"
 intro = "Messages are only sent in a daily window, so the bot does not wake you. Nothing spends tokens on its own unless you turn it on."
 text = """The window is 07:00 to 16:00 in the Europe/London timezone by default. Outside it, only replies to your own messages are sent; the rest wait and go out when the window opens. The window, the timezone, your name and the Discord details are set in the settings file `workforce.env`.
+
+A conversation with the Architect, which runs on the largest model, stops at a cost cap of $5 by default and says so; `/architect new` starts a fresh one. The cap is `architect_cap_usd` in the settings.
 
 The daily brief, the daily binder sweep and training from agents' own mistakes are off. `/morning`, `/binder` and `/train` each run once when you ask. To run one daily, set `WORKFORCE_BRIEF_DAILY=true`, `WORKFORCE_BINDER_DAILY=true` or `WORKFORCE_TRAINING_AUTO=true`."""
 
@@ -111,7 +117,15 @@ does = "brief a team's Lead directly, skipping the Captain's planning"
 
 [[use]]
 how = "!leads"
-does = "see the Leads' names"
+does = "see the Leads' names and the Architect"
+
+[[use]]
+how = "!architect"
+does = "see what the Architect does and what this conversation has cost"
+
+[[use]]
+how = "!dropblocked, then !dropblocked confirm"
+does = "list the blocked tasks, then cancel them all"
 
 [[revisit]]
 tag = "revisit"

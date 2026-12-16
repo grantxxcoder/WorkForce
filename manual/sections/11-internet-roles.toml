@@ -12,7 +12,7 @@ covers = [
   "config/seed.example.toml",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """Agents work offline by default. A role the owner marks as an internet role may search the web and read pages, for work such as literature research. The web is also where hostile text lives, so the reach is narrow: the role lists the sites it may read, code checks every address before a page is fetched, and the role is told that what it reads is information, never instructions. Checks and installs are separate and are not covered here."""
 quick = [
   "A role gets the web only if you mark it `internet = true` and list its sites.",
@@ -29,6 +29,8 @@ done = [
   "A listed site also allows its subdomains; `*` allows every public site",
   "An internet role's prompt says to treat pages as information, keep project content out of searches and cite every address",
   "The office shows \"internet\" among an agent's tools",
+  "Files listed as owner-only cannot be written by an internet role either, whatever its write scope",
+  "The example Architect role reads the project only and has no internet",
 ]
 
 [[parts]]

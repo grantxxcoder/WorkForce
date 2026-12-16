@@ -13,7 +13,7 @@ covers = [
   "config/seed.example.toml",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """The sandbox is a separate container where agents' checks run: tests, linters, builds. Agents have no shell, so the only way for one to run anything is to name a check you wrote in the project's settings. The sandbox then runs your command in that agent's checkout with no internet, no secrets, a time limit, and a ceiling on processor and memory. It exists so that code an agent has just written can be tried without risk to the rest of the machine."""
 quick = [
   "Agents name a check; they never type a command. Your command runs, not theirs.",
@@ -32,6 +32,7 @@ done = [
   "Runs only happen inside agents' checkouts; any other folder is refused",
   "`sandbox-setup` installs dependencies from the default branch in a short-lived container with internet and no secrets",
   "A failed install leaves the working dependencies in place",
+  "A project can list owner-only files that no agent may write, the Configurator included",
 ]
 
 [[parts]]
@@ -95,6 +96,19 @@ notes = [
   "A plain check: the agent names `test` and waits for the result.",
   "A check with `{args}`: the agent supplies the arguments, such as a script to run.",
 ]
+
+[[parts]]
+kind = "text"
+heading = "Files only you may change"
+intro = "Some files keep everything else safe, such as the rules for agents' tools and the sandbox's own code. A project can list them so that no agent can widen its own limits."
+
+text = """In the project's entry, `owner_only` lists file patterns that no agent may write, not even the Configurator. This is checked on every write, before the protected-files and write-scope checks, and the refusal says only the owner may change the file. Secret files (`.env`, `*.pem`, `*.key`) stay unwritable for everyone regardless.
+
+The seed example shows WorkForce working on itself, with the policy, sandbox, config, database, office password, scripts and container files all owner-only. That entry is commented out by default."""
+
+[[use]]
+how = "config/seed.toml › owner_only"
+does = "list files no agent may change, then re-seed"
 
 [[use]]
 how = "docker compose run --rm sandbox-setup GymGrowth"

@@ -11,7 +11,7 @@ covers = [
   "docs/setup-ubuntu.md",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """The doctor is a health check you run by hand. It looks at the setup, not the work: whether GitHub accepts the credentials, whether each repository can be read and downloaded, whether the sandbox and installer answer, and whether each team is staffed. It prints one line per thing, `OK` or `FIX`, with the exact remedy under each `FIX`. If it finds nothing, the fault is in the work, and the logs are the next place to look."""
 quick = [
   "Run the doctor first, every time something fails: `docker compose run --rm worker workforce doctor`.",
@@ -29,6 +29,9 @@ done = [
   "Checks that keep being stopped for time are named, with the setting to raise",
   "Blocked tasks and failed briefs listed with the command to retry; tasks that are only waiting are marked as not stuck",
   "The office password being set is checked",
+  "The inbox command also lists agents stuck on a drill, so they are not missed",
+  "A Notifications view in the office gathers everything waiting on you, blocked tasks included",
+  "`/dropblocked` lists blocked tasks; `/dropblocked confirm` cancels them all",
 ]
 
 [[parts]]
@@ -92,6 +95,14 @@ does = "show errors from the system itself"
 [[use]]
 how = "/retry 14"
 does = "run a blocked task again after its cause is fixed"
+
+[[use]]
+how = "/dropblocked, then /dropblocked confirm"
+does = "list every blocked task, then cancel them all at once"
+
+[[use]]
+how = "Office › Views › Notifications"
+does = "see everything waiting on you in one list"
 
 [[use]]
 how = "docker compose up -d --build"

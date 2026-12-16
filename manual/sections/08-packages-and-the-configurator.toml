@@ -13,7 +13,7 @@ covers = [
   "src/workforce/workflows/execution.py",
 ]
 reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
 about = """A package is code written by strangers that the project would run. So no worker may simply add one. A worker who needs a package must ask; the facts about it are gathered from the public registry and a vulnerability database; a Lead, the Captain or you decide; and only the Configurator, the one role allowed to touch the package lists, adds it. Fetching happens in a separate installer service, never inside an agent's checkout. Two kinds of project are understood: npm (JavaScript) and PyPI (Python, managed with uv)."""
 quick = [
   "Workers cannot add packages; they ask, and a request moves up the chain until someone decides.",
@@ -31,7 +31,7 @@ done = [
   "The Configurator gets a task whose only tool adds exactly the approved package, with no arguments to change",
   "The installer service works out the new package list and lock file without installing or running package code",
   "After the change is merged, the project's dependencies are reinstalled for the sandbox and the asker is told to continue",
-  "Protected files are refused to every role except the Configurator, and secrets files to all",
+  "Protected files are refused to every role except the Configurator; secrets files and the project's owner-only files are refused to all",
   "Requests settled another way, such as an answer from you or a cancelled task, are closed automatically",
 ]
 
@@ -79,7 +79,7 @@ rows = [
 kind = "text"
 heading = "Why only the Configurator"
 intro = "Package lists decide what code runs in every check and every build. Keeping them behind one role, with one narrow tool, means a bad dependency cannot slip in through an ordinary change."
-text = """Each project lists protected files in the seed file, for example `package.json` and its lock file, or `pyproject.toml` and `uv.lock`, plus build and workflow files. Every role refuses them except one with `config_editor` set, the Configurator. Secrets files such as `.env` can never be written by anyone.
+text = """Each project lists protected files in the seed file, for example `package.json` and its lock file, or `pyproject.toml` and `uv.lock`, plus build and workflow files. Every role refuses them except one with `config_editor` set, the Configurator. Secrets files such as `.env` can never be written by anyone. A project may also list owner-only files; no agent may write those, the Configurator included, and the refusal says only the owner may change them. This applies to the Configurator's tasks too.
 
 The Configurator's task carries a tool called `add_package`. It takes no arguments, so it can add only the package that was approved. It is sent to the installer service, which works in a scratch folder with the two package files, runs the add command in a mode that downloads nothing into the project and runs no package code, and sends the new files back. The Configurator is told to change nothing else.
 
