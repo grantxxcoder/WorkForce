@@ -1,0 +1,92 @@
+number = 10
+title = "The morning brief"
+strap = "How you hear what the last day amounted to, without having to ask anyone."
+group = "How it works"
+colour = "amber"
+covers = [
+  "src/workforce/workflows/morning.py",
+  "src/workforce/brief.py",
+  "src/workforce/agents/prompts.py",
+  "src/workforce/config.py",
+  "src/workforce/chat/commands.py",
+]
+reviewed = 2026-12-16
+reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+about = """The morning brief is a short report of what the company did since the last one. Code gathers the facts from the board, the run queue, incidents and the notes agents flagged. The Captain is asked for one thing only: the five points most worth your attention. They arrive in chat, with a fuller PDF attached. It exists so you can catch up in a minute instead of walking the board."""
+quick = [
+  "The daily brief is off until you turn it on; /morning makes one whenever you ask.",
+  "Code gathers and lays out the facts; the Captain only picks the five points.",
+  "On a quiet day you get one line and nothing is spent on a model.",
+]
+
+done = [
+  "A brief is made on request with /morning, or daily at your chosen hour if switched on",
+  "Each brief covers everything since the previous one, or the last day for the first",
+  "The Captain picks five points from the facts; if that fails, the first five by rule are sent",
+  "A quiet day sends one line and makes no model call and no report",
+  "A PDF is laid out by code and attached to the chat message; if layout fails, the points go alone",
+  "Never run twice for the same morning, and a failure never stops the other work",
+]
+
+[[parts]]
+kind = "steps"
+heading = "How a brief is made"
+intro = "The clock and the facts are handled by code, so the brief is predictable and cheap. The only judgement asked of an agent is which points matter most."
+steps = [
+  { title = "The trigger", text = "Either you send /morning, or the daily hour in your time zone has passed and today's brief is not yet made." },
+  { title = "Gathering", text = "Code collects everything since the last brief and writes it as plain lines." },
+  { title = "The Captain picks", text = "The Captain chooses the five points most worth your attention, using the chat model." },
+  { title = "Delivery", text = "Code lays out the PDF and sends the points to you in chat as an urgent message with the PDF attached." },
+]
+
+[[parts]]
+kind = "table"
+heading = "What the brief contains"
+intro = "The PDF has the five points highlighted at the top, then a section for each kind of fact. Sections with nothing in them are left out."
+columns = ["Section", "What it holds"]
+rows = [
+  ["Needs you", "Questions waiting for you, tasks awaiting your sign-off, and tasks that have stopped, with the reason."],
+  ["Completed", "Tasks finished since the last brief, grouped by team, each with a one-line result."],
+  ["Worth knowing", "Findings, choices and risks that agents flagged, with their reasons."],
+  ["Experiments", "Experiment runs that finished, passed or failed, and how long they took."],
+  ["Under way", "Tasks being worked on, checked or awaiting merge now."],
+  ["Training", "Incidents recorded since the last brief and their status."],
+  ["Spend", "Cost since the last brief, and the month so far against your monthly cap if you set one."],
+]
+
+[[parts]]
+kind = "text"
+heading = "Quiet days and failures"
+intro = "The brief is built to keep arriving even when parts of it fail, and to cost nothing when there is nothing to say."
+text = """If nothing was completed, learned, run or recorded for training, and nothing needs you, the message is a single line saying it was a quiet day. No model is asked and no PDF is made. Under way and spend alone do not count as news.
+
+If the Captain cannot be asked, the points are chosen by rule: what needs you first, then what is worth knowing, then experiments, then completed work, five at most. If the PDF cannot be laid out, the points are sent without it. Each morning is tried once only."""
+
+[[parts]]
+kind = "code"
+heading = "Settings"
+intro = "Nothing here spends tokens by itself unless you turn it on. These settings sit with the other company settings."
+code = """(1)brief_daily = false
+(2)brief_time  = 07:00
+(3)owner_name  = "Grant\""""
+notes = [
+  "Daily brief: off by default. While off, a brief is made only when you send /morning.",
+  "The hour the daily brief is made, in your time zone.",
+  "The name the greeting uses: \"Good morning, Grant.\"",
+]
+
+[[use]]
+how = "/morning"
+does = "make a brief now, covering everything since the last one"
+
+[[use]]
+how = "brief_daily and brief_time in the settings"
+does = "switch on the daily brief and choose its hour"
+
+[[use]]
+how = "The briefs folder inside the data folder"
+does = "find the saved PDFs, one per day, named brief-DATE.pdf"
+
+[[revisit]]
+tag = "revisit"
+text = "Several briefs asked for on the same day share a file name, so the later PDF replaces the earlier"
