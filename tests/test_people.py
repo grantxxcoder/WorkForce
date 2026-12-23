@@ -331,3 +331,58 @@ def test_someone_signed_in_sets_themselves_up_and_nobody_else(engine, ids):
     assert joined["person"] == "Kim", "whoever is signed in, whatever the form says"
     with Session(engine) as session:
         assert session.exec(select(Team).where(Team.name == "Mine")).one().person_id == kim
+
+
+def test_the_lobby_adds_someone_new_in_one_step_and_saves_nothing_if_any_part_is_wrong(
+    engine, ids, tmp_path
+):
+    saved = tmp_path / "office.toml"
+    api = TestClient(create_app(engine, password="open sesame", owner_name="Grant", overlay=saved))
+    offered = api.get("/office/join/options").json()
+    assert offered["suggested_captain"] and offered["personalities"]
+    setup = {"name": "Kim", "password": "long enough", "rank": 3, "company": "Acme",
+             "captain_name": "Cap", "team_name": "Alpha",
+             "template_id": ids.alpha, "project_id": ids.project}  # fmt: skip
+
+    # Asked step by step, each clash is named by its field before anything is written.
+    check = api.post("/office/join/check", json={**setup, "new_person": True}, headers=KEY)
+    assert set(check.json()["problems"]) == {"captain_name", "team_name"}
+    office_key = api.post(
+        "/office/join/check", json={"new_person": True, "name": "Kim", "password": "open sesame"},
+        headers=KEY,
+    ).json()["problems"]  # fmt: skip
+    assert office_key == {"password": "That is the office password. Choose another."}
+
+    refused = api.post("/office/join", json=setup, headers=KEY)
+    assert refused.status_code == 409 and "already a team called Alpha" in refused.json()["detail"]
+    assert api.get("/office/join/options").json()["people"] == [], "nobody half made"
+    assert not saved.exists() or "Kim" not in saved.read_text()
+
+    fixed = {**setup, "captain_name": "", "team_name": "Kim Devs"}
+    joined = api.post("/office/join", json=fixed, headers=KEY).json()
+    assert (joined["person"], joined["company"], joined["team"]) == ("Kim", "Acme", "Kim Devs")
+    assert joined["captain"] == offered["suggested_captain"]
+    # Their own password signs them in straight away.
+    me = api.post("/office/admin/unlock", headers={PASSWORD_HEADER: "long enough"}).json()
+    assert (me["person"], me["host"]) == ("Kim", False)
+
+
+def test_the_rules_a_line_overrides_are_listed_so_each_can_be_removed(engine, ids):
+    with Session(engine) as session:
+        broad = engagement.set_rule(session, "kind:worker", "kind:lead", guidance="Broad")
+        narrow = engagement.set_rule(
+            session, f"agent:{ids.ada}", f"agent:{ids.lena}", guidance="Narrow"
+        )
+        session.commit()
+        line = next(
+            e for e in engagement.graph(session)["edges"] if e["from"] == f"agent:{ids.ada}"
+        )
+        assert line["rule"]["id"] == narrow.id
+        assert [rule["id"] for rule in line["under"]] == [broad.id]
+        engagement.remove_rule(session, narrow.id)
+        engagement.remove_rule(session, broad.id)
+        session.commit()
+        line = next(
+            e for e in engagement.graph(session)["edges"] if e["from"] == f"agent:{ids.ada}"
+        )
+        assert (line["rule"], line["under"]) == (None, [])

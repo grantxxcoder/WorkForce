@@ -268,6 +268,58 @@ def give_captain(
     return captain
 
 
+def personalities() -> tuple[str, ...]:
+    """Ready-made Captain personalities the lobby offers."""
+    return _PERSONALITIES
+
+
+def suggested_captain(session: Session) -> str:
+    """A Captain's name nobody has yet, to offer before anyone types one."""
+    return _free_name({agent.name.lower() for agent in session.exec(select(Agent))})
+
+
+def joining_problems(
+    session: Session,
+    *,
+    person_name: str = "",
+    password: str = "",
+    new_person: bool = False,
+    captain_name: str = "",
+    team_name: str = "",
+    template_id: int | None = None,
+    project_id: int | None = None,
+) -> dict[str, str]:
+    """Everything wrong with a joining, by field, found before anything is written.
+
+    Only the fields given are checked, so the lobby can ask about each step as it goes.
+    """
+    problems: dict[str, str] = {}
+    if new_person:
+        wanted = " ".join(person_name.split())
+        taken = {row.name.lower() for row in session.exec(select(Person))}
+        if not wanted:
+            problems["name"] = "Give them a name."
+        elif wanted.lower() in taken:
+            problems["name"] = f"There is already someone called {wanted}."
+        if len(password) < 8:
+            problems["password"] = "A password needs at least 8 characters."
+    captain = " ".join(captain_name.split())
+    if captain and captain.lower() in {a.name.lower() for a in session.exec(select(Agent))}:
+        problems["captain_name"] = f"There is already an agent called {captain}."
+    team = " ".join(team_name.split())
+    if team and team.lower() in {t.name.lower() for t in active_teams(session)}:
+        problems["team_name"] = f"There is already a team called {team}."
+    if template_id is not None:
+        template = session.get(Team, template_id)
+        if template is None:
+            problems["template_id"] = "That team does not exist any more."
+        elif session.exec(select(Agent).where(Agent.team_id == template_id)).first() is None:
+            problems["template_id"] = f"{template.name} has nobody in it to copy."
+    if project_id is not None and session.get(Project, project_id) is None:
+        problems["project_id"] = "That project does not exist any more."
+    return problems
+
+
 def _free_name(taken: set[str]) -> str:
     for round_ in range(1, 100):
         for name in _NAMES:

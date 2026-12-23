@@ -9,66 +9,92 @@
 </head>
 <body>
 <main>
-  <h1>WORK FORCE</h1>
-  <p class="lead">The lobby. Set someone up here before their agents walk into the office: who they are, their company, their Captain and their first team.</p>
+  <header>
+    <h1>WORK FORCE</h1>
+    <p class="lead">The lobby. A few short steps, then their agents walk into the office.</p>
+    <ol id="progress" aria-label="Steps" hidden></ol>
+  </header>
 
-  <section id="step-key">
-    <h2>1. Who is setting this up?</h2>
-    <p>Type your password. The host uses the office password and can add someone new; anyone the host has already added uses their own.</p>
-    <form id="key-form">
-      <input type="password" id="key" autocomplete="current-password" aria-label="Your password" required>
-      <button type="submit">Continue</button>
-    </form>
-    <p class="problem" id="key-problem" role="alert" hidden></p>
-  </section>
-
-  <section id="step-form" hidden>
-    <h2 id="who"></h2>
-    <form id="join-form">
-      <fieldset id="new-person" hidden>
-        <legend>The person</legend>
-        <label>Who is joining
-          <select name="person"></select></label>
-        <div id="brand-new">
-          <label>Their name <input name="name" maxlength="40"></label>
-          <label>A password for them (at least 8 characters; you tell it to them)
-            <input type="password" name="password" autocomplete="new-password" minlength="8"></label>
-          <label>Rank (0 to 99; higher outranks lower, and the host is above everyone)
-            <input type="number" name="rank" min="0" max="99" value="0"></label>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Their company</legend>
-        <label>Company (a new name puts up a new building; an existing one adds a floor to it)
-          <input name="company" list="companies" maxlength="60" required></label>
-        <datalist id="companies"></datalist>
-      </fieldset>
-      <fieldset>
-        <legend>Their Captain</legend>
-        <label>Name (leave empty and one is chosen)
-          <input name="captain_name" maxlength="30"></label>
-        <label>Personality, in a sentence
-          <input name="personality" maxlength="200" placeholder="Calm and decisive. Gets to the point."></label>
-      </fieldset>
-      <fieldset>
-        <legend>Their first team</legend>
-        <label>Team name <input name="team_name" maxlength="40" required></label>
-        <label>Built like
-          <select name="template_id" required></select></label>
-        <label>Working on
-          <select name="project_id" required></select></label>
-      </fieldset>
-      <button type="submit">Enter the office</button>
-      <p class="problem" id="join-problem" role="alert" hidden></p>
+  <!-- Only shown when this tab does not already know a password. -->
+  <section id="step-key" data-step="key" hidden>
+    <h2>Who is setting this up?</h2>
+    <p class="small">The host types the office password. Anyone the host has already added types their own.</p>
+    <form data-form="key">
+      <input type="password" name="key" autocomplete="current-password" aria-label="Your password" required>
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="submit" class="go">Continue</button></p>
     </form>
   </section>
 
-  <section id="step-done" hidden>
-    <h2>They are in</h2>
+  <section data-step="person" hidden>
+    <h2>Who is joining?</h2>
+    <form data-form="person">
+      <div class="chips" id="person-chips" role="radiogroup" aria-label="Who is joining"></div>
+      <div id="brand-new">
+        <label>Their name <input name="name" maxlength="40" autocomplete="off"></label>
+        <label>A password for them, at least 8 characters (you tell it to them)
+          <span class="with-eye"><input type="password" name="password" autocomplete="new-password">
+          <button type="button" class="eye" aria-label="Show the password">Show</button></span></label>
+        <label>Rank: <output name="rank-shown">0</output> <span class="small">(higher outranks lower; you are above everyone)</span>
+          <input type="range" name="rank" min="0" max="99" value="0"></label>
+      </div>
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="submit" class="go">Next</button></p>
+    </form>
+  </section>
+
+  <section data-step="company" hidden>
+    <h2>Which company are they with?</h2>
+    <form data-form="company">
+      <div class="chips" id="company-chips" role="radiogroup" aria-label="Company"></div>
+      <label id="new-company">A new company's name <input name="company" maxlength="60" autocomplete="off"></label>
+      <p class="small">An existing company gives them a building in its district; a new one gets a district of its own.</p>
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="button" class="back">Back</button><button type="submit" class="go">Next</button></p>
+    </form>
+  </section>
+
+  <section data-step="captain" hidden>
+    <h2>Their Captain</h2>
+    <form data-form="captain">
+      <label>Name <input name="captain_name" maxlength="30" autocomplete="off"></label>
+      <p class="small">Personality, in a sentence. Pick one or write your own.</p>
+      <div class="chips" id="personality-chips"></div>
+      <input name="personality" maxlength="200" aria-label="Personality">
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="button" class="back">Back</button><button type="submit" class="go">Next</button></p>
+    </form>
+  </section>
+
+  <section data-step="team" hidden>
+    <h2>Their first team</h2>
+    <form data-form="team">
+      <label>Team name <input name="team_name" maxlength="40" autocomplete="off" required></label>
+      <p class="small">Built like</p>
+      <div class="cards" id="template-cards" role="radiogroup" aria-label="Built like"></div>
+      <label>Working on <select name="project_id" required></select></label>
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="button" class="back">Back</button><button type="submit" class="go">Next</button></p>
+    </form>
+  </section>
+
+  <section data-step="review" hidden>
+    <h2>All set?</h2>
+    <form data-form="review">
+      <dl id="summary"></dl>
+      <p class="problem" role="alert" hidden></p>
+      <p class="nav"><button type="button" class="back">Back</button><button type="submit" class="go">Enter the office</button></p>
+    </form>
+  </section>
+
+  <section data-step="done" hidden>
+    <h2 id="done-title">They are in</h2>
     <p id="done-words"></p>
-    <p><a class="button" href="/office">Open the office</a></p>
-    <p class="small">In the office, open the menu and press Sign in with that person's password to see their floor, send their Captain a request and settle what waits on them.</p>
-    <p><button type="button" id="again">Set up someone else</button></p>
+    <p class="nav stack">
+      <button type="button" class="go" id="enter-as" hidden></button>
+      <a class="button" href="/office" id="back-to-office">Back to the office</a>
+      <button type="button" id="again">Set up someone else</button>
+    </p>
   </section>
 </main>
 <script type="module" src="/office/static/join.js"></script>

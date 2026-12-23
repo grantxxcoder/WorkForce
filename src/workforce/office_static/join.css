@@ -1,23 +1,59 @@
 :root { --ink: #e8ecf4; --muted: #9aa3b5; --edge: rgba(255, 255, 255, 0.14); --bad: #ff5468; --go: #7cc4ff; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #0a0c14; color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 560px; margin: 0 auto; padding: 32px 18px 60px; }
-h1 { margin: 0 0 8px; font: 700 16px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.28em; }
-h2 { margin: 26px 0 8px; font-size: 19px; }
-.lead, .small, legend, label { color: var(--muted); }
-.small { font-size: 13px; }
-form { display: grid; gap: 12px; }
-fieldset { margin: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; display: grid; gap: 10px; }
-legend { padding: 0 6px; font-size: 13px; }
-label { display: grid; gap: 4px; font-size: 13px; }
+main { max-width: 560px; margin: 0 auto; padding: 28px 18px 60px; }
+h1 { margin: 0 0 6px; font: 700 16px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.28em; }
+h2 { margin: 22px 0 12px; font-size: 21px; }
+.lead, .small, label, dt { color: var(--muted); }
+.lead { margin: 0; }
+.small { font-size: 13px; margin: 0; }
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 5px; font-size: 13px; }
 input, select, button, .button {
-  min-height: 38px; padding: 7px 11px; border: 1px solid var(--edge); border-radius: 9px;
+  min-height: 42px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px;
   background: rgba(255, 255, 255, 0.06); color: var(--ink); font: 15px system-ui, sans-serif;
 }
+input[type="range"] { min-height: 0; padding: 0; accent-color: var(--go); background: none; border: 0; }
 select option { background: #0a0c14; }
-button, .button { font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
-button[type="submit"], .button { border-color: var(--go); color: var(--go); }
+button, .button { font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.go, .button { border-color: var(--go); color: var(--go); }
+.go { background: rgba(124, 196, 255, 0.12); }
 input:focus-visible, select:focus-visible, button:hover, button:focus-visible, .button:hover { border-color: var(--go); outline: none; }
+[aria-invalid="true"] { border-color: var(--bad); }
 .problem { margin: 0; color: var(--bad); }
 [hidden] { display: none !important; }
-#brand-new { display: grid; gap: 10px; }
+
+/* progress: one pill per step, the current one lit */
+#progress { display: flex; gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; }
+#progress li { flex: 1; padding-top: 8px; border-top: 3px solid var(--edge); color: var(--muted); font-size: 12px; transition: border-color 0.25s, color 0.25s; }
+#progress li.done { border-color: rgba(124, 196, 255, 0.45); }
+#progress li.now { border-color: var(--go); color: var(--ink); }
+
+/* steps slide in */
+section:not([hidden]) { animation: arrive 0.22s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { section:not([hidden]) { animation: none; } #progress li { transition: none; } }
+
+/* choices */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { min-height: 38px; font-weight: 500; border-radius: 999px; text-align: left; }
+.chips button[aria-checked="true"], .cards button[aria-checked="true"] { border-color: var(--go); background: rgba(124, 196, 255, 0.14); color: var(--ink); }
+.cards { display: grid; gap: 8px; }
+.cards button { display: grid; justify-items: start; gap: 2px; text-align: left; font-weight: 400; padding: 10px 12px; }
+.cards b { font-weight: 600; }
+.cards span { color: var(--muted); font-size: 13px; }
+#brand-new { display: grid; gap: 12px; }
+.with-eye { display: flex; gap: 8px; }
+.with-eye input { flex: 1; min-width: 0; }
+.eye { font-weight: 500; }
+
+/* the summary */
+dl { margin: 0; display: grid; gap: 10px; }
+dl div { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
+dt { font-size: 13px; }
+dd { margin: 0; }
+
+.nav { display: flex; gap: 10px; justify-content: flex-end; margin: 4px 0 0; }
+.nav .go { min-width: 120px; }
+.nav.stack { flex-direction: column; align-items: stretch; }

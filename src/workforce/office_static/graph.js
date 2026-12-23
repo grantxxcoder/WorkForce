@@ -427,10 +427,27 @@ function edgePanel(edge) {
       <p class="facts">A rule never stops a question. An agent who has looked and is still unsure asks; a line over its limit turns red so you can see it.</p>
       <p class="buttons">
         <button type="submit">Save the rule</button>
-        ${edge.rule ? `<button type="button" data-remove="${edge.rule.id}">Remove it</button>` : ""}
+        ${edge.rule ? `<button type="button" data-remove="${edge.rule.id}">Remove it${reach(edge.rule)}</button>` : ""}
       </p>
+      ${edge.under?.length ? `
+        <h4>Also on this line</h4>
+        <p class="facts">Wider rules the one above overrides. Removing the one above brings the first of these in, so the line stays coloured until every one is gone.</p>
+        <ul class="under">${edge.under.map((rule) => `
+          <li><span>${escapeHtml(first(scopeWords(rule)))}: ${escapeHtml(ruleWords(rule) || "no wording")}</span>
+            <button type="button" data-remove="${rule.id}">Remove${reach(rule)}</button></li>`).join("")}</ul>` : ""}
       <p class="problem" role="alert" hidden></p>
     </form>`;
+
+  function scopeWords(rule) {
+    return scopes.find((scope) => scope.value === `${rule.source}|${rule.target}`)?.words
+      ?? `${rule.source} asking ${rule.target}`;
+  }
+}
+
+/** How many other lines a rule also covers, said on its remove button. */
+function reach(rule) {
+  const lines = edges.filter((edge) => edge.rule?.id === rule.id || edge.under?.some((under) => under.id === rule.id)).length;
+  return lines > 1 ? ` (from all ${lines} lines)` : "";
 }
 
 function change(path, payload, form) {
