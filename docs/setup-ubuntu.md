@@ -412,10 +412,15 @@ the top. Code decides every step.
    sets how many times (1).
 3. **Tried once on a larger model**, the next one up `WORKFORCE_MODEL_LADDER`
    (haiku, sonnet, opus). Skipped if the agent is already on the largest.
-4. **Blocked**, and you are told, with the last reason.
+4. **Asked up the chain.** The worker asks its Lead how to go about it, in its own words
+   with the last reason. The Lead answers or passes it to the Captain, who answers or
+   passes it to you, like any other question. With the answer, the task gets one more
+   try on the larger model. Once per task.
+5. **Blocked**, and you are told, with the last reason.
 
 Waiting for an answer, a package or a run is not a failure and does not climb. Each rung
-that runs an agent costs one more run of that task, so at most two extra.
+that runs an agent costs one more run of that task, so at most three extra, plus the
+Lead's (and perhaps the Captain's) answer.
 
 ## Who has a name
 

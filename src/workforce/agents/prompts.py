@@ -211,6 +211,18 @@ def task_prompt(task: Task, clarifications: Clarifications, feedback: list[str])
     )
 
 
+def stuck_on_task(attempts: int, failure: str) -> str:
+    """What goes up the chain when a task has failed every retry code can give it."""
+    tries = "once" if attempts <= 1 else f"{attempts + 1} times"
+    return (
+        f"I have tried this task {tries} and it keeps failing. Nothing from those attempts "
+        f"was kept. The last attempt failed because:\n{failure}\n"
+        "How should I go about it instead? For example: a different approach, a narrower "
+        "part of it to do, or files I should or should not touch. I get one more try with "
+        "your answer."
+    )
+
+
 def run_refused_too_often(asked: str, problem: str) -> str:
     """What goes up the chain when an agent's runs keep being refused."""
     return (

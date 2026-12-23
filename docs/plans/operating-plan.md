@@ -57,5 +57,5 @@ Agreed 7 December 2026. Goal: a well-oiled machine that needs the owner only for
 ## Progress
 
 - **A, routing by code:** built.
-- **B, the failure ladder:** built in part. Done: handed on by code, retried with the reason, retried on a larger model. Not done: the Lead re-planning and the Captain as rungs before the owner.
+- **B, the failure ladder:** built. Handed on by code, retried with the reason, retried on a larger model, then asked up the chain (Lead, then Captain, then the owner) with one more try after the answer.
 - **G, H, C, F, E:** not started. **D:** an integration step exists; not confirmed complete.

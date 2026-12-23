@@ -11,7 +11,7 @@ from sqlmodel import Session, col, select
 
 from workforce import ladder
 from workforce.agents.policy import out_of_scope
-from workforce.agents.prompts import run_refused_too_often, task_prompt
+from workforce.agents.prompts import run_refused_too_often, stuck_on_task, task_prompt
 from workforce.agents.protocol import WorkReport
 from workforce.agents.runner import AgentRequest
 from workforce.board.service import Board
@@ -353,6 +353,8 @@ class Execution:
             ladder=deps.model_ladder,
             retries=deps.retries,
         )
+        if step.ask_up:
+            return self._ask_up(session, board, assignment, task, result)
         if not step.retry:
             return False
         task.last_failure = result.detail
@@ -367,6 +369,26 @@ class Execution:
         )
         if step.assignee is not None:
             board.assign(pk(task), pk(step.assignee), actor=LADDER)
+        return True
+
+    @staticmethod
+    def _ask_up(
+        session: Session, board: Board, assignment: _Assignment, task: Task, result: _Result
+    ) -> bool:
+        """Every retry code can give has failed: ask the Lead, word for word up the chain.
+
+        The answer is relayed back down and the task has one more try (see ``ladder``)."""
+        task.last_failure = result.detail
+        task.asked_up = True
+        session.add(task)
+        question = stuck_on_task(task.attempts, result.detail)
+        board.transition(
+            pk(task),
+            TaskStatus.BLOCKED,
+            actor=LADDER,
+            detail=f"{ladder.ASK_UP.note}: {result.detail}",
+        )
+        ChainOfCommand(session).ask(assignment.actor.agent, question, task_id=task.id)
         return True
 
     @staticmethod

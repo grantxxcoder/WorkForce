@@ -3,7 +3,10 @@
     1. Hand it to someone who may change the files, if that was the problem.
     2. Try once more, telling the agent what went wrong.
     3. Try once more on a larger model.
-    4. Only then is the task blocked and a person told.
+    4. Ask the Lead how to go about it. The question climbs the chain of command as any
+       other does: the Lead answers or passes it to the Captain, who answers or passes it
+       to the owner. The answer comes back down and the task has one more try.
+    5. Only then is the task blocked and a person told.
 
 Waiting for an answer, a package or a run is not a failure and never comes here.
 """
@@ -23,9 +26,11 @@ class Step:
     retry: bool
     note: str = ""
     assignee: Agent | None = None
+    ask_up: bool = False  # take it up the chain of command instead of retrying
 
 
 GIVE_UP = Step(retry=False)
+ASK_UP = Step(retry=False, note="Asked up the chain how to go about it", ask_up=True)
 
 
 def bigger(model: str, ladder: tuple[str, ...]) -> str:
@@ -57,7 +62,7 @@ def next_step(
         return Step(True, "Trying again with what went wrong")
     if task.attempts == retries and bigger(model, ladder) != model:
         return Step(True, f"Trying again on a larger model ({bigger(model, ladder)})")
-    return GIVE_UP
+    return GIVE_UP if task.asked_up else ASK_UP
 
 
 def _someone_who_may(session: Session, task: Task, outside: list[str]) -> Agent | None:

@@ -162,6 +162,7 @@ class Task(SQLModel, table=True):
     files: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     attempts: int = 0  # failed tries so far; see ``ladder``
     rerouted: bool = False  # already handed on once by code after a failure
+    asked_up: bool = False  # already taken up the chain of command once after failing
     last_failure: str = ""  # what went wrong last time, told to whoever tries next
     summary: str = ""  # what the assignee reported on its latest run
     review_rounds: int = 0
