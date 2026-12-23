@@ -1336,6 +1336,16 @@ function render(data) {
   if (selected) renderPanel();
 }
 
+document.getElementById("kill-btn").addEventListener("click", (event) => {
+  const stopping = event.currentTarget.dataset.stopped !== "true";
+  // Through the office's controls, so the password is asked for if it is not known yet.
+  dispatchEvent(new CustomEvent("office:change", { detail: {
+    path: stopping ? "/office/admin/stop" : "/office/admin/go",
+    payload: stopping ? { text: "" } : {},
+    tell: () => refreshState(),
+  } }));
+});
+
 /** Once, now, without waiting for the next poll. */
 async function refreshState() {
   const response = await fetch("/office/state", { cache: "no-store", headers: workspaceHeaders() }).catch(() => null);
@@ -1437,6 +1447,15 @@ function renderSummary(summary, floor) {
     ? `<li class="floor${space.main ? "" : " own"}">${escapeHtml(space.name)}</li>`
     : floor && floor.workspace == null
     ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
+  // The header's kill switch: one click stops everything; when stopped it starts again.
+  const kill = document.getElementById("kill-btn");
+  const stoppedNow = Boolean(summary.stopped);
+  if (kill.dataset.stopped !== String(stoppedNow)) {
+    kill.dataset.stopped = String(stoppedNow);
+    kill.classList.toggle("go", stoppedNow);
+    kill.innerHTML = stoppedNow ? "&#9654; Start again" : "&#9632; Stop";
+    kill.title = stoppedNow ? "Start everything again" : "Stop everything: nothing new starts in any workspace";
+  }
   const halted = summary.stopped
     ? `<li class="stopped" title="${escapeHtml(summary.stopped.why || "Stopped from " + (summary.stopped.by || "the office"))}">STOPPED</li>` : "";
   document.getElementById("summary").innerHTML = `${halted}${where}
