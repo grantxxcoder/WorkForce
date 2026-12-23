@@ -14,7 +14,7 @@ from typing import Generic
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from workforce import engagement, machine
+from workforce import engagement, machine, workspaces
 from workforce.agents.policy import RUN_TOOL
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, R, read_reply
@@ -132,6 +132,9 @@ class Staff:
         self, actor: Actor, request: AgentRequest, reply_model: type[R], *, about: str
     ) -> Run[R]:
         """Run the agent, record the exchange, check its reply and file its notes."""
+        with session_scope(self._engine) as session:
+            # On its own workspace's key; a workspace without its key does not run.
+            request = replace(request, env=workspaces.environment_for(session, actor.agent))
         outcome = self.deps.runner.run(request)
         reply: R | None = None
         malformed = ""

@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import workspaces
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, read_reply
 from workforce.agents.runner import AgentRequest, AgentRunner
@@ -118,6 +119,8 @@ class FitnessTest:
             gym.build(root, drill.files)
             before = gym.snapshot(root)
             scope = gym_scope(drill, role)
+            with session_scope(self._engine) as session:  # on its own workspace's key
+                env = workspaces.environment_for(session, session.get_one(Agent, pk(agent)))
             result = self._runner.run(
                 AgentRequest(
                     agent=agent.name,
@@ -137,6 +140,7 @@ class FitnessTest:
                     max_turns=min(role.max_turns, _MAX_TURNS),
                     budget_usd=min(role.task_budget_usd, _MAX_BUDGET_USD),
                     reply_model=drill.reply_model,
+                    env=env,
                 )
             )
             after = gym.snapshot(root)

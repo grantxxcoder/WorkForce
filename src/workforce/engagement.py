@@ -139,7 +139,7 @@ def graph(session: Session) -> dict[str, Any]:
     # Anyone else with a Captain here stands at the top beside the host.
     others = {
         pk(person): person.name
-        for person in persons.everyone(session)
+        for person in persons.owners(session)
         if not person.host
         and any(w.agent and w.agent.kind is AgentKind.CAPTAIN and w.agent.person_id == person.id
                 for w in people.values())

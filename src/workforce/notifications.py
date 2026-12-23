@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, col, select
 
+from workforce import people, workspaces
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label
 from workforce.models import (
@@ -16,6 +17,7 @@ from workforce.models import (
     Notification,
     NotificationStatus,
     PackageStatus,
+    Task,
     utcnow,
 )
 from workforce.owner import OwnerDesk
@@ -35,8 +37,11 @@ class Notifier:
         notify_until: time,
         timezone: str,
         owner: str = "",
+        person_id: int | None = None,
     ) -> None:
+        """One workspace's messages: ``person_id`` None is the main one."""
         self._session = session
+        self._person = person_id
         self._hey = f"{owner}, " if owner else ""  # how a message to him opens
         self._from = notify_from
         self._until = notify_until
@@ -44,7 +49,7 @@ class Notifier:
 
     def collect(self) -> int:
         """Queue a notification for everything new that needs the owner. Returns how many."""
-        inbox = OwnerDesk(self._session).inbox()
+        inbox = OwnerDesk(self._session, self._person).inbox()
         chain = ChainOfCommand(self._session)
         created = 0
         for question in inbox.questions:
@@ -63,6 +68,9 @@ class Notifier:
                 question_id=question.id,
             )
         for request in packages.unfinished(self._session):
+            task = self._session.get(Task, request.task_id)
+            if task is None or not people.owns_team(self._session, self._person, task.team_id):
+                continue
             if request.status is PackageStatus.FAILED:
                 created += self._queue(
                     f"package-failed:{request.id}:{crc32(request.note.encode())}",
@@ -96,7 +104,13 @@ class Notifier:
                 f"{self._hey}a brief could not be planned (brief {brief.id}): {brief.text}\n"
                 f"{brief.detail}",
             )
-        for incident in self._session.exec(select(Incident).order_by(col(Incident.id))):
+        # Training is shared by every workspace, so it is told in the main one.
+        incidents: list[Incident] = (
+            []
+            if self._person is not None
+            else list(self._session.exec(select(Incident).order_by(col(Incident.id))))
+        )
+        for incident in incidents:
             # Training that sorted itself out waits for the morning brief. Only training
             # that is stuck without him is worth a message.
             if admin.settled(self._session, incident):
@@ -107,11 +121,32 @@ class Notifier:
                         f"{self._hey}training has got stuck and needs a word from you.\n{report}",
                     )
         for chat in self._session.exec(
-            select(ChatMessage).where(col(ChatMessage.status) != ChatStatus.OPEN)
+            select(ChatMessage).where(
+                col(ChatMessage.status) != ChatStatus.OPEN, ChatMessage.person_id == self._person
+            )
         ):
-            speaker = self._session.get(Agent, chat.agent_id) if chat.agent_id else chain.captain()
+            speaker = (
+                self._session.get(Agent, chat.agent_id)
+                if chat.agent_id
+                else chain.captain(self._person)
+            )
             name = speaker.name if speaker else "Captain"
             created += self._queue(f"chat:{chat.id}", f"{name}: {chat.reply}", urgent=True)
+        workspace = workspaces.get(self._session, self._person)
+        why = workspaces.held(self._session, workspace)
+        if why:
+            day = utcnow().date().isoformat()
+            created += self._queue(
+                f"held:{self._person}:{day}:{crc32(why.encode())}",
+                f"{self._hey}{workspaces.shown_name(self._session, workspace)} has stopped "
+                f"starting new work: {why}. Work already running finishes. "
+                + (
+                    "Add the key to workforce.env and run docker compose up -d."
+                    if not workspaces.key_present(workspace)
+                    else "Raise the cap in the office (Actions, Workspaces), or it starts "
+                    "again when the day or month turns over."
+                ),
+            )
         return created
 
     def due(self, now: datetime | None = None) -> list[Notification]:
@@ -119,6 +154,7 @@ class Notifier:
         query = (
             select(Notification)
             .where(Notification.status == NotificationStatus.PENDING)
+            .where(Notification.person_id == self._person)
             .order_by(col(Notification.id))
         )
         if not self.within_hours(now or utcnow()):
@@ -135,6 +171,16 @@ class Notifier:
         notification.sent_at = utcnow()
         self._session.add(notification)
 
+    def replying_to(self, message_id: int, person_id: int | None) -> tuple[int | None, int | None]:
+        """The question a message announced, and whose workspace it came from. A message
+        not sent by the bot keeps the workspace it was written in."""
+        found = self._session.exec(
+            select(Notification).where(Notification.message_id == message_id)
+        ).first()
+        if found is None:
+            return None, person_id
+        return found.question_id, found.person_id
+
     def question_for_message(self, message_id: int) -> int | None:
         """Which question a chat message announced, so a reply to it can answer it."""
         query = select(Notification.question_id).where(Notification.message_id == message_id)
@@ -149,7 +195,13 @@ class Notifier:
         if exists is not None:
             return 0
         self._session.add(
-            Notification(dedupe_key=key, text=text, urgent=urgent, question_id=question_id)
+            Notification(
+                dedupe_key=key,
+                text=text,
+                urgent=urgent,
+                question_id=question_id,
+                person_id=self._person,
+            )
         )
         self._session.flush()
         return 1

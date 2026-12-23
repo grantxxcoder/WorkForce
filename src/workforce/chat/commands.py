@@ -9,7 +9,7 @@ from collections.abc import Callable
 from sqlmodel import Session, col, select
 
 from workforce import inbox as inbox_items
-from workforce import machine, scorecard, teams
+from workforce import machine, scorecard, teams, workspaces
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -32,6 +32,7 @@ Start with a Team Lead's name to talk to that Lead. Reply to a question to answe
 The commands below are shortcuts.
 
 /status - teams, agents and unfinished tasks
+/workspace - which workspace this is, its key, and what it has spent against its caps
 /inbox - what is waiting on you
 /leads - who the Team Leads are, and the Architect
 /architect [new | <message>] - the Architect: thinks a whole project through with you,
@@ -90,10 +91,14 @@ _IT = re.compile(r"\b(it|that|this|the task|that task|this task)\b", re.I)
 
 
 class OwnerCommands:
-    def __init__(self, session: Session, github: GitHubClient) -> None:
+    def __init__(
+        self, session: Session, github: GitHubClient, person_id: int | None = None
+    ) -> None:
+        """``person_id`` is the workspace the message was sent in; None is the main one."""
         self._session = session
         self._github = github
-        self._desk = OwnerDesk(session)
+        self._person = person_id
+        self._desk = OwnerDesk(session, person_id)
         self._board = Board(session)
 
     def handle(self, text: str, *, answering_question: int | None = None) -> str:
@@ -107,7 +112,11 @@ class OwnerCommands:
                 if direct:
                     return direct
                 # Ordinary speech: whoever he is talking to replies, in their own time.
-                self._session.add(ChatMessage(text=text, agent_id=self._lead_addressed(text)))
+                self._session.add(
+                    ChatMessage(
+                        text=text, agent_id=self._lead_addressed(text), person_id=self._person
+                    )
+                )
                 return ""
             name, _, argument = text.partition(" ")
             handler = self._handlers().get(name.split("@")[0].lower())
@@ -140,7 +149,8 @@ class OwnerCommands:
         return {
             "/start": lambda _: HELP,
             "/help": lambda _: HELP,
-            "/status": lambda _: status_report(self._session),
+            "/status": lambda _: status_report(self._session, self._person),
+            "/workspace": lambda _: self._workspace(),
             "/inbox": lambda _: self._inbox(),
             "/ask": self._ask,
             "/answer": self._answer,
@@ -159,7 +169,9 @@ class OwnerCommands:
             "/request": self._request,
             "/morning": self._morning,
             "/runs": lambda _: runs.report(self._session),
-            "/scorecard": lambda _: scorecard.report(scorecard.scorecard(self._session, weeks=2)),
+            "/scorecard": lambda _: scorecard.report(
+                scorecard.scorecard(self._session, person_id=self._person, weeks=2)
+            ),
             "/run": self._run,
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
@@ -208,7 +220,7 @@ class OwnerCommands:
     def _ask(self, argument: str) -> str:
         if not argument:
             raise CommandError("Say what to ask: /ask <question>")
-        self._session.add(ChatMessage(text=argument))
+        self._session.add(ChatMessage(text=argument, person_id=self._person))
         return ""
 
     def _request(self, argument: str) -> str:
@@ -236,9 +248,33 @@ class OwnerCommands:
         return None
 
     def _leads(self) -> list[Agent]:
-        gone = teams.retired_team_ids(self._session)
+        """This workspace's Team Leads."""
+        mine = {_pk(team) for team in self._teams()}
         query = select(Agent).where(Agent.kind == AgentKind.LEAD).order_by(col(Agent.id))
-        return [lead for lead in self._session.exec(query) if lead.team_id not in gone]
+        return [lead for lead in self._session.exec(query) if lead.team_id in mine]
+
+    def _teams(self) -> list[Team]:
+        """This workspace's teams that are still in the office."""
+        return [team for team in active_teams(self._session) if team.person_id == self._person]
+
+    def _workspace(self) -> str:
+        """Which workspace this conversation is, and what it has spent."""
+        row = next(r for r in workspaces.listing(self._session) if r["id"] == self._person)
+        cap = f"${row['monthly_cap_usd']:.2f}" if row["monthly_cap_usd"] else "no cap"
+        daily = f"${row['daily_cap_usd']:.2f}" if row["daily_cap_usd"] else "no cap"
+        key = (
+            f"key {workspaces.KEY_PREFIX}{row['credential']}"
+            if row["credential"]
+            else "the office login"
+        )
+        lines = [
+            f"Workspace: {row['name']}, on {key}.",
+            f"Spent today ${row['spent_today_usd']:.2f} ({daily}); this month "
+            f"${row['spent_month_usd']:.2f} ({cap}).",
+        ]
+        if row["held"]:
+            lines.append(f"Holding all new work: {row['held']}.")
+        return "\n".join(lines)
 
     def _list_leads(self, _: str) -> str:
         lines = []
@@ -265,7 +301,9 @@ class OwnerCommands:
             return f"A fresh conversation with {architect.name}. The earlier one is set aside."
         if argument:
             # The same as opening a message with the Architect's name.
-            self._session.add(ChatMessage(text=argument, agent_id=architect.id))
+            self._session.add(
+                ChatMessage(text=argument, agent_id=architect.id, person_id=self._person)
+            )
             return ""
         spent = designing.spent(self._session)
         return (
@@ -455,15 +493,11 @@ class OwnerCommands:
     def _set_paused(self, argument: str, paused: bool) -> str:
         if not argument:
             raise CommandError("Name a team, or say all")
-        teams = (
-            active_teams(self._session)
-            if argument.lower() == "all"
-            else [self._team_named(argument)]
-        )
-        for team in teams:
+        chosen = self._teams() if argument.lower() == "all" else [self._team_named(argument)]
+        for team in chosen:
             team.paused = paused
             self._session.add(team)
-        names = ", ".join(team.name for team in teams)
+        names = ", ".join(team.name for team in chosen)
         if paused:
             return f"Paused: {names}. Jobs already running will finish; nothing new starts."
         return f"Resumed: {names}."
@@ -474,7 +508,7 @@ class OwnerCommands:
         if not colon or not request.strip():
             return None
         wanted = name.strip().lower()
-        named = [team for team in active_teams(self._session) if team.name.lower() == wanted]
+        named = [team for team in self._teams() if team.name.lower() == wanted]
         return self._brief(f"{named[0].name}: {request.strip()}") if named else None
 
     def _retire(self, argument: str) -> str:
@@ -505,9 +539,11 @@ class OwnerCommands:
         return one_agent(self._session, name, team_id)
 
     def _team_named(self, name: str) -> Team:
-        team = self._session.exec(select(Team).where(col(Team.name).ilike(name.strip()))).first()
-        if team is None or team.retired:
-            known = ", ".join(t.name for t in active_teams(self._session))
+        """One of this workspace's teams, by name."""
+        wanted = name.strip().lower()
+        team = next((t for t in self._teams() if t.name.lower() == wanted), None)
+        if team is None:
+            known = ", ".join(t.name for t in self._teams())
             raise CommandError(f"There is no team called {name.strip()!r}. Teams: {known}")
         return team
 

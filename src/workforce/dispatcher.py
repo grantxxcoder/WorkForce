@@ -9,6 +9,7 @@ from typing import Protocol
 from sqlalchemy import Engine
 from sqlmodel import Session, col, or_, select
 
+from workforce import workspaces
 from workforce.board.service import Board
 from workforce.db import session_scope
 from workforce.labels import agent_label
@@ -73,12 +74,16 @@ class Dispatcher:
                     .where(or_(col(Team.paused).is_(True), col(Team.retired).is_(True)))
                 )
             )
+            # A workspace over its cap, or without its key, starts nothing new.
+            held = workspaces.held_agents(session)
         started = 0
         for job in pending:
             if len(self._running) >= self._max_running:
                 break
             if job.agent_id in paused:
                 continue  # the owner paused or retired this agent's team
+            if job.agent_id in held:
+                continue  # its workspace is held; the owner is told once (notifications)
             active = self._running.values()
             if any(job.key == other.key for other in active):
                 continue

@@ -13,7 +13,16 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import deletion, engagement, machine, people, scorecard, staffing, teams
+from workforce import (
+    deletion,
+    engagement,
+    machine,
+    people,
+    scorecard,
+    staffing,
+    teams,
+    workspaces,
+)
 from workforce import inbox as inbox_items
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
@@ -26,6 +35,7 @@ from workforce.api.schemas import (
     Mistake,
     NewMember,
     NewPerson,
+    NewWorkspace,
     QuestionView,
     Rank,
     Reason,
@@ -38,6 +48,7 @@ from workforce.api.schemas import (
     TaskTransition,
     TeamCopies,
     Text,
+    WorkspaceSettings,
 )
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
@@ -71,6 +82,8 @@ from workforce.training import admin as training
 
 _OFFICE_STATIC = Path(__file__).resolve().parent.parent / "office_static"
 PASSWORD_HEADER = "X-Office-Password"
+# Which of the host's workspaces a request is for. Honoured only with the host's password.
+WORKSPACE_HEADER = "X-Office-Workspace"
 _ADMIN = "/office/admin"
 # What someone other than the host may do once signed in: ask, answer and settle their
 # own work, and set up their own agents. Each of these checks that the thing is theirs.
@@ -120,9 +133,20 @@ def create_app(
         return known[digest]
 
     def who(request: Request) -> int | None:
-        """Whose desk a request is for: the signed-in person's, or the host's (None)."""
-        found = someone_elses(request.headers.get(PASSWORD_HEADER, ""))
-        return found[1] if found else None
+        """Whose desk a request is for: the signed-in person's, or the host's (None). The
+        host may name one of his workspaces, and then it is that workspace's."""
+        supplied = request.headers.get(PASSWORD_HEADER, "")
+        found = someone_elses(supplied)
+        if found:
+            return found[1]
+        wanted = request.headers.get(WORKSPACE_HEADER, "").strip()
+        if not wanted.isdigit():
+            return None
+        if password and not hmac.compare_digest(supplied.encode(), password.encode()):
+            return None  # only the host switches workspace
+        with session_scope(engine) as session:
+            chosen = session.get(Person, int(wanted))
+            return pk(chosen) if chosen is not None and chosen.workspace else None
 
     Who = Annotated[int | None, Depends(who)]  # noqa: N806
 
@@ -325,6 +349,42 @@ def create_app(
             "history": inbox_items.decided(session, person_id=me),
         }
 
+    # ---- workspaces: the host's separate set-ups, each on its own Claude key -------------
+    @app.get("/office/workspaces")
+    def office_workspaces(session: SessionDep) -> dict[str, Any]:
+        """Each workspace, its key's name (never the key), caps and spending."""
+        return {"workspaces": workspaces.listing(session), "key_prefix": workspaces.KEY_PREFIX}
+
+    @app.post(_ADMIN + "/workspaces", status_code=201)
+    def create_workspace(body: NewWorkspace, session: SessionDep) -> dict[str, Any]:
+        person, captain, team = workspaces.create(
+            session, saved, name=body.name, credential=body.credential,
+            monthly_cap_usd=body.monthly_cap_usd, daily_cap_usd=body.daily_cap_usd,
+            discord_channel=_channel(body.discord_channel), captain_name=body.captain_name,
+            personality=body.personality, team_name=body.team_name,
+            template_id=body.template_id, project_id=body.project_id,
+        )  # fmt: skip
+        return {
+            "id": person.id,
+            "name": person.name,
+            "captain": captain.name,
+            "team": team.name if team else None,
+            "key_present": workspaces.key_present(person),
+        }
+
+    @app.post(_ADMIN + "/workspaces/{workspace_id}/settings")
+    def workspace_settings(
+        workspace_id: int, body: WorkspaceSettings, session: SessionDep
+    ) -> dict[str, Any]:
+        """0 is the main workspace."""
+        person = workspaces.update(
+            session, workspace_id or None, credential=body.credential,
+            monthly_cap_usd=body.monthly_cap_usd, daily_cap_usd=body.daily_cap_usd,
+            discord_channel=None if body.discord_channel is None
+            else _channel(body.discord_channel),
+        )  # fmt: skip
+        return {"name": workspaces.shown_name(session, person)}
+
     @app.get("/office/scorecard")
     def office_scorecard(session: SessionDep, me: Who, weeks: int = 8) -> dict[str, Any]:
         """The three numbers, week by week, for whoever is asking. Worked out by code."""
@@ -464,10 +524,12 @@ def create_app(
         return {"name": people.remove(session, person_id).name}
 
     @app.post(_ADMIN + "/teams/copy", status_code=201)
-    def copy_team(body: TeamCopies, session: SessionDep) -> dict[str, Any]:
+    def copy_team(body: TeamCopies, session: SessionDep, me: Who) -> dict[str, Any]:
+        """New teams go into the workspace the host is in."""
         made = staffing.copy_team(
             session, saved, template_id=body.template_id, count=body.count,
             project_id=body.project_id, name=body.name,
+            person=session.get(Person, me) if me is not None else None,
         )  # fmt: skip
         return {
             "teams": [team.name for team in made],
@@ -779,6 +841,20 @@ def create_app(
 
     app.mount("/office/static", _FreshStatic(directory=_OFFICE_STATIC), name="office-static")
     return app
+
+
+def _channel(text: str) -> int:
+    """A Discord channel id as typed; empty means none."""
+    text = text.strip()
+    if not text:
+        return 0
+    if not text.isdigit():
+        raise HTTPException(
+            status_code=422,
+            detail="A Discord channel id is a long number: in Discord, right-click the channel "
+            "and choose Copy Channel ID (Developer Mode must be on).",
+        )
+    return int(text)
 
 
 class _FreshStatic(StaticFiles):

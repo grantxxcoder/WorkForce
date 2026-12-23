@@ -31,6 +31,19 @@ def host(session: Session, name: str = "") -> Person:
 
 
 def everyone(session: Session) -> list[Person]:
+    """The host and the people he added. Not his other workspaces (see ``workspaces``)."""
+    host(session)
+    return list(
+        session.exec(
+            select(Person)
+            .where(col(Person.workspace).is_(False))
+            .order_by(col(Person.host).desc(), col(Person.id))
+        )
+    )
+
+
+def owners(session: Session) -> list[Person]:
+    """Everyone who can own teams and agents: the host, people, and the host's workspaces."""
     host(session)
     return list(session.exec(select(Person).order_by(col(Person.host).desc(), col(Person.id))))
 
@@ -47,7 +60,8 @@ def add(session: Session, name: str, password: str = "", rank: int = 0) -> Perso
     wanted = " ".join(name.split())
     if not wanted:
         raise BoardError("Please give the person a name.")
-    taken = {person.name.lower() for person in everyone(session)}
+    host(session)  # the host exists before anyone he adds
+    taken = {person.name.lower() for person in session.exec(select(Person))}
     if wanted.lower() in taken:
         raise BoardError(f"There is already someone called {wanted}.")
     person = Person(name=wanted, rank=rank)

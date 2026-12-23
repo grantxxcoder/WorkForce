@@ -1,4 +1,5 @@
 // The Notifications view: everything waiting on the owner, and what he has decided.
+import { workspaceHeaders } from "./workspace.js";
 const list = document.getElementById("inbox-list");
 const count = document.getElementById("inbox-count");
 const note = document.getElementById("inbox-notice");
@@ -124,7 +125,7 @@ async function load() {
     } catch {
       key = "";
     }
-    const headers = key ? { "X-Office-Password": key } : {};
+    const headers = { ...(key ? { "X-Office-Password": key } : {}), ...workspaceHeaders() };
     const response = await fetch("/office/inbox", { cache: "no-store", headers });
     if (!response.ok) return;
     data = await response.json();
@@ -140,6 +141,11 @@ function say(text) {
   note.textContent = text;
   note.hidden = !text;
 }
+
+// Another workspace has its own inbox.
+addEventListener("office:workspace", () => {
+  if (timer) load();
+});
 
 addEventListener("office:view", (event) => {
   clearInterval(timer);

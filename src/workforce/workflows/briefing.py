@@ -35,7 +35,7 @@ class Briefing:
         self._staff = staff
 
     def pending(self, session: Session) -> list[Job]:
-        captain = ChainOfCommand(session).captain()
+        chain = ChainOfCommand(session)
         query = (
             select(ChatMessage)
             .where(ChatMessage.status == ChatStatus.OPEN)
@@ -46,6 +46,7 @@ class Briefing:
         for chat in session.exec(query):
             if architect is not None and chat.agent_id == architect.id:
                 continue  # a design conversation: see ``designing``
+            captain = chain.captain(chat.person_id)  # each workspace's own Captain answers
             speaker = chat.agent_id or (captain.id if captain else None)
             jobs.append(Job(f"chat:{chat.id}", speaker, partial(self.run, pk(chat)), urgent=True))
         return jobs
@@ -65,17 +66,18 @@ class Briefing:
     def _reply(self, chat_id: int) -> str:
         with session_scope(self._engine) as session:
             chat = session.get_one(ChatMessage, chat_id)
-            captain = ChainOfCommand(session).captain()
+            whose = chat.person_id
+            captain = ChainOfCommand(session).captain(whose)
             speaker_id = chat.agent_id or (captain.id if captain else None)
             if speaker_id is None:
                 raise RuntimeError("There is no Captain")
             actor = load_actor(session, speaker_id)
-            inbox = OwnerDesk(session).inbox()
+            inbox = OwnerDesk(session, whose).inbox()
             waiting = [(pk(q), q.text) for q in inbox.questions]
             stuck = [(pk(t), t.title) for t in [*inbox.blocked, *inbox.awaiting_signoff]]
             prompt = chat_prompt(
                 chat.text,
-                status_report(session),
+                status_report(session, whose),
                 owner=self._staff.deps.owner_name,
                 is_captain=actor.agent.kind is AgentKind.CAPTAIN,
                 earlier=_earlier(session, chat),
@@ -87,13 +89,15 @@ class Briefing:
         )
         reply = run.require()
         with session_scope(self._engine) as session:
-            problem = self._carry_out(session, actor, reply)
+            problem = self._carry_out(session, actor, reply, whose)
         return f"{reply.message}\n({problem})" if problem else reply.message
 
     @staticmethod
-    def _carry_out(session: Session, actor: Actor, reply: ChatReply) -> str | None:
+    def _carry_out(
+        session: Session, actor: Actor, reply: ChatReply, whose: int | None
+    ) -> str | None:
         """Do what was decided in conversation. Returns what went wrong, if anything."""
-        desk = OwnerDesk(session)
+        desk = OwnerDesk(session, whose)
         try:
             if reply.action == "request" and actor.agent.kind is AgentKind.CAPTAIN:
                 desk.direct(reply.request.strip())
@@ -129,6 +133,7 @@ def _earlier(session: Session, chat: ChatMessage) -> list[tuple[str, str]]:
     query = (
         select(ChatMessage)
         .where(col(ChatMessage.id) < chat.id, ChatMessage.status == ChatStatus.ANSWERED, who)
+        .where(ChatMessage.person_id == chat.person_id)  # each workspace's own conversation
         .order_by(col(ChatMessage.id).desc())
     )
     same = [c for c in session.exec(query) if same_day(c.created_at, chat.created_at)]

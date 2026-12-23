@@ -73,13 +73,24 @@ addEventListener("pointerdown", (event) => {
   if (!side.hidden && !side.contains(event.target) && !button.contains(event.target)) setOpen(false);
 });
 
-// Who is signed in, shown at the top of the menu.
+// Who is signed in, and which workspace this tab is in, shown at the top of the menu.
+let workspaceName = sessionStorage.getItem("office-workspace-name") || "";
 function showWho(who) {
+  const where = workspaceName ? ` · in ${workspaceName}` : "";
   document.getElementById("whoami-name").textContent = who
-    ? `Signed in as ${who.person}${who.host ? " (host)" : ""}`
-    : "Not signed in";
+    ? `Signed in as ${who.person}${who.host ? " (host)" : ""}${where}`
+    : `Not signed in${where}`;
 }
 addEventListener("office:who", (event) => showWho(event.detail));
+addEventListener("office:workspace", (event) => {
+  workspaceName = event.detail.id ? event.detail.name : "";
+  try {
+    sessionStorage.setItem("office-workspace-name", workspaceName);
+  } catch {
+    // This page only.
+  }
+  showWho(JSON.parse(sessionStorage.getItem("office-who") || "null"));
+});
 try {
   showWho(JSON.parse(sessionStorage.getItem("office-who") || "null"));
 } catch {
