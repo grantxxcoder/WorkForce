@@ -6,6 +6,7 @@ const pages = {
   agents: document.getElementById("agents-view"),
   inbox: document.getElementById("inbox-view"),
   graph: document.getElementById("graph-view"),
+  scorecard: document.getElementById("scorecard-view"),
 };
 let showing = "office";
 

@@ -58,4 +58,5 @@ Agreed 7 December 2026. Goal: a well-oiled machine that needs the owner only for
 
 - **A, routing by code:** built.
 - **B, the failure ladder:** built. Handed on by code, retried with the reason, retried on a larger model, then asked up the chain (Lead, then Captain, then the owner) with one more try after the answer.
-- **G, H, C, F, E:** not started. **D:** an integration step exists; not confirmed complete.
+- **G, the scorecard:** built. `/scorecard` in Discord and Scorecard in the office menu, worked out by code from existing records.
+- **H, C, F, E:** not started. **D:** an integration step exists; not confirmed complete.
