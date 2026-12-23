@@ -8,6 +8,7 @@ const menu = document.getElementById("menu");
 const escapeHtml = (text) =>
   String(text ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+const ROOM_DESKS = 10; // a room seats this many; a bigger team gets a hall (office.js)
 let office = null; // the latest /office/state, handed over by office.js
 let password = recall();
 let view = { name: "home" };
@@ -231,11 +232,19 @@ const VIEWS = {
         </select>
         <button type="submit">Add member</button>
       </form>`;
+    // Over ROOM_DESKS a team's room becomes a hall; the most a team may have is the hall's.
+    const size = (team) => `
+      <form data-form="team-size" data-id="${team.id}" class="size">
+        <label><span>Up to</span> <input type="number" name="size" min="${Math.max(1, count(team))}" max="${options.max_team_size}" value="${team.max_agents}" aria-label="Most agents ${escapeHtml(team.name)} may have"> <span>agents</span></label>
+        <button type="submit">Set</button>
+        <span class="role">A room seats ${ROOM_DESKS}. With more agents than that it becomes a hall for up to ${options.max_team_size}.</span>
+      </form>`;
     const rows = options.teams.map((team) => `
       <div class="card">
         <p><b>${escapeHtml(team.name)}</b> <span class="role">${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
-          ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>`
+          ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>
+             <button type="button" class="danger" data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}">Delete for good</button>`
           : String(team.id) === String(rename)
           ? `<form data-form="rename" data-id="${team.id}">
                <input name="text" value="${escapeHtml(team.name)}" maxlength="40" aria-label="New name for ${escapeHtml(team.name)}" required>
@@ -245,14 +254,29 @@ const VIEWS = {
           : `<button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
              <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
              <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
-        ${team.retired ? "" : roster(team)}
+        ${team.retired ? "" : size(team) + roster(team)}
       </div>`);
-    const sure = confirm ? `
+    const former = options.former.length ? `
+      <h3>Former agents</h3>
+      <p class="role">Taken off their team; their history is still kept.</p>
+      <ul class="people">${options.former.map((agent) => `
+        <li><span>${escapeHtml(agent.name)} <span class="role">${escapeHtml(agent.role)}</span></span>
+          <button type="button" class="danger" data-do="agent-delete" data-id="${agent.id}" data-name="${escapeHtml(agent.name)}">Delete for good</button></li>`).join("")}
+      </ul>` : "";
+    // Deleting for good cannot be undone, so the name is typed, not just clicked.
+    const sure = !confirm ? "" : confirm.typed ? `
+      <form class="card confirm" data-form="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>
+        <p>${escapeHtml(confirm.text)}</p>
+        <label><span>Type <b>${escapeHtml(confirm.typed)}</b> to confirm</span>
+          <input name="typed" autocomplete="off" required data-want="${escapeHtml(confirm.typed)}"></label>
+        <button type="submit" class="danger">Delete for good</button>
+        <button type="button" data-go="teams">No</button>
+      </form>` : `
       <div class="card confirm">
         <p>${escapeHtml(confirm.text)}</p>
         <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
         <button type="button" data-go="teams">No</button>
-      </div>` : "";
+      </div>`;
     return `
       ${back}<h2>Teams</h2>${flash()}${sure}
       <h3>Add teams</h3>
@@ -267,7 +291,7 @@ const VIEWS = {
         </select></label>
         <button type="submit">Add</button>
       </form>
-      <h3>Your teams</h3>${rows.join("")}`;
+      <h3>Your teams</h3>${rows.join("")}${former}`;
   },
 
   async roles({ role } = {}) {
@@ -430,7 +454,7 @@ const VIEWS = {
         <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>People:</b> add someone else who will have agents of their own here, with a password and a rank. Their teams and Captain are given to them in the seed file.</li>
-        <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team.</li>
+        <li><b>Teams:</b> add several teams with the same structure as one you have; rename, pause, remove or bring back a team; set how many agents it may have (up to 40: over 10 its room becomes a hall); delete a removed team, or a former agent, for good.</li>
         <li><b>Roles:</b> change which files a role may edit and which tools it has.</li>
         <li><b>Training:</b> see who is stuck and retrain them, report a mistake, set a standard, remove a lesson or a drill.</li>
         <li><b>Machine share:</b> how much of the machine agents' runs may use.</li>
@@ -521,6 +545,12 @@ const ACTIONS = {
     view = { name: "people" };
     return send(`/office/admin/people/${id}/remove`, {}, (reply) => `${reply.name} removed.`);
   },
+  "team-delete": ({ id, name, members }) => show({ name: "teams", confirm: {
+    text: `Delete ${name} for good? ${agentCount(members)}, its tasks, questions, run records and notes all go. Drills the Coach wrote stay. This cannot be undone.`,
+    typed: name, action: "team-delete-sure", data: { id } } }),
+  "agent-delete": ({ id, name }) => show({ name: "teams", confirm: {
+    text: `Delete ${name} for good? Their run records, questions, mistakes and notes all go. Work they finished stays with the team, as nobody's. Drills the Coach wrote stay. This cannot be undone.`,
+    typed: name, action: "agent-delete-sure", data: { id } } }),
   "member-remove-sure": ({ id, name }) => {
     view = { name: "teams" };
     return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
@@ -554,6 +584,16 @@ const ACTIONS = {
   "run-first": ({ id }) => send(`/office/admin/runs/${id}/first`, {}, () => `Run ${id} goes next.`),
   "run-cancel": ({ id }) => send(`/office/admin/runs/${id}/cancel`, {}, () => `Run ${id} cancelled.`),
 };
+
+const agentCount = (count) => (Number(count) === 1 ? "Its 1 agent" : `Its ${count} agents`);
+
+/** The name typed to confirm a deletion, exactly as asked for. */
+function typedRight(form) {
+  const field = form.elements.typed;
+  if (field.value.trim() === field.dataset.want) return true;
+  notice = "The name did not match, so nothing was deleted.";
+  return false;
+}
 
 const FORMS = {
   password: async (data) => {
@@ -602,6 +642,22 @@ const FORMS = {
   rename: (data, form) => {
     view = { name: "teams" };
     return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
+  },
+  "team-delete-sure": (data, form) => {
+    view = { name: "teams" };
+    if (!typedRight(form)) return show({ name: "teams" });
+    return send(`/office/admin/teams/${form.dataset.id}/delete`, {},
+      (reply) => `${reply.team} and ${agentCount(reply.agents).toLowerCase()} are gone for good.`);
+  },
+  "agent-delete-sure": (data, form) => {
+    view = { name: "teams" };
+    if (!typedRight(form)) return show({ name: "teams" });
+    return send(`/office/admin/agents/${form.dataset.id}/delete`, {}, (reply) => `${reply.name} is gone for good.`);
+  },
+  "team-size": (data, form) => {
+    view = { name: "teams" };
+    return send(`/office/admin/teams/${form.dataset.id}/size`, { size: Number(data.get("size")) },
+      (reply) => `${reply.team} may now have up to ${reply.size} agents${reply.size > ROOM_DESKS ? `. Its room becomes a hall once it has more than ${ROOM_DESKS}` : ""}.`);
   },
   "add-member": (data, form) => {
     view = { name: "teams" };
