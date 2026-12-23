@@ -114,6 +114,11 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         if team is not None:
             team.retired = bool(row["retired"])
             session.add(team)
+    for row in data.get("team_sizes", []):
+        team = team_keyed(session, row["name"])
+        if team is not None:
+            team.max_agents = int(row["max_agents"])
+            session.add(team)
     for row in data.get("agent_models", []):
         agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
         if agent is not None:
@@ -328,6 +333,28 @@ def _free_name(taken: set[str]) -> str:
                 taken.add(candidate.lower())
                 return candidate
     raise BoardError("Ran out of names")
+
+
+MAX_TEAM_SIZE = 40  # a room seats up to ROOM_DESKS; a bigger team gets a hall of this many
+
+
+def set_team_size(session: Session, overlay: Overlay, team_id: int, size: int) -> Team:
+    """How many agents a team may have. Over ten, its room becomes a hall."""
+    team = session.get(Team, team_id)
+    if team is None:
+        raise NotFoundError(f"Team {team_id} does not exist")
+    if not 1 <= size <= MAX_TEAM_SIZE:
+        raise BoardError(f"A team can have between 1 and {MAX_TEAM_SIZE} agents")
+    members = len(session.exec(select(Agent.id).where(Agent.team_id == team_id)).all())
+    if size < members:
+        raise BoardError(
+            f"{team.name} already has {members} agents. Remove some first, or choose "
+            f"{members} or more."
+        )
+    team.max_agents = size
+    session.add(team)
+    overlay.add("team_sizes", {"name": key_of(team), "max_agents": size})
+    return team
 
 
 def remember_retired(overlay: Overlay, team: Team) -> None:

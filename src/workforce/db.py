@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -97,8 +97,26 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE directive ADD COLUMN person_id INTEGER",
     ],
     29: ["ALTER TABLE task ADD COLUMN asked_up BOOLEAN NOT NULL DEFAULT 0"],
+    # A drill outlives the agent whose mistake it came from, so its link to the mistake
+    # becomes optional. Other tables point at drills, so links are not checked while the
+    # table is rebuilt (see _UNCHECKED), only once every drill is back under the same id.
+    30: [
+        "CREATE TABLE coachdrill_old AS SELECT * FROM coachdrill",
+        "DROP TABLE coachdrill",
+        'CREATE TABLE coachdrill (id INTEGER NOT NULL, "key" VARCHAR NOT NULL, '
+        "incident_id INTEGER, target VARCHAR(7) NOT NULL, title VARCHAR NOT NULL, "
+        "lesson VARCHAR NOT NULL, situation VARCHAR NOT NULL, files JSON, rules JSON, "
+        "roles JSON, active BOOLEAN NOT NULL, created_at DATETIME NOT NULL, PRIMARY KEY (id), "
+        "FOREIGN KEY(incident_id) REFERENCES incident (id))",
+        'INSERT INTO coachdrill (id, "key", incident_id, target, title, lesson, situation, '
+        'files, rules, roles, active, created_at) SELECT id, "key", incident_id, target, '
+        "title, lesson, situation, files, rules, roles, active, created_at FROM coachdrill_old",
+        "DROP TABLE coachdrill_old",
+        'CREATE UNIQUE INDEX ix_coachdrill_key ON coachdrill ("key")',
+    ],
 }
-_REBUILDS = {12: "lesson"}  # versions that only apply if this table already exists
+_REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists
+_UNCHECKED = {30}  # rebuilds of a table others point at
 _OLDEST_MIGRATABLE = min(MIGRATIONS)
 
 
@@ -123,10 +141,23 @@ def init_db(engine: Engine) -> None:
                 tables = inspect(connection).get_table_names()
                 if _REBUILDS.get(version, tables[0]) not in tables:
                     continue
+                if version in _UNCHECKED:
+                    # Links can only be switched off between transactions.
+                    connection.commit()
+                    connection.exec_driver_sql("PRAGMA foreign_keys = OFF")
                 for statement in MIGRATIONS[version]:
                     altered = statement.split()[2] if statement.startswith("ALTER") else None
                     if altered is None or altered in inspect(connection).get_table_names():
                         connection.exec_driver_sql(statement)
+                if version in _UNCHECKED:
+                    connection.commit()
+                    connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+                    # Only links to the rebuilt table are this upgrade's to keep whole.
+                    rebuilt = _REBUILDS[version]
+                    checked = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                    broken = [row for row in checked if row[2] == rebuilt]
+                    if broken:
+                        raise SchemaMismatchError(f"Upgrade {version} left broken links: {broken}")
         SQLModel.metadata.create_all(connection)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()

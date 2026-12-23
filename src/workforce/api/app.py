@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import engagement, machine, people, scorecard, staffing, teams
+from workforce import deletion, engagement, machine, people, scorecard, staffing, teams
 from workforce import inbox as inbox_items
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
@@ -31,6 +31,7 @@ from workforce.api.schemas import (
     Reason,
     RoleChange,
     RuleOfEngagement,
+    Size,
     TaskAssign,
     TaskCreate,
     TaskDetail,
@@ -43,6 +44,7 @@ from workforce.chain import OWNER, ChainOfCommand
 from workforce.db import session_scope
 from workforce.github.client import GitHubClient
 from workforce.labels import agent_label, shown_name
+from workforce.memory import MemoryStore
 from workforce.models import (
     Agent,
     AgentKind,
@@ -97,6 +99,7 @@ def create_app(
     max_running_agents: int = 5,
     models: Sequence[str] = (),
     owner_name: str = "",
+    memory: MemoryStore | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Work Force", version="0.1.0")
     saved = staffing.Overlay(overlay)
@@ -379,6 +382,11 @@ def create_app(
             "share": round(machine.share(session) * 100),
             "tools": sorted(SUPPORTED_TOOLS),
             "max_copies": staffing.MAX_COPIES,
+            "max_team_size": staffing.MAX_TEAM_SIZE,
+            "former": [
+                {"id": agent.id, "name": agent.name, "role": role_by_id[agent.role_id].name}
+                for agent in deletion.former_agents(session)
+            ],
             "models": list(models),
             "projects": [
                 {"id": p.id, "name": p.name}
@@ -392,6 +400,7 @@ def create_app(
                     "paused": t.paused,
                     "project_id": t.project_id,
                     "members": len(members.get(t.id, [])),
+                    "max_agents": t.max_agents,
                     "people": members.get(t.id, []),
                 }
                 for t in session.exec(select(Team).order_by(col(Team.id)))
@@ -477,6 +486,17 @@ def create_app(
         staffing.remember_retired(saved, team)
         return {"team": team.name, "cancelled": cancelled}
 
+    @app.post(_ADMIN + "/teams/{team_id}/delete")
+    def delete_team(team_id: int, session: SessionDep) -> dict[str, Any]:
+        """A retired team, gone for good with everything it did."""
+        name, agents = deletion.delete_team(session, saved, team_id, memory)
+        return {"team": name, "agents": agents}
+
+    @app.post(_ADMIN + "/teams/{team_id}/size")
+    def team_size(team_id: int, body: Size, session: SessionDep) -> dict[str, Any]:
+        team = staffing.set_team_size(session, saved, team_id, body.size)
+        return {"team": team.name, "size": team.max_agents}
+
     @app.post(_ADMIN + "/teams/{team_id}/restore")
     def restore_team(team_id: int, session: SessionDep) -> dict[str, Any]:
         team = teams.restore(session, team_or_404(session, team_id).name)
@@ -500,6 +520,11 @@ def create_app(
             "role": role.name,
             "team": team_or_404(session, team_id).name,
         }
+
+    @app.post(_ADMIN + "/agents/{agent_id}/delete")
+    def delete_agent(agent_id: int, session: SessionDep) -> dict[str, str]:
+        """Someone already off their team, gone for good with their history."""
+        return {"name": deletion.delete_agent(session, saved, agent_id, memory)}
 
     @app.post(_ADMIN + "/agents/{agent_id}/remove")
     def remove_member(agent_id: int, session: SessionDep) -> dict[str, str]:

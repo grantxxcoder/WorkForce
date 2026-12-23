@@ -5,6 +5,7 @@ When a file outgrows its limit, the whole file is first copied to a dated archiv
 """
 
 import re
+import shutil
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,6 +51,15 @@ class MemoryStore:
                 return False
             self._archive(path, content)
             path.write_text("")
+        return True
+
+    def forget(self, group: str, name: str) -> bool:
+        """Delete a notes file and its archives for good. Only for a deleted agent or team."""
+        folder = self._path(group, name).parent
+        with self._lock:
+            if not folder.exists():
+                return False
+            shutil.rmtree(folder)
         return True
 
     def _path(self, group: str, name: str) -> Path:

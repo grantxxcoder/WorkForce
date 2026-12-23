@@ -590,6 +590,12 @@ html, body {
 #admin .people .dot { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
 #admin .people .dot.on { color: var(--online); }
 #admin .people .dot.stuck { color: var(--blocked); }
+#admin button.danger { border-color: rgba(255, 84, 104, 0.6); color: var(--offline); }
+#admin button.danger:hover, #admin button.danger:focus-visible { border-color: var(--offline); }
+#admin form.size { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; }
+#admin form.size label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#admin form.size input { width: 4.5em; }
+#admin form.size .role { flex-basis: 100%; }
 
 /* The Rules of engagement view: a drawing you can move around, and a panel beside it. */
 #graph-view {

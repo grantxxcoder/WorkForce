@@ -51,6 +51,10 @@ class Text(BaseModel):
     text: str = Field(min_length=1)
 
 
+class Size(BaseModel):
+    size: int
+
+
 class BriefCreate(BaseModel):
     team_id: int
     text: str = Field(min_length=1)

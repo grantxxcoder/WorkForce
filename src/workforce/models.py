@@ -367,7 +367,8 @@ class CoachDrill(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     key: str = Field(index=True, unique=True)
-    incident_id: int = Field(foreign_key="incident.id")
+    # The mistake it was written from; none once that agent has been deleted for good.
+    incident_id: int | None = Field(default=None, foreign_key="incident.id")
     target: DrillTarget
     title: str
     lesson: str
