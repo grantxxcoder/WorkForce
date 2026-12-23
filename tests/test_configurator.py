@@ -196,6 +196,7 @@ def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
         for table in ("team", "agent", "directive"):  # added in later versions
             connection.execute(text(f"ALTER TABLE {table} DROP COLUMN person_id"))
         connection.execute(text("DROP TABLE person"))
+        connection.execute(text("ALTER TABLE task DROP COLUMN asked_up"))
         columns = "name, repo_owner, repo_name, default_branch, checks, setup_command, deps"
         row = "'Old', 'o', 'r', 'main', '{}', '', '[]', '[]'"
         connection.execute(text(f"INSERT INTO project ({columns}, protected) VALUES ({row})"))

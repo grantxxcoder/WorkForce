@@ -94,6 +94,7 @@ def test_a_version_3_database_is_upgraded_in_place_keeping_its_data(engine):
             "ci",
             "ci_since",
             "ci_looked_at",
+            "asked_up",
         ):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         for table in ("directive", "brief", "task"):
@@ -176,6 +177,7 @@ def test_a_database_that_had_presentations_by_email_loses_only_those(engine, ids
             "ci",
             "ci_since",
             "ci_looked_at",
+            "asked_up",
         ):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE packagerequest DROP COLUMN ecosystem")
@@ -306,6 +308,7 @@ def test_lessons_survive_the_table_rebuild(tmp_path):
             "ci",
             "ci_since",
             "ci_looked_at",
+            "asked_up",
         ):
             run(f"ALTER TABLE task DROP COLUMN {column}")
         run("ALTER TABLE packagerequest DROP COLUMN ecosystem")

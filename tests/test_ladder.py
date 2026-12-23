@@ -46,9 +46,11 @@ def test_a_failure_is_retried_with_what_went_wrong_before_anyone_hears(make_harn
         assert OwnerDesk(session).inbox().blocked == []
 
 
-def test_the_last_try_is_on_a_larger_model_and_then_a_person_is_told(make_harness, ids):
+def test_the_last_try_is_on_a_larger_model_and_then_the_lead_is_asked(make_harness, ids):
     harness = make_harness(ladder=True, model_ladder=LADDER)
     harness.runner.script("Ada", "Nothing.", "Still nothing.", "No.")
+    harness.runner.script("Lena", "ESCALATE")
+    harness.runner.script("Cap", "ESCALATE")
     task_id = start(harness, ids)
 
     harness.drain()
@@ -59,17 +61,65 @@ def test_the_last_try_is_on_a_larger_model_and_then_a_person_is_told(make_harnes
         "large",
     ]
     task = harness.task(task_id)
-    assert (task.status, task.attempts) == (TaskStatus.BLOCKED, 2)
-    assert task.blocked_reason == "Agent made no changes. It said: No."
+    assert (task.status, task.attempts, task.asked_up) == (TaskStatus.BLOCKED, 2, True)
+    lead_was_asked = harness.runner.requests_for("Lena")[0].prompt
+    assert "keeps failing" in lead_was_asked and "It said: No." in lead_was_asked
+    with Session(harness.engine) as session:
+        inbox = OwnerDesk(session).inbox()
+        # It reached the owner as a question with the worker's own words, not as a stuck task.
+        assert len(inbox.questions) == 1 and "keeps failing" in inbox.questions[0].text
+        assert inbox.blocked == []
+
+
+def test_the_leads_answer_gives_one_more_try_and_nobody_else_hears(make_harness, ids):
+    def with_advice(request):
+        assert "Edit src/a.py only" in request.prompt
+        assert "It said: No." in request.prompt  # still told what went wrong
+        return writes("src/a.py")(request)
+
+    harness = make_harness(ladder=True, model_ladder=LADDER)
+    harness.runner.script("Ada", "Nothing.", "Still nothing.", "No.", with_advice)
+    harness.runner.script("Lena", "ANSWER: Edit src/a.py only.")
+    task_id = start(harness, ids)
+
+    ticks(harness, 5)
+
+    assert harness.runner.order[:5] == ["Ada", "Ada", "Ada", "Lena", "Ada"]
+    assert harness.runner.requests_for("Ada")[3].model == "large"
+    task = harness.task(task_id)
+    assert task.status is TaskStatus.IN_QA
+    assert harness.runner.requests_for("Cap") == []
+    with Session(harness.engine) as session:
+        inbox = OwnerDesk(session).inbox()
+        assert (inbox.questions, inbox.blocked) == ([], [])
+
+
+def test_after_the_answer_a_failure_goes_straight_to_the_owner(make_harness, ids):
+    harness = make_harness(ladder=True, model_ladder=LADDER)
+    harness.runner.script("Ada", "Nothing.", "Still nothing.", "No.", "Again no.")
+    harness.runner.script("Lena", "ANSWER: Try src/a.py.")
+    task_id = start(harness, ids)
+
+    harness.drain()
+
+    task = harness.task(task_id)
+    assert task.status is TaskStatus.BLOCKED
+    assert task.blocked_reason == "Agent made no changes. It said: Again no."
+    assert len(harness.runner.requests_for("Lena")) == 1  # asked once, never twice
+    with Session(harness.engine) as session:
+        assert [t.id for t in OwnerDesk(session).inbox().blocked] == [task_id]
 
 
 def test_with_no_larger_model_the_ladder_is_one_rung_shorter(make_harness, ids):
     harness = make_harness(ladder=True, model_ladder=("small", "test-model"))
     harness.runner.script("Ada", "Nothing.", "Still nothing.")
+    harness.runner.script("Lena", "ESCALATE")
+    harness.runner.script("Cap", "ESCALATE")
     task_id = start(harness, ids)
     harness.drain()
     assert len(harness.runner.requests_for("Ada")) == 2
     assert harness.task(task_id).status is TaskStatus.BLOCKED
+    assert harness.task(task_id).asked_up
     assert bigger("test-model", LADDER) == "large" and bigger("large", LADDER) == "large"
     assert bigger("unlisted", LADDER) == "unlisted"
 
@@ -128,6 +178,8 @@ def test_a_task_is_handed_on_only_once_and_only_when_its_files_are_known(
 ):
     harness = make_harness(ladder=True, model_ladder=("test-model",))
     harness.runner.script("Dex", "Not mine.", "Still not mine.")
+    harness.runner.script("Lena", "ESCALATE")
+    harness.runner.script("Cap", "ESCALATE")
     unknown = start(harness, ids, assignee=docs_writer)  # no files listed: stays put
     harness.drain()
     task = harness.task(unknown)
