@@ -612,7 +612,7 @@ Just talk to the bot in Discord, in ordinary words. Nothing needs a command.
   starting anything large.
 - **Talk to a Lead** by starting with their name: "Lena, how is the login page going?".
   `/leads` lists who they are. A Lead can take work for their own team.
-- **The thread is remembered** for a couple of hours, so "and make it blue" makes sense
+- **The thread is remembered** for the rest of the day (up to 20 exchanges), so "and make it blue" makes sense
   after "change the home page".
 - **Dropping a task:** "drop task 15", or just "drop it" when one task is blocked, cancels
   it at once by code: no agent is asked and it leaves your inbox. Said less plainly, the
