@@ -8,8 +8,8 @@ from collections.abc import Callable
 
 from sqlmodel import Session, col, select
 
+from workforce import flow, machine, scorecard, stop, teams, workspaces
 from workforce import inbox as inbox_items
-from workforce import machine, scorecard, stop, teams, workspaces
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -68,6 +68,7 @@ The commands below are shortcuts.
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
 /brief <team name>: <what to deliver> - brief a Team Lead directly
+/flow <team name> - how work travels through a team, step by step
 /stop [why] - the kill switch: nothing new starts in any workspace; /go starts it again
 /pause <team name|all> and /resume <team name|all>
 /retire <team name> - a team you no longer need: no more work, gone from the office,
@@ -192,6 +193,7 @@ class OwnerCommands:
             "/task": self._task,
             "/brief": self._brief,
             "/binder": self._binder,
+            "/flow": self._flow,
             "/stop": self._stop,
             "/go": self._go,
             "/pause": lambda argument: self._set_paused(argument, True),
@@ -262,6 +264,26 @@ class OwnerCommands:
     def _teams(self) -> list[Team]:
         """This workspace's teams that are still in the office."""
         return [team for team in active_teams(self._session) if team.person_id == self._person]
+
+    def _flow(self, argument: str) -> str:
+        """How work travels through a team, in order."""
+        if not argument:
+            raise CommandError("/flow <team name>")
+        team = self._team_named(argument)
+        steps = flow.steps_of(team)
+        lines = [f"{team.name}: how work travels", "1. The work, by the task's own worker"]
+        stages = [
+            (flow.AFTER_WORK, "QA: checks and review"),
+            (flow.AFTER_QA, "The Lead approves"),
+            (flow.BEFORE_SIGNOFF, "You sign off and merge"),
+        ]
+        for point, stage in stages:
+            for step in steps:
+                if step["at"] == point:
+                    lines.append(f"{len(lines)}. {step['role']}: {step['does']}")
+            lines.append(f"{len(lines)}. {stage}")
+        lines.append("Change it in the office: Actions, Teams, Flow.")
+        return "\n".join(lines)
 
     def _stop(self, argument: str) -> str:
         """The kill switch: nothing new starts anywhere until /go."""

@@ -76,6 +76,12 @@ class WorkspaceSettings(BaseModel):
     discord_channel: str | None = None
 
 
+class FlowSteps(BaseModel):
+    """A team's extra steps, in order: each {role, at, does}, and its id if it has one."""
+
+    steps: list[dict[str, str]] = Field(default_factory=list)
+
+
 class Size(BaseModel):
     size: int
 

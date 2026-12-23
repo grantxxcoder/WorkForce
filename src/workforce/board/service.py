@@ -12,16 +12,22 @@ S = TaskStatus
 ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.BACKLOG: frozenset({S.READY}),
     S.READY: frozenset({S.IN_PROGRESS, S.BACKLOG}),
-    S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY}),
-    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED}),
-    S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED}),
+    # Straight to done is only for a step of a team's flow (see ``flow``).
+    S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY, S.IN_STEP, S.DONE}),
+    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED, S.IN_STEP}),
+    S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
+    S.IN_STEP: frozenset(
+        {S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.IN_STEP, S.READY, S.BLOCKED}
+    ),
     S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY, S.BLOCKED}),
     S.BLOCKED: frozenset({S.READY, S.BACKLOG, S.IN_QA, S.IN_LEAD_REVIEW}),
     S.DONE: frozenset(),
     S.CANCELLED: frozenset(),
 }
 # A task can be cancelled at any point except while an agent is running it or once done.
-for _status in (S.BACKLOG, S.READY, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.BLOCKED):
+for _status in (
+    S.BACKLOG, S.READY, S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.BLOCKED, S.IN_STEP
+):  # fmt: skip
     ALLOWED_TRANSITIONS[_status] |= {S.CANCELLED}
 
 

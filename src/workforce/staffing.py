@@ -114,7 +114,8 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
     data = overlay.read()
     teams = [dict(row) for row in data.get("teams", [])]
     agents = [dict(row) for row in data.get("agents", [])]
-    seed(session, {"teams": teams, "agents": agents})
+    roles = [dict(row) for row in data.get("roles", [])]  # made from the office
+    seed(session, {"roles": roles, "teams": teams, "agents": agents})
     for change in data.get("role_changes", []):
         role = session.exec(select(Role).where(Role.name == change["name"])).first()
         if role is not None:
@@ -124,6 +125,11 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         team = team_keyed(session, row["name"])
         if team is not None:
             team.retired = bool(row["retired"])
+            session.add(team)
+    for row in data.get("team_flows", []):
+        team = team_keyed(session, row["name"])
+        if team is not None:
+            team.flow = json.loads(row["flow"])
             session.add(team)
     for row in data.get("team_sizes", []):
         team = team_keyed(session, row["name"])
@@ -205,6 +211,7 @@ def copy_team(
             type=template.type,
             project_id=pk(project),
             max_agents=template.max_agents,
+            flow=[dict(step) for step in template.flow or []],  # the same flow as its template
             theme=template.theme,
             person_id=whose.id if whose else None,
         )
@@ -366,6 +373,26 @@ def set_team_size(session: Session, overlay: Overlay, team_id: int, size: int) -
     session.add(team)
     overlay.add("team_sizes", {"name": key_of(team), "max_agents": size})
     return team
+
+
+def remember_flow(overlay: Overlay, team: Team) -> None:
+    """A team's flow, kept with the office's other changes (as one line of JSON)."""
+    overlay.add("team_flows", {"name": key_of(team), "flow": json.dumps(team.flow or [])})
+
+
+def add_role(session: Session, overlay: Overlay, entry: dict[str, Any]) -> Role:
+    """A ready-made role added from the office, such as the Documenter. Kept on re-seed."""
+    existing = session.exec(select(Role).where(Role.name == entry["name"])).first()
+    if existing is not None:
+        return existing
+    refused = unsupported_tools(entry.get("allowed_tools", []))
+    if refused:
+        raise BoardError(f"These tools cannot be governed, so no role may have them: {refused}")
+    role = Role(**entry)
+    session.add(role)
+    session.flush()
+    overlay.add("roles", dict(entry))
+    return role
 
 
 def remember_retired(overlay: Overlay, team: Team) -> None:

@@ -184,6 +184,11 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
             "ALTER TABLE chatmessage DROP COLUMN person_id",
             "DROP INDEX ix_transcript_charged_to",
             "ALTER TABLE transcript DROP COLUMN charged_to",
+            "ALTER TABLE team DROP COLUMN flow",
+            "ALTER TABLE task DROP COLUMN step_of",
+            "ALTER TABLE task DROP COLUMN step",
+            "ALTER TABLE task DROP COLUMN steps_done",
+            "ALTER TABLE task DROP COLUMN step_target",
             "ALTER TABLE notification DROP COLUMN person_id",
             "PRAGMA user_version = 30",
         ):
