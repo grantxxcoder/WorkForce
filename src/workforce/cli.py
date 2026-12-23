@@ -14,9 +14,9 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
+from workforce import deletion, machine, staffing, teams
 from workforce import doctor as health
 from workforce import inbox as inbox_items
-from workforce import machine, staffing, teams
 from workforce.agents.runner import ClaudeAgentRunner
 from workforce.api.app import create_app
 from workforce.board.service import Board, BoardError
@@ -76,7 +76,9 @@ def seed(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)]) -> 
     settings = get_settings()
     with session_scope(_engine(settings)) as session:
         seed_from_file(session, path)
-        staffing.apply_overlay(session, staffing.Overlay(settings.office_changes_path))
+        changes = staffing.Overlay(settings.office_changes_path)
+        staffing.apply_overlay(session, changes)
+        deletion.apply_deletions(session, changes)
     typer.echo(f"Seeded from {path}")
 
 
@@ -111,6 +113,7 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
         max_running_agents=settings.max_running_agents,
         models=settings.models,
         owner_name=settings.owner_name,
+        memory=MemoryStore(settings.memory_dir.resolve()),
     )
     uvicorn.run(app_, host=host, port=port)
 

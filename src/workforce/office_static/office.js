@@ -27,15 +27,32 @@ const LONGEST_RUN_SECONDS = 4;
 const ATRIUM_HALF = 10; // half the width of the open space between the wings
 const WING_X = ATRIUM_HALF + ROOM.corridor + ROOM.depth / 2;
 const HEAD_Z = -(8 + ROOM.corridor + ROOM.depth / 2);
-/** Where a room stands and which way its door faces. Every door opens onto the atrium:
- * the Captain's from the head, the left wing's to the right, the right wing's to the left. */
-function roomPlace(index) {
-  if (index === 0) return { x: 0, z: HEAD_Z, turn: 0 };
-  const wing = index - 1;
-  const left = wing % 2 === 0;
-  return { x: left ? -WING_X : WING_X, z: Math.floor(wing / 2) * PITCH.x, turn: left ? Math.PI / 2 : -Math.PI / 2 };
+// A room seats up to ROOM_DESKS. A bigger team gets a hall: as deep as a room, as long as
+// HALL_SLOTS rooms side by side, seating up to HALL_DESKS.
+const ROOM_DESKS = 10;
+const HALL_SLOTS = 3;
+const HALL_DESKS = 40;
+const slotsOf = (room) => (room.agents.length > ROOM_DESKS ? HALL_SLOTS : 1);
+const widthOf = (slots) => slots * PITCH.x - ROOM.gap;
+let placements = []; // where each room stands, worked out once per layout
+let wingSlots = 1; // how many room-lengths the longer wing runs
+/** Where each room stands and which way its door faces. Every door opens onto the atrium:
+ * the Captain's from the head, the wings' across it. Each room goes on the shorter wing,
+ * so a hall does not push one side far past the other. */
+function planRooms(list) {
+  const used = { left: 0, right: 0 };
+  placements = list.map((room, index) => {
+    const slots = slotsOf(room);
+    if (index === 0) return { x: 0, z: HEAD_Z, turn: 0, slots };
+    const side = used.left <= used.right ? "left" : "right";
+    const z = (used[side] + (slots - 1) / 2) * PITCH.x;
+    used[side] += slots;
+    const left = side === "left";
+    return { x: left ? -WING_X : WING_X, z, turn: left ? Math.PI / 2 : -Math.PI / 2, slots };
+  });
+  wingSlots = Math.max(1, used.left, used.right);
 }
-const wingLength = (count) => Math.max(1, Math.ceil((count - 1) / 2)) * PITCH.x;
+const wingLength = () => wingSlots * PITCH.x;
 /** A place given in one group's own coordinates, as seen from the whole office, and back. */
 const toWorld = (group, spot) => {
   const point = group.localToWorld(new THREE.Vector3(spot.x, 0, spot.z));
@@ -126,9 +143,10 @@ function roomTheme(room, index, key) {
 }
 
 /** The rug under the desks. Other looks only use the plain one. */
-function addRug(group, theme) {
-  const [x, z, width, depth] = [BOARD_AT.x, 0.2, 8.6, 6.2];
-  const style = theme.rugStyle || "plain";
+function addRug(group, theme, desks) {
+  const [x, z, width, depth] = [desks.centre, desks.rugZ, desks.rugWidth, desks.rugDepth];
+  // Rings and stripes are drawn for a room's rug; a longer one is plain.
+  const style = desks.rugWidth > 9 ? "plain" : theme.rugStyle || "plain";
   if (style === "rings") {
     [3.1, 2.4, 1.7, 1.0, 0.4].forEach((radius, ring) => {
       const colour = ring % 2 ? theme.rug2 : theme.rug;
@@ -149,9 +167,9 @@ function addRug(group, theme) {
 }
 
 /** Extra touches that differ from room to room in the Smart Operator look. */
-function addCharacter(group, room, theme) {
+function addCharacter(group, room, theme, width) {
   const seed = roomSeed(room);
-  const { width, depth } = ROOM;
+  const { depth } = ROOM;
   // One to three extra plants, in different corners and of different kinds.
   const corners = [[-6.2, -4.7], [3.7, 4.5], [-4.6, 4.5], [6.3, -2.6]];
   const count = 1 + (seed % 3);
@@ -478,10 +496,14 @@ function place(parent, prop, x, z, rotation = 0) {
 function buildRoom(room, index) {
   const key = themeKey(room);
   const theme = roomTheme(room, index, key);
-  const { width, depth, wall, corridor } = ROOM;
+  const { depth, wall, corridor } = ROOM;
+  const placed = placements[index];
+  const width = widthOf(placed.slots);
+  // A hall keeps a room's furniture at its right-hand end: everything there moves along.
+  const shift = (width - ROOM.width) / 2;
+  const desks = deskLayout(room.agents.length, width, shift);
   const isCaptain = isCaptainsOffice(room);
   const group = new THREE.Group();
-  const placed = roomPlace(index);
   group.position.set(placed.x, 0, placed.z);
   group.rotation.y = placed.turn;
 
@@ -497,41 +519,44 @@ function buildRoom(room, index) {
   group.add(box(0.25, wall, depth, sideWall, -width / 2, wall / 2, 0));
   group.add(box(width, 0.1, 0.3, glow(theme.accent), 0, wall + 0.05, -depth / 2));
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
-  addRug(group, theme);
-  if (officeMode === SO_MODE) addCharacter(group, room, theme);
-  group.add(campus.levelUpgrades(room.level || 1, theme, ROOM));
+  addRug(group, theme, desks);
+  if (officeMode === SO_MODE) addCharacter(group, room, theme, width);
+  group.add(campus.levelUpgrades(room.level || 1, theme, { ...ROOM, width }));
   group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
   // Front: a low wall with a doorway onto the corridor.
   const front = depth / 2;
-  group.add(box(8.2, 0.9, 0.2, wallMaterial, -2.9, 0.45, front));
-  group.add(box(3.6, 0.9, 0.2, wallMaterial, 5.2, 0.45, front));
+  const doorX = DOOR_X + shift;
+  const leftWall = doorX - 1.1 + width / 2; // from the left corner to the doorway
+  group.add(box(leftWall, 0.9, 0.2, wallMaterial, -width / 2 + leftWall / 2, 0.45, front));
+  group.add(box(3.6, 0.9, 0.2, wallMaterial, 5.2 + shift, 0.45, front));
   const door = props.doorway(theme);
-  door.position.set(2.3, 0, front);
+  door.position.set(doorX, 0, front);
   group.add(door);
   const plant = new THREE.Group();
   plant.add(box(0.45, 0.45, 0.45, flat(0x7a5a45), 0, 0.22, 0), blob(0.5, flat(0x3f9b5c), 0, 0.85, 0));
-  plant.position.set(0.6, 0, front - 0.7);
+  plant.position.set(0.6 + shift, 0, front - 0.7);
   group.add(plant);
 
   // Corridor segment in front of this room; neighbours' segments join up.
   const hall = front + corridor / 2;
-  group.add(box(PITCH.x, 0.2, corridor, flat(0x1b1e2b), 0, -0.14, hall));
-  group.add(box(PITCH.x, 0.03, 1.3, flat(0x2d3350), 0, -0.02, hall));
-  group.add(box(PITCH.x, 0.3, 0.14, flat(0x2a2e3f), 0, 0.1, front + corridor));
-  group.add(cylinder(0.12, 0.12, 0.05, glow(theme.accent, 0.9), 2.3, 0.0, hall, 12));
+  const run = width + ROOM.gap;
+  group.add(box(run, 0.2, corridor, flat(0x1b1e2b), 0, -0.14, hall));
+  group.add(box(run, 0.03, 1.3, flat(0x2d3350), 0, -0.02, hall));
+  group.add(box(run, 0.3, 0.14, flat(0x2a2e3f), 0, 0.1, front + corridor));
+  group.add(cylinder(0.12, 0.12, 0.05, glow(theme.accent, 0.9), doorX, 0.0, hall, 12));
 
   // Wall board, neon sign, and the floating room sign that opens the room panel.
   const board = new WallBoard(theme.accent);
-  board.mesh.position.set(BOARD_AT.x, BOARD_AT.y, -front + 0.2);
+  board.mesh.position.set(desks.centre, BOARD_AT.y, -front + 0.2);
   board.mesh.userData.boardRoomId = room.id;
   board.update(room.board);
-  group.add(box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a), BOARD_AT.x, BOARD_AT.y, -front + 0.15));
+  group.add(box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a), desks.centre, BOARD_AT.y, -front + 0.15));
   group.add(board.mesh);
   pickable.push(board.mesh);
 
   const neon = props.neonSign(room.name.toUpperCase(), theme);
-  neon.position.set(4.7, 3.3, -front + 0.17);
+  neon.position.set(4.7 + shift, 3.3, -front + 0.17);
   group.add(neon);
 
   const sign = makeLabel(
@@ -556,19 +581,20 @@ function buildRoom(room, index) {
       ? props.drawBadgerPoster(SO_POSTER)
       : props.drawNamePoster(SO_POSTER, ["SMART", "OPERATOR", "AI"]);
     const poster = props.poster(1.2, 1.6, draw);
-    poster.position.set(6.25, 1.95, -depth / 2 + 0.17);
+    poster.position.set(6.25 + shift, 1.95, -depth / 2 + 0.17);
     group.add(poster);
   }
   const sofaSpots = isTraining
     ? place(group, props.treadmill(theme), 6.1, -0.5, -Math.PI / 2)
-    : place(group, props.sofa(theme), 6.2, -0.6, -Math.PI / 2);
+    : place(group, props.sofa(theme), 6.2 + shift, -0.6, -Math.PI / 2);
   const matSpots = place(group, isTraining ? props.kettlebells(theme) : props.coffeeTable(theme),
-    4.4, -0.6, Math.PI / 2);
-  const coffeeSpots = place(group, props.coffeeCounter(theme), 5.1, -front + 0.55);
-  const funSpots = place(group, furnishing.fun(theme), ...FUN_PLACE.get(furnishing.fun));
+    4.4 + shift, -0.6, Math.PI / 2);
+  const coffeeSpots = place(group, props.coffeeCounter(theme), 5.1 + shift, -front + 0.55);
+  const [funX, funZ, funTurn] = FUN_PLACE.get(furnishing.fun);
+  const funSpots = place(group, furnishing.fun(theme), funX + shift, funZ, funTurn);
   const wallSpots = place(group, furnishing.wall(theme), -width / 2 + 0.5, 3.9, Math.PI / 2);
   // The punch bag needs room to swing, so it stands on the open floor by the door.
-  const cornerSpots = place(group, furnishing.corner(theme), ...(isTraining ? [-1.4, 3.3] : [6.4, 1.3]));
+  const cornerSpots = place(group, furnishing.corner(theme), ...(isTraining ? [-1.4, 3.3] : [6.4 + shift, 1.3]));
   // Idle agents spread out: sofa, coffee, fun, then the second place at each.
   // In the Training Room the equipment is for visitors, so the Coach only idles at the coffee.
   const spots = isTraining
@@ -609,7 +635,7 @@ function buildRoom(room, index) {
   group.add(extras.alarm);
 
   room.agents.forEach((agent, seat) => {
-    const figure = buildDesk(group, agent, theme, seat, room.agents.length);
+    const figure = buildDesk(group, agent, theme, desks.seats[seat]);
     // A place of its own to relax, or none: nobody shares a seat. With more agents than
     // places, the rest stay at their desks.
     figure.idleSpot = spots[seat] || null;
@@ -617,15 +643,52 @@ function buildRoom(room, index) {
     figures.set(agent.id, figure);
   });
   office.add(group);
-  rooms.set(room.id, { group, board, extras, trainSpots });
+  rooms.set(room.id, { group, board, extras, trainSpots, width, doorX });
 }
 
-function buildDesk(room, agent, theme, seat, count) {
-  const perRow = Math.min(3, count);
-  const column = seat % 3;
-  const row = Math.floor(seat / 3);
-  const x = (column - (perRow - 1) / 2) * 3.0 + BOARD_AT.x;
-  const z = count <= 3 ? -1.4 : -2.8 + row * 3.6;
+/** Where each desk stands, and the rug and board that go with them. Up to six desks keep
+ * the room's first layout; more fill four across, then a third row on the far side from
+ * the door; a hall seats up to fourteen across in three rows, with a clear way in from
+ * its door. */
+function deskLayout(count, width, shift) {
+  let columns;
+  let spacing;
+  let centre;
+  if (count <= 6) {
+    columns = Math.min(3, Math.max(1, count));
+    spacing = 3.0;
+    centre = BOARD_AT.x;
+  } else if (count <= ROOM_DESKS) {
+    columns = 4;
+    spacing = 2.3;
+    centre = BOARD_AT.x;
+  } else {
+    columns = Math.min(14, Math.ceil(Math.min(count, HALL_DESKS) / 3));
+    const left = -width / 2 + 1.4;
+    const right = shift - 0.5; // past here is the way in from the door, and the lounge
+    spacing = Math.min(2.9, (right - left) / Math.max(1, columns - 1));
+    centre = (left + right) / 2;
+  }
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const rowZ = rows === 1 ? [-1.4] : rows === 2 ? [-2.8, 0.8] : [-3.6, -0.6, 2.4];
+  const seats = [];
+  for (let seat = 0; seat < count; seat += 1) {
+    // Row by row; a short last row keeps to the left, away from the door.
+    const row = Math.floor(seat / columns);
+    const column = seat % columns;
+    seats.push({ x: centre + (column - (columns - 1) / 2) * spacing, z: rowZ[row] });
+  }
+  const span = (columns - 1) * spacing;
+  return {
+    seats,
+    centre,
+    rugWidth: count <= 6 ? 8.6 : span + 3.0,
+    rugDepth: rows === 3 ? 9.2 : 6.2,
+    rugZ: rows === 3 ? -0.4 : 0.2,
+  };
+}
+
+function buildDesk(room, agent, theme, { x, z }) {
   const desk = new THREE.Group();
   desk.position.set(x, 0, z);
   room.add(desk);
@@ -786,9 +849,9 @@ function setPose(figure, pose) {
 
 /** Which room a point in the office lies in, or null for the atrium and corridors. */
 function roomAround(point) {
-  for (const [id, { group }] of rooms) {
+  for (const [id, { group, width }] of rooms) {
     const inside = group.worldToLocal(new THREE.Vector3(point.x, 0, point.z));
-    if (Math.abs(inside.x) <= ROOM.width / 2 && Math.abs(inside.z) <= ROOM.depth / 2) return id;
+    if (Math.abs(inside.x) <= width / 2 && Math.abs(inside.z) <= ROOM.depth / 2) return id;
   }
   return null;
 }
@@ -901,6 +964,7 @@ function rebuild(data) {
   figures.clear();
   pickable.length = 0;
   officeMode = data.mode || "default";
+  planRooms(data.rooms);
   data.rooms.forEach(buildRoom);
   buildCommons(data);
   assignGymSpots();
@@ -914,13 +978,12 @@ let factory = null; // beyond the far end of the atrium: everything agents run
 let meetingBubble = null; // floats over the desk where a meeting is being held
 
 function buildCommons(data) {
-  const count = data.rooms.length;
   const theme = officeMode === SO_MODE ? THEMES[SO_MODE] : THEMES["nordic-wood"];
-  commons = campus.buildCommons(theme, wingLength(count), data.clock?.month);
+  commons = campus.buildCommons(theme, wingLength(), data.clock?.month);
   office.add(commons);
   // The factory stands just past the end of the atrium, its entrance facing back up it.
   factory = factoryFloor.build({ pickable, reducedMotion });
-  const atriumEnd = -8 + Math.max(wingLength(count), 26) + 6;
+  const atriumEnd = -8 + Math.max(wingLength(), 26) + 6;
   factory.position.set(0, 0, atriumEnd + factoryFloor.SIZE.depth / 2 + 0.6);
   office.add(factory);
   meetingBubble = makeLabel([{ text: " ", font: `700 30px ${MONO}`, color: "#ffffff" }], { scale: 1.2 });
@@ -972,12 +1035,12 @@ const laneFor = (x) => (x < 0 ? -LANE : LANE);
 
 /** A room's doorway, as seen from the whole office: just outside it and just inside. */
 function doorOf(roomId, deep = 0) {
-  const { group } = rooms.get(roomId);
+  const { group, doorX } = rooms.get(roomId);
   const hall = ROOM.depth / 2 + ROOM.corridor / 2;
   return {
-    outside: toWorld(group, { x: DOOR_X, z: hall }),
-    inside: toWorld(group, { x: DOOR_X + 0.35, z: deep }),
-    beside: toWorld(group, { x: DOOR_X - 1.4, z: hall }),
+    outside: toWorld(group, { x: doorX, z: hall }),
+    inside: toWorld(group, { x: doorX + 0.35, z: deep }),
+    beside: toWorld(group, { x: doorX - 1.4, z: hall }),
   };
 }
 
@@ -1015,7 +1078,7 @@ function planBadger() {
     return routeToRoom(ids[Math.floor(Math.random() * ids.length)], 2 + Math.random() * 3);
   }
   // A stroll down one of the lanes.
-  const z = -6 + Math.random() * (wingLength(ids.length) + 4);
+  const z = -6 + Math.random() * (wingLength() + 4);
   const lane = { x: Math.random() < 0.5 ? -1 : 1, z };
   return [...wayTo({ x: laneFor(lane.x), z }).slice(0, -1), { x: laneFor(lane.x), z, sniff: 1 + Math.random() * 2 }];
 }
@@ -1105,7 +1168,7 @@ function frameOffice() {
   const box3 = new THREE.Box3();
   for (const room of rooms.values()) {
     const at = room.group.position;
-    const half = Math.max(ROOM.width, ROOM.depth + ROOM.corridor) / 2 + 1;
+    const half = Math.max(room.width, ROOM.depth + ROOM.corridor) / 2 + 1;
     box3.expandByPoint(new THREE.Vector3(at.x - half, 0, at.z - half));
     box3.expandByPoint(new THREE.Vector3(at.x + half, 0, at.z + half));
   }
