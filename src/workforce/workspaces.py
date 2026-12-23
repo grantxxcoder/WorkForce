@@ -45,11 +45,12 @@ def everyone(session: Session) -> list[Person]:
 
 
 def get(session: Session, workspace_id: int | None) -> Person:
-    """A workspace by id; None is the host's own."""
+    """A workspace by id; None is the host's own. Someone the host added is their own
+    workspace too, so the same counts work for them."""
     if workspace_id is None:
         return people.host(session)
     found = session.get(Person, workspace_id)
-    if found is None or not (found.workspace or found.host):
+    if found is None:
         raise NotFoundError(f"There is no workspace {workspace_id}")
     return found
 
@@ -157,6 +158,34 @@ def update(
         person.discord_channel = discord_channel
     session.add(person)
     return person
+
+
+def rename(session: Session, overlay: staffing.Overlay, workspace_id: int | None, name: str) -> str:
+    """Give a workspace a new name. The main one's name is its company's. Returns it."""
+    wanted = " ".join(name.split())
+    if not wanted or len(wanted) > MAX_NAME:
+        raise BoardError(f"Give the workspace a name of up to {MAX_NAME} characters.")
+    person = get(session, workspace_id)
+    others = [p for p in session.exec(select(Person)) if p.id != person.id]
+    taken = {p.name.lower() for p in others} | {
+        shown_name(session, p).lower() for p in everyone(session) if p.id != person.id
+    }
+    if wanted.lower() in taken:
+        raise BoardError(f"There is already a workspace or person called {wanted}.")
+    if person.host:
+        person.company = wanted  # the main workspace is called after its company
+    else:
+        old = person.name
+        person.name = person.company = wanted
+        overlay.rename_person(old, wanted)  # a re-seed still finds its Captain and teams
+    session.add(person)
+    return wanted
+
+
+def describe(session: Session, person_id: int | None) -> dict[str, Any]:
+    """How the office and the chat name the workspace something belongs to."""
+    person = get(session, person_id)
+    return {"id": owner_id(person), "name": shown_name(session, person), "main": person.host}
 
 
 # ---------------------------------------------------------------- keys

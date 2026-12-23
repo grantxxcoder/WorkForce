@@ -142,8 +142,15 @@ def create_app(
         wanted = request.headers.get(WORKSPACE_HEADER, "").strip()
         if not wanted.isdigit():
             return None
-        if password and not hmac.compare_digest(supplied.encode(), password.encode()):
-            return None  # only the host switches workspace
+        # Only the host switches workspace to change things. Looking is open to anyone
+        # who can open the office at all, as every other view is.
+        looking = request.method in ("GET", "HEAD")
+        if (
+            password
+            and not looking
+            and not hmac.compare_digest(supplied.encode(), password.encode())
+        ):
+            return None
         with session_scope(engine) as session:
             chosen = session.get(Person, int(wanted))
             return pk(chosen) if chosen is not None and chosen.workspace else None
@@ -329,9 +336,10 @@ def create_app(
         return FileResponse(page, headers={"Cache-Control": "no-cache"})
 
     @app.get("/office/state")
-    def office_view(session: SessionDep) -> dict[str, Any]:
-        """Everything the office view draws: rooms, agents, what each is doing."""
-        state = office_state(session, monthly_cap_usd=monthly_cap_usd)
+    def office_view(session: SessionDep, me: Who) -> dict[str, Any]:
+        """Everything the office view draws: rooms, agents, what each is doing. The
+        header's counts and spending are the workspace's being looked at."""
+        state = office_state(session, monthly_cap_usd=monthly_cap_usd, person_id=me)
         state["factory"] = runs.factory_state(session)
         return add_life(session, state, timezone=timezone, weather=weather)
 
@@ -377,6 +385,8 @@ def create_app(
         workspace_id: int, body: WorkspaceSettings, session: SessionDep
     ) -> dict[str, Any]:
         """0 is the main workspace."""
+        if body.name is not None:
+            workspaces.rename(session, saved, workspace_id or None, body.name)
         person = workspaces.update(
             session, workspace_id or None, credential=body.credential,
             monthly_cap_usd=body.monthly_cap_usd, daily_cap_usd=body.daily_cap_usd,
@@ -424,6 +434,7 @@ def create_app(
     def admin_options(session: SessionDep) -> dict[str, Any]:
         """What the office's controls can choose from."""
         role_by_id = {r.id: r for r in session.exec(select(Role))}
+        workspace_ids = {p.id for p in workspaces.everyone(session) if p.workspace}
         members: dict[int | None, list[dict[str, Any]]] = {}
         for agent in session.exec(select(Agent).order_by(col(Agent.id))):
             role = role_by_id[agent.role_id]
@@ -443,6 +454,7 @@ def create_app(
             "tools": sorted(SUPPORTED_TOOLS),
             "max_copies": staffing.MAX_COPIES,
             "max_team_size": staffing.MAX_TEAM_SIZE,
+            "workspaces": len(workspaces.everyone(session)),
             "former": [
                 {"id": agent.id, "name": agent.name, "role": role_by_id[agent.role_id].name}
                 for agent in deletion.former_agents(session)
@@ -461,6 +473,9 @@ def create_app(
                     "project_id": t.project_id,
                     "members": len(members.get(t.id, [])),
                     "max_agents": t.max_agents,
+                    "workspace": workspaces.describe(session, t.person_id)["name"]
+                    if t.person_id is None or t.person_id in workspace_ids
+                    else None,
                     "people": members.get(t.id, []),
                 }
                 for t in session.exec(select(Team).order_by(col(Team.id)))

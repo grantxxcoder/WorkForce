@@ -67,6 +67,17 @@ class Overlay:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(_to_toml(data))
 
+    def rename_person(self, old: str, new: str) -> None:
+        """Entries that name a person by ``old`` name them by ``new`` from now on."""
+        if self._path is None or not self._path.exists():
+            return
+        data = self.read()
+        for rows in data.values():
+            for row in rows:
+                if row.get("person") == old:
+                    row["person"] = new
+        self._path.write_text(_to_toml(data))
+
     def drop(self, table: str, name: str) -> None:
         """Remove the entries of that name from a table."""
         if self._path is None or not self._path.exists():

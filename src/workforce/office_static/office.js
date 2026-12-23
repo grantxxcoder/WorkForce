@@ -8,7 +8,7 @@ import * as campus from "./campus.js";
 import * as factoryFloor from "./factory.js";
 import { createWorld } from "./world.js";
 import { HATTED, SKIN, asNumber, lookOf } from "./looks.js";
-import { currentWorkspace, setWorkspace } from "./workspace.js";
+import { currentWorkspace, setWorkspace, workspaceHeaders } from "./workspace.js";
 
 const POLL_MS = 2000;
 const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
@@ -1276,8 +1276,9 @@ function goToFloor(owner) {
   if (state) render(state);
 }
 floorPick.addEventListener("change", () => goToFloor(floorPick.value));
-// Switched from the Workspaces panel: show that workspace's floor.
+// Switched from the Workspaces panel: show that workspace's floor, and its counts at once.
 addEventListener("office:workspace", (event) => {
+  refreshState();
   const room = (state?.everyRoom || []).find((candidate) => String(candidate.workspace ?? "") === event.detail.id);
   if (room && sessionStorage.getItem(FLOOR_KEY) !== room.owner) goToFloor(room.owner);
 });
@@ -1335,9 +1336,18 @@ function render(data) {
   if (selected) renderPanel();
 }
 
+/** Once, now, without waiting for the next poll. */
+async function refreshState() {
+  const response = await fetch("/office/state", { cache: "no-store", headers: workspaceHeaders() }).catch(() => null);
+  if (!response?.ok) return;
+  const data = await response.json();
+  render(data);
+  dispatchEvent(new CustomEvent("office:state", { detail: data }));
+}
+
 async function poll() {
   try {
-    const response = await fetch("/office/state", { cache: "no-store" });
+    const response = await fetch("/office/state", { cache: "no-store", headers: workspaceHeaders() });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     render(data);
@@ -1373,7 +1383,7 @@ document.getElementById("mode").addEventListener("change", async (event) => {
     body: JSON.stringify({ text: event.target.value }),
   });
   event.target.blur();
-  const response = await fetch("/office/state", { cache: "no-store" });
+  const response = await fetch("/office/state", { cache: "no-store", headers: workspaceHeaders() });
   if (response.ok) render(await response.json());
 });
 
@@ -1420,9 +1430,13 @@ document.getElementById("rooms").addEventListener("click", (event) => {
 });
 
 function renderSummary(summary, floor) {
-  const where = floor
-    ? `<li class="floor">${floor.workspace != null ? `Workspace · ${escapeHtml(floor.owner)}`
-      : `${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}`}</li>` : "";
+  // With more than one workspace, the header always says which one you are in, and a
+  // workspace other than the main one is marked in its own colour.
+  const space = summary.workspace;
+  const where = space && summary.workspaces > 1
+    ? `<li class="floor${space.main ? "" : " own"}">${escapeHtml(space.name)}</li>`
+    : floor && floor.workspace == null
+    ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
   document.getElementById("summary").innerHTML = `${where}
     <li class="working"><b>${summary.working}</b> working</li>
     <li class="blocked"><b>${summary.blocked}</b> blocked</li>
@@ -1636,7 +1650,7 @@ document.getElementById("panel-body").addEventListener("click", async (event) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: themeButton.dataset.theme }),
   });
-  const response = await fetch("/office/state", { cache: "no-store" });
+  const response = await fetch("/office/state", { cache: "no-store", headers: workspaceHeaders() });
   if (response.ok) render(await response.json());
 });
 

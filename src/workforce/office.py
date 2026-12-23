@@ -7,6 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, func, select
 
 from workforce import people as persons
+from workforce import workspaces
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.inbox import waiting
 from workforce.labels import NAMED, format_label, shown_name
@@ -203,7 +204,12 @@ def describe_job(about: str) -> str:
     return _JOB_PHRASES.get(kind, about).format(id=number)
 
 
-def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[str, Any]:
+def office_state(
+    session: Session, *, monthly_cap_usd: float = 100.0, person_id: int | None = None
+) -> dict[str, Any]:
+    """Everything the office view draws. The header's counts are ``person_id``'s
+    workspace's; None is the main one."""
+    looking_at = person_id  # kept: ``person_id`` is reused for each person's rooms below
     activity = {row.agent_id: row for row in session.exec(select(Activity))}
     people = list(
         session.exec(
@@ -320,10 +326,12 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         for member in room["agents"]:
             member["owner"] = room["owner"]
             del member["whose"]
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    spent = _spent_since(session, midnight)
+    # The header counts the workspace being looked at: its rooms, its inbox, its spending.
+    workspace = workspaces.get(session, looking_at)
+    today, month = workspaces.periods()
+    mine = [room for room in rooms if room["owner"] == workspace.name]
     latest = session.exec(select(Directive).order_by(col(Directive.id).desc())).first()
-    everyone = [agent for room in rooms for agent in room["agents"]]
+    everyone = [agent for room in mine for agent in room["agents"]]
     return {
         "themes": list(THEMES),
         "mode": office_mode(session),
@@ -332,10 +340,15 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
         "summary": {
             "working": sum(agent["state"] == "working" for agent in everyone),
             "blocked": sum(agent["state"] == "blocked" for agent in everyone),
-            "waiting_on_owner": len(waiting(session)),  # the same list the inbox shows
-            "spent_today_usd": spent,
-            "spent_month_usd": _spent_since(session, midnight.replace(day=1)),
-            "monthly_cap_usd": monthly_cap_usd,
+            # The same list the workspace's inbox shows.
+            "waiting_on_owner": len(waiting(session, looking_at)),
+            "spent_today_usd": round(workspaces.spent(session, workspace, today), 4),
+            "spent_month_usd": round(workspaces.spent(session, workspace, month), 4),
+            # Its own cap if set; the main one otherwise has the office's.
+            "monthly_cap_usd": workspace.monthly_cap_usd
+            or (monthly_cap_usd if workspace.host else 0.0),
+            "workspace": workspaces.describe(session, looking_at),
+            "workspaces": len(workspaces.everyone(session)),
         },
         "latest_request": {"id": latest.id, "text": latest.text, "status": latest.status.value}
         if latest
@@ -399,15 +412,6 @@ _TILE_FIELDS = (
     "id", "name", "named", "role", "kind", "project", "owner", "model", "model_own",
     "online", "state", "doing", "task",
 )  # fmt: skip
-
-
-def _spent_since(session: Session, moment: datetime) -> float:
-    total = session.exec(
-        select(func.coalesce(func.sum(Transcript.cost_usd), 0.0)).where(
-            Transcript.created_at >= moment
-        )
-    ).one()
-    return round(float(total), 4)
 
 
 def _agent_view(

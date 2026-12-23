@@ -331,7 +331,10 @@ class OwnerCommands:
         if argument:
             task = self._board.get_task(_id_only(argument, "/report [task id]"))
             return task_report(self._session, task)
-        return "\n\n".join(signoff_reports(self._session)) or "Nothing is waiting for sign-off."
+        return (
+            "\n\n".join(signoff_reports(self._session, self._person))
+            or "Nothing is waiting for sign-off."
+        )
 
     def _error(self, argument: str) -> str:
         directive = self._desk.report_error(argument)

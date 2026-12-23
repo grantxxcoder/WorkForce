@@ -114,7 +114,7 @@ class Designing:
             actor = replace(load_actor(session, pk(architect)), project=project)
             prompt = architect_prompt(
                 chat.text,
-                status_report(session),
+                status_report(session, chat.person_id),
                 project=project.name,
                 owner=self._staff.deps.owner_name,
                 earlier=_earlier(session, chat),
@@ -130,7 +130,9 @@ class Designing:
         reply = run.require()
         if reply.action == "handoff":
             with session_scope(self._engine) as session:
-                request = OwnerDesk(session).direct(reply.plan.strip())
+                # To the Captain of the workspace the conversation was in.
+                whose = session.get_one(ChatMessage, chat_id).person_id
+                request = OwnerDesk(session, whose).direct(reply.plan.strip())
                 return f"{reply.message}\n(Handed to the Captain as request {request.id}.)"
         return reply.message
 

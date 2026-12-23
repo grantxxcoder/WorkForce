@@ -198,6 +198,7 @@ const VIEWS = {
         : row.main || row.key_present ? "" : `<p class="warn">${escapeHtml(key)} is not in workforce.env, so it does no work.</p>`;
       const settings = String(editing) === String(id) ? `
         <form data-form="workspace-settings" data-id="${row.id ?? 0}">
+          <label>Name <input name="name" value="${escapeHtml(row.name)}" maxlength="30" required></label>
           ${row.main ? "" : `<label>Key in workforce.env <span class="role">${escapeHtml(prefix)}…</span>
             <input name="credential" value="${escapeHtml(row.credential)}" maxlength="31" required></label>`}
           <label>Monthly cap in dollars (0 for none) <input type="number" name="monthly" min="0" step="1" value="${row.monthly_cap_usd}"></label>
@@ -305,7 +306,7 @@ const VIEWS = {
       </form>`;
     const rows = options.teams.map((team) => `
       <div class="card">
-        <p><b>${escapeHtml(team.name)}</b> <span class="role">${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
+        <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.workspace && options.workspaces > 1 ? `${escapeHtml(team.workspace)} · ` : ""}${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
           ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>
              <button type="button" class="danger" data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}">Delete for good</button>`
@@ -737,7 +738,15 @@ const FORMS = {
       discord_channel: data.get("channel").trim(),
     };
     if (data.has("credential")) payload.credential = data.get("credential").trim();
-    return send(`/office/admin/workspaces/${form.dataset.id}/settings`, payload, (reply) => `${reply.name} saved.`);
+    payload.name = data.get("name").trim();
+    return send(`/office/admin/workspaces/${form.dataset.id}/settings`, payload, (reply) => {
+      // Renamed while you are in it: the menu and the header use the new name.
+      const id = form.dataset.id === "0" ? "" : form.dataset.id;
+      if (id === currentWorkspace()) {
+        dispatchEvent(new CustomEvent("office:workspace", { detail: { id, name: reply.name } }));
+      }
+      return `${reply.name} saved.`;
+    });
   },
   "team-delete-sure": (data, form) => {
     view = { name: "teams" };
