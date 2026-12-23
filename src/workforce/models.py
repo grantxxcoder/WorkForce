@@ -259,6 +259,9 @@ class Transcript(SQLModel, table=True):
     ok: bool
     cost_usd: float = 0.0
     turns: int = 0
+    # Whose workspace's key paid for it: None is the main one. Usually the agent's own;
+    # the Architect is paid for by the workspace it was talking in.
+    charged_to: int | None = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow)
 
 

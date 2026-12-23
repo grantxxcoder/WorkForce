@@ -7,7 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, func, select
 
 from workforce import people as persons
-from workforce import workspaces
+from workforce import stop, workspaces
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.inbox import waiting
 from workforce.labels import NAMED, format_label, shown_name
@@ -349,6 +349,7 @@ def office_state(
             or (monthly_cap_usd if workspace.host else 0.0),
             "workspace": workspaces.describe(session, looking_at),
             "workspaces": len(workspaces.everyone(session)),
+            "stopped": stop.stopped(session),
         },
         "latest_request": {"id": latest.id, "text": latest.text, "status": latest.status.value}
         if latest

@@ -17,6 +17,7 @@
   <button id="menu-btn" type="button" aria-label="Menu" title="Menu" aria-expanded="false" aria-controls="side">&#9776;<b class="badge" data-waiting hidden></b></button>
   <h1>WORK FORCE</h1>
   <ul id="summary" aria-live="polite"></ul>
+  <button id="kill-btn" type="button" title="Stop everything: nothing new starts in any workspace">&#9632; Stop</button>
 </header>
 
 <!-- The one menu: every view and every action lives here, so the office itself stays clear. -->
@@ -61,6 +62,7 @@
   </section>
   <section data-panel="actions" hidden>
     <div class="list">
+      <button type="button" data-admin="stop" class="kill">Stop everything</button>
       <button type="button" data-admin="request">New request</button>
       <button type="button" data-admin="waiting">Waiting on you</button>
       <button type="button" data-admin="workspaces">Workspaces</button>

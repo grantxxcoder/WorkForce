@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -122,6 +122,14 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE person ADD COLUMN discord_channel INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE chatmessage ADD COLUMN person_id INTEGER",
         "ALTER TABLE notification ADD COLUMN person_id INTEGER",
+    ],
+    # Each run records whose key paid for it. Earlier runs were paid by their agent's own.
+    32: [
+        "ALTER TABLE transcript ADD COLUMN charged_to INTEGER",
+        "UPDATE transcript SET charged_to = (SELECT CASE WHEN agent.team_id IS NULL "
+        "THEN agent.person_id ELSE (SELECT team.person_id FROM team WHERE team.id = "
+        "agent.team_id) END FROM agent WHERE agent.id = transcript.agent_id)",
+        "CREATE INDEX ix_transcript_charged_to ON transcript (charged_to)",
     ],
 }
 _REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists

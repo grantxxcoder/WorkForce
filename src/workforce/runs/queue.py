@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import select
 
-from workforce import machine
+from workforce import machine, stop
 from workforce.db import session_scope
 from workforce.models import Project, RunJob, RunStatus
 from workforce.runs import scheduler
@@ -66,6 +66,8 @@ class RunQueue:
     def tick(self) -> int:
         """Start every waiting run that fits right now. Returns how many were started."""
         with session_scope(self._engine) as session:
+            if stop.stopped(session):
+                return 0  # the kill switch is on: nothing new starts
             allowed = machine.allowed(session)
             chosen = scheduler.pick(runs.waiting(session), runs.running(session), allowed)
             for job in chosen:

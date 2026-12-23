@@ -2,6 +2,7 @@
 
 from sqlmodel import Session, col, select
 
+from workforce import stop
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label, format_label
 from workforce.models import Agent, Project, Role, Task, TaskStatus
@@ -23,6 +24,9 @@ def status_report(session: Session, person_id: int | None = None) -> str:
     """One workspace's teams, who is on them, every unfinished task, and what is waiting
     on the owner. With nobody named, the host's own."""
     lines: list[str] = []
+    halted = stop.stopped(session)
+    if halted:
+        lines.append(f"STOPPED. {stop.describe(halted)} /go starts everything again.\n")
     chain = ChainOfCommand(session)
     captain = chain.captain(person_id)
     if captain is not None:

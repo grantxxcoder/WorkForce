@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, col, select
 
-from workforce import people, workspaces
+from workforce import people, stop, workspaces
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label
 from workforce.models import (
@@ -132,6 +132,14 @@ class Notifier:
             )
             name = speaker.name if speaker else "Captain"
             created += self._queue(f"chat:{chat.id}", f"{name}: {chat.reply}", urgent=True)
+        halted = stop.stopped(self._session)
+        if halted and self._person is None:  # one switch for all: told once, in the main one
+            created += self._queue(
+                f"stopped:{halted.get('since', '')}",
+                f"{self._hey}{stop.describe(halted)} Nothing new starts in any workspace. "
+                "/go starts everything again.",
+                urgent=True,
+            )
         workspace = workspaces.get(self._session, self._person)
         why = workspaces.held(self._session, workspace)
         if why:

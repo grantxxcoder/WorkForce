@@ -225,12 +225,11 @@ def agent_ids(session: Session, person: Person) -> set[int]:
 
 
 def spent(session: Session, person: Person, since: datetime) -> float:
+    """What a workspace has paid for since then: runs on its key, and its agents' drills."""
     agents = agent_ids(session, person)
-    if not agents:
-        return 0.0
     runs = session.exec(
         select(Transcript.cost_usd).where(
-            col(Transcript.agent_id).in_(agents), col(Transcript.created_at) >= since
+            Transcript.charged_to == owner_id(person), col(Transcript.created_at) >= since
         )
     )
     drills = session.exec(

@@ -183,6 +183,21 @@ const VIEWS = {
       ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
   },
 
+  async stop() {
+    const state = (await get("/office/state")).summary.stopped;
+    return `
+      ${back}<h2>${state ? "Everything is stopped" : "Stop everything"}</h2>${flash()}
+      ${state ? `
+        <p>Since ${escapeHtml((state.since || "").replace("T", " ").slice(0, 16))} UTC, from ${escapeHtml(state.by || "the office")}.${state.why ? ` Why: ${escapeHtml(state.why)}.` : ""}</p>
+        <p class="role">Nothing new starts in any workspace. Anything that was already running has finished or is finishing.</p>
+        <button type="button" class="go" data-do="go">Start everything again</button>` : `
+        <p class="role">One switch for every workspace. Nothing new starts: no agent, no experiment, no check. Anything already running finishes; each agent run is short and capped. Commands keep working, and <code>!go</code> in Discord starts it again too.</p>
+        <form data-form="stop">
+          <label>Why (optional) <input name="text" maxlength="200" placeholder="Spending too fast"></label>
+          <button type="submit" class="danger">Stop everything now</button>
+        </form>`}`;
+  },
+
   async workspaces({ editing } = {}) {
     const [{ workspaces: list, key_prefix: prefix }, options] = await Promise.all([
       get("/office/workspaces"),
@@ -622,6 +637,10 @@ const ACTIONS = {
     return show({ name: "workspaces" });
   },
   "workspace-edit": ({ id }) => show({ name: "workspaces", editing: id }),
+  go: () => {
+    view = { name: "stop" };
+    return send("/office/admin/go", {}, () => "Everything is running again.");
+  },
   "member-remove-sure": ({ id, name }) => {
     view = { name: "teams" };
     return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
@@ -713,6 +732,10 @@ const FORMS = {
   rename: (data, form) => {
     view = { name: "teams" };
     return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
+  },
+  stop: (data) => {
+    view = { name: "stop" };
+    return send("/office/admin/stop", { text: data.get("text").trim() }, () => "Stopped. Nothing new starts until you start it again.");
   },
   "workspace-new": (data) => {
     view = { name: "workspaces" };

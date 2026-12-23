@@ -765,3 +765,29 @@ html, body {
 .grip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); transition: background 0.15s; }
 .grip:hover::after, .grip:focus-visible::after { background: #7cc4ff; }
 .grip:focus-visible { outline: none; }
+
+/* The kill switch: a red chip in the header while it is on, and its menu entry. */
+#summary .stopped { color: #fff; background: var(--offline); border-color: var(--offline); font-weight: 700; letter-spacing: 0.08em; }
+#side button.kill { color: var(--offline); border-color: rgba(255, 84, 104, 0.5); }
+#admin button.go { border-color: var(--online); color: var(--online); }
+
+/* The kill switch in the header: always in reach, top right. */
+#kill-btn {
+  pointer-events: auto;
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 84, 104, 0.7);
+  border-radius: 10px;
+  background: var(--glass);
+  color: var(--offline);
+  font: 700 12px/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#kill-btn:hover, #kill-btn:focus-visible { background: var(--offline); color: #fff; outline: none; }
+#kill-btn.go { border-color: var(--online); color: var(--online); }
+#kill-btn.go:hover, #kill-btn.go:focus-visible { background: var(--online); color: #0a0c14; }

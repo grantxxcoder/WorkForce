@@ -20,6 +20,7 @@ from workforce import (
     people,
     scorecard,
     staffing,
+    stop,
     teams,
     workspaces,
 )
@@ -362,6 +363,15 @@ def create_app(
     def office_workspaces(session: SessionDep) -> dict[str, Any]:
         """Each workspace, its key's name (never the key), caps and spending."""
         return {"workspaces": workspaces.listing(session), "key_prefix": workspaces.KEY_PREFIX}
+
+    @app.post(_ADMIN + "/stop")
+    def stop_everything(body: Reason, session: SessionDep) -> dict[str, Any]:
+        """The kill switch: nothing new starts in any workspace until it is turned off."""
+        return {"stopped": stop.stop(session, by="the office", why=body.text)}
+
+    @app.post(_ADMIN + "/go")
+    def start_again(session: SessionDep) -> dict[str, bool]:
+        return {"was_stopped": stop.go(session)}
 
     @app.post(_ADMIN + "/workspaces", status_code=201)
     def create_workspace(body: NewWorkspace, session: SessionDep) -> dict[str, Any]:

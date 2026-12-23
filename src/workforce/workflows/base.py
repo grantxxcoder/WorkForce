@@ -9,12 +9,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Generic
+from typing import Generic, Literal
 
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from workforce import engagement, machine, workspaces
+from workforce import engagement, machine, people, workspaces
 from workforce.agents.policy import RUN_TOOL
 from workforce.agents.prompts import build_system_prompt
 from workforce.agents.protocol import ProtocolError, R, read_reply
@@ -75,6 +75,9 @@ class Job:
     agent_id: int | None
     run: Callable[[], None]
     urgent: bool = False
+    # Whose key it runs on, if not its agent's own workspace's: the Architect's
+    # conversations are paid by the workspace they are held in. Held with that workspace.
+    workspace: int | Literal["own"] | None = "own"
 
 
 @dataclass(frozen=True)
@@ -129,12 +132,26 @@ class Staff:
         self.deps = deps
 
     def run(
-        self, actor: Actor, request: AgentRequest, reply_model: type[R], *, about: str
+        self,
+        actor: Actor,
+        request: AgentRequest,
+        reply_model: type[R],
+        *,
+        about: str,
+        charge_to: int | Literal["own"] | None = "own",
     ) -> Run[R]:
-        """Run the agent, record the exchange, check its reply and file its notes."""
+        """Run the agent, record the exchange, check its reply and file its notes.
+
+        It runs on the key of its own workspace, or of ``charge_to`` if one is named, and
+        that workspace pays. A workspace without its key does not run."""
         with session_scope(self._engine) as session:
-            # On its own workspace's key; a workspace without its key does not run.
-            request = replace(request, env=workspaces.environment_for(session, actor.agent))
+            payer = (
+                workspaces.get(session, charge_to)
+                if charge_to != "own"
+                else people.owner_of(session, actor.agent)
+            )
+            paid_by = workspaces.owner_id(payer)
+            request = replace(request, env=workspaces.environment(payer))
         outcome = self.deps.runner.run(request)
         reply: R | None = None
         malformed = ""
@@ -157,6 +174,7 @@ class Staff:
                     ok=outcome.ok,
                     cost_usd=outcome.cost_usd,
                     turns=outcome.turns,
+                    charged_to=paid_by,
                 )
             )
         if reply is not None and reply.highlight.strip() and about.startswith(_REAL_WORK):
@@ -301,6 +319,7 @@ class Staff:
         web_search: bool = False,
         model: str | None = None,
         budget_usd: float | None = None,
+        charge_to: int | Literal["own"] | None = "own",
     ) -> Run[R]:
         """Ask an agent something. It may read its project at ``ref`` but never write."""
         with self._reading_room(actor, ref) as directory:
@@ -325,6 +344,7 @@ class Staff:
                 ),
                 reply_model,
                 about=about,
+                charge_to=charge_to,
             )
 
     def diff(self, project: Project, branch: str) -> str:
