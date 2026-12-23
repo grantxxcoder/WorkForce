@@ -70,6 +70,8 @@ addEventListener("keydown", (event) => {
   else if (showing !== "office" && document.getElementById("admin").hidden) showView("office");
 });
 addEventListener("pointerdown", (event) => {
+  // The resize grip sits just outside the menu's edge: using it is not clicking away.
+  if (event.target.closest?.(".grip")) return;
   if (!side.hidden && !side.contains(event.target) && !button.contains(event.target)) setOpen(false);
 });
 
