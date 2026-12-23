@@ -22,6 +22,7 @@ from workforce.api.schemas import (
     BriefCreate,
     InboxView,
     Joining,
+    JoiningCheck,
     Mistake,
     NewMember,
     NewPerson,
@@ -44,6 +45,7 @@ from workforce.github.client import GitHubClient
 from workforce.labels import agent_label, shown_name
 from workforce.models import (
     Agent,
+    AgentKind,
     Brief,
     CoachDrill,
     Directive,
@@ -72,7 +74,7 @@ _ADMIN = "/office/admin"
 # own work, and set up their own agents. Each of these checks that the thing is theirs.
 _THEIR_OWN = re.compile(
     r"/directives|/briefs|/questions/\d+/answer|/tasks/\d+/(request-changes|retry|cancel)"
-    r"|/office/join"
+    r"|/office/join(/check)?"
     r"|/office/admin/(unlock|tasks/\d+/approve|requests/\d+/(replan|withdraw)"
     r"|briefs/\d+/replan|packages/\d+/(approve|reject))"
 )
@@ -661,14 +663,67 @@ def create_app(
                 for row in listed
                 if not row["host"]
             ],
+            "suggested_captain": staffing.suggested_captain(session),
+            "personalities": list(staffing.personalities()),
         }
+
+    @app.post("/office/join/check")
+    def join_check(body: JoiningCheck, session: SessionDep, me: Who) -> dict[str, Any]:
+        """The lobby asks about one step before moving on; nothing is written."""
+        problems = staffing.joining_problems(
+            session,
+            person_name=body.name,
+            password=body.password,
+            new_person=body.new_person and me is None,
+            captain_name=body.captain_name,
+            team_name=body.team_name,
+            template_id=body.template_id,
+            project_id=body.project_id,
+        )
+        if (
+            body.new_person
+            and password
+            and hmac.compare_digest(body.password.encode(), password.encode())
+        ):
+            problems["password"] = "That is the office password. Choose another."
+        return {"problems": problems}
 
     @app.post("/office/join", status_code=201)
     def join(body: Joining, session: SessionDep, me: Who) -> dict[str, Any]:
         """Give someone a Captain and a first team, on a floor of their own."""
         if not password:
             raise HTTPException(status_code=403, detail=_NO_PASSWORD)
-        person_id = me if me is not None else body.person_id
+        brand_new = me is None and body.person_id is None and bool(body.name.strip())
+        existing = None if brand_new else (me if me is not None else body.person_id)
+        if (
+            existing is not None
+            and session.exec(
+                select(Agent).where(Agent.person_id == existing, Agent.kind == AgentKind.CAPTAIN)
+            ).first()
+        ):
+            name = session.get_one(Person, existing).name
+            raise HTTPException(status_code=409, detail=f"{name} already has a Captain.")
+        # Everything is checked before anything is written, so a refusal leaves nothing
+        # half made: no person without a Captain, no Captain without a team.
+        problems = staffing.joining_problems(
+            session,
+            person_name=body.name,
+            password=body.password,
+            new_person=brand_new,
+            captain_name=body.captain_name,
+            team_name=body.team_name,
+            template_id=body.template_id,
+            project_id=body.project_id,
+        )
+        if brand_new and hmac.compare_digest(body.password.encode(), password.encode()):
+            problems["password"] = "That is the office password. Choose another."
+        if problems:
+            raise HTTPException(status_code=409, detail=" ".join(problems.values()))
+        if brand_new:
+            people.host(session, owner_name)
+            person_id: int | None = pk(people.add(session, body.name, body.password, body.rank))
+        else:
+            person_id = me if me is not None else body.person_id
         if person_id is None:
             raise HTTPException(status_code=422, detail="Say who is joining.")
         person = session.get(Person, person_id)

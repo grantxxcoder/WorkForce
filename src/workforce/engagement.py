@@ -80,12 +80,19 @@ def _above(session: Session, agent: Agent) -> Agent | None:
 
 def _best(rules: list[EngagementRule], source: _Who, target: _Who) -> EngagementRule | None:
     """The most exact rule for this pair: the asker's side decides first."""
+    matching = _matching(rules, source, target)
+    return matching[0] if matching else None
+
+
+def _matching(rules: list[EngagementRule], source: _Who, target: _Who) -> list[EngagementRule]:
+    """Every rule that covers this pair, the one in force first."""
     by_pair = {(rule.source, rule.target): rule for rule in rules}
-    for mine in source.selectors():
-        for theirs in target.selectors():
-            if (mine, theirs) in by_pair:
-                return by_pair[(mine, theirs)]
-    return None
+    return [
+        by_pair[(mine, theirs)]
+        for mine in source.selectors()
+        for theirs in target.selectors()
+        if (mine, theirs) in by_pair
+    ]
 
 
 def guidance_for(session: Session, agent: Agent) -> str:
@@ -161,7 +168,8 @@ def graph(session: Session) -> dict[str, Any]:
         )
         above = _above(session, agent)
         target = people.get(pk(above), owner) if above is not None else owner
-        rule = _best(rules, who, target)
+        covering = _matching(rules, who, target)
+        rule = covering[0] if covering else None
         pair = (agent.id, above.id if above else None)
         edges.append(
             {
@@ -173,6 +181,9 @@ def graph(session: Session) -> dict[str, Any]:
                 else OWNER,
                 "locked": True,  # the chain of command: drawn by code, not by hand
                 "rule": _rule_view(rule),
+                # Rules for wider groups that this one overrides: removing the rule in
+                # force brings the next one in, so the line keeps a rule.
+                "under": [_rule_view(r) for r in covering[1:]],
                 "selectors": {"from": who.selectors(), "to": target.selectors()},
                 "today": today.get(pair, 0),
                 "week": week.get(pair, 0),

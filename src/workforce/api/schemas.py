@@ -110,9 +110,25 @@ class Joining(BaseModel):
     """What someone sets up before their agents enter the office."""
 
     person_id: int | None = None  # only the host says for whom; anyone else is themselves
+    # Someone brand new, added in the same step (host only, and only without person_id).
+    name: str = ""
+    password: str = ""
+    rank: int = Field(default=0, ge=0, le=99)
     company: str = ""
     captain_name: str = ""  # empty: a name is chosen
     personality: str = ""
     team_name: str = Field(min_length=1)
     template_id: int  # the team whose structure the new one copies
     project_id: int
+
+
+class JoiningCheck(BaseModel):
+    """One lobby step, checked before the next: only the fields given are looked at."""
+
+    name: str = ""
+    password: str = ""
+    new_person: bool = False
+    captain_name: str = ""
+    team_name: str = ""
+    template_id: int | None = None
+    project_id: int | None = None

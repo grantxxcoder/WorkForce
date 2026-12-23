@@ -202,7 +202,7 @@ const VIEWS = {
           <button type="button" data-do="${confirm.action}" ${Object.entries(confirm.data).map(([key, value]) => `data-${key}="${escapeHtml(value)}"`).join(" ")}>Yes, go ahead</button>
           <button type="button" data-go="people">No</button></div>` : ""}
       ${people.map(card).join("")}
-      <p><a href="/office/join" target="_blank" rel="noopener">Open the lobby in a new tab</a> to add someone together with their company, Captain and first team.</p>
+      <p><a href="/office/join" target="_blank" rel="opener">Open the lobby in a new tab</a> to add someone together with their company, Captain and first team.</p>
       <h3>Add someone</h3>
       <form data-form="person-add">
         <label>Name <input name="name" required maxlength="40"></label>
