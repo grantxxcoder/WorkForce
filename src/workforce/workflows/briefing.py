@@ -5,7 +5,7 @@ becomes a directive or a brief, an answer goes to the question it settles.
 """
 
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime
 from functools import partial
 
 from sqlalchemy import Engine
@@ -17,15 +17,15 @@ from workforce.agents.protocol import ChatReply
 from workforce.board.service import BoardError
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
-from workforce.models import AgentKind, ChatMessage, ChatStatus, pk, utcnow
+from workforce.models import AgentKind, ChatMessage, ChatStatus, pk
 from workforce.owner import OwnerDesk
 from workforce.status import status_report
 from workforce.workflows.base import Actor, Job, Staff, load_actor
 from workforce.workflows.designing import architect_of
 
 log = logging.getLogger(__name__)
-REMEMBERED = timedelta(hours=2)  # how far back a conversation is carried
-_MOST_EXCHANGES = 8
+# The most earlier exchanges carried into a reply (one exchange: an owner message and its reply).
+CHAT_HISTORY_LIMIT = 20
 _APOLOGY = "I'm sorry, I lost my thread there and could not reply. Could you say that again?"
 
 
@@ -120,13 +120,25 @@ def _machine_words(reply: ChatReply) -> str:
 
 
 def _earlier(session: Session, chat: ChatMessage) -> list[tuple[str, str]]:
-    """Recent exchanges with the same agent, oldest first, so a follow-up makes sense."""
+    """Same-day exchanges with the same agent, oldest first, so a follow-up makes sense."""
+    who = (
+        col(ChatMessage.agent_id).is_(None)
+        if chat.agent_id is None
+        else ChatMessage.agent_id == chat.agent_id
+    )
     query = (
         select(ChatMessage)
-        .where(col(ChatMessage.id) < chat.id, ChatMessage.status == ChatStatus.ANSWERED)
-        .where(col(ChatMessage.created_at) >= utcnow() - REMEMBERED)
+        .where(col(ChatMessage.id) < chat.id, ChatMessage.status == ChatStatus.ANSWERED, who)
         .order_by(col(ChatMessage.id).desc())
-        .limit(_MOST_EXCHANGES)
     )
-    same = [c for c in session.exec(query) if c.agent_id == chat.agent_id]
-    return [(c.text, c.reply) for c in reversed(same)]
+    same = [c for c in session.exec(query) if same_day(c.created_at, chat.created_at)]
+    return [(c.text, c.reply) for c in reversed(same[:CHAT_HISTORY_LIMIT])]
+
+
+def same_day(earlier: datetime, now: datetime) -> bool:
+    """True if both fall on one local calendar date; the one place to change what 'day' means."""
+
+    def local(moment: datetime) -> datetime:
+        return (moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment).astimezone()
+
+    return local(earlier).date() == local(now).date()

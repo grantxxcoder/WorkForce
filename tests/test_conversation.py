@@ -105,10 +105,10 @@ def test_a_follow_up_makes_sense_because_the_conversation_is_remembered(harness,
         "The conversation so far:\nGrant: Change the colour of the page\n"
         "You: Which page did you have in mind?" in second
     )
-    # After a couple of hours the thread is dropped.
+    # On another day the thread is dropped.
     with Session(harness.engine) as session:
         for chat in session.exec(select(ChatMessage)):
-            chat.created_at -= timedelta(hours=3)
+            chat.created_at -= timedelta(days=2)
             session.add(chat)
         session.commit()
     harness.runner.script("Cap", said("Good evening."))
