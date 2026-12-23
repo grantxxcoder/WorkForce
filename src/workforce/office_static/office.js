@@ -7,7 +7,8 @@ import * as props from "./props.js";
 import * as campus from "./campus.js";
 import * as factoryFloor from "./factory.js";
 import { createWorld } from "./world.js";
-import { HATTED, SKIN, asNumber, lookOf } from "./looks.js";
+import { asNumber, lookOf, looksKey, setLooks } from "./looks.js";
+import { buildBody, buildLegs } from "./figure.js";
 import { currentWorkspace, setWorkspace, workspaceHeaders } from "./workspace.js";
 
 const POLL_MS = 2000;
@@ -226,19 +227,6 @@ const roleOf = new Map(); // agent id -> role, from the latest state
 const agentColour = (id) => asNumber(lookOf(roleOf.get(id)).shirt);
 
 /** Hair on a figure's head, in the style its role wears. The figure faces -z. */
-function hairFor(style, colour) {
-  const hair = flat(asNumber(colour));
-  const top = blob(0.26, hair, 0, 1.76, 0.03);
-  top.scale.set(1.04, 0.55, 1.04);
-  const extra = {
-    short: [],
-    parting: [box(0.24, 0.09, 0.12, hair, -0.09, 1.79, -0.19)],
-    bun: [blob(0.11, hair, 0, 1.98, 0.02)],
-    long: [box(0.42, 0.42, 0.12, hair, 0, 1.52, 0.2)],
-    spiky: [-0.12, 0, 0.12].map((x) => cylinder(0, 0.07, 0.18, hair, x, 1.93, 0, 5)),
-  };
-  return [top, ...(extra[style] || [])];
-}
 const CAPTAIN_THEME_KEY = "workforce.captainTheme";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -724,51 +712,12 @@ function buildDesk(room, agent, theme, { x, z }) {
   // Where a visitor stands to talk to whoever sits here: beside the chair, facing it.
   const guest = { x: x + 1.5, z: z + 0.95, face: Math.PI / 2, pose: "stand" };
   person.position.set(home.x, 0, home.z);
-  const look = lookOf(agent.role);
-  const clothes = flat(asNumber(look.shirt));
-  const torso = cylinder(0.26, 0.32, 0.75, clothes, 0, 1.0, 0, 6);
-  const head = blob(0.24, flat(asNumber(SKIN)), 0, 1.62, 0);
-  const arms = [box(0.12, 0.12, 0.6, clothes, -0.33, 1.08, -0.32), box(0.12, 0.12, 0.6, clothes, 0.33, 1.08, -0.32)];
-  const body = new THREE.Group();
-  body.add(torso, head, ...arms);
-  if (!HATTED.includes(agent.kind)) body.add(...hairFor(look.style, look.hair));
-  if (agent.kind === "architect") {
-    // A pencil behind the ear.
-    const pencil = box(0.04, 0.04, 0.34, flat(0xffd43b), 0.25, 1.72, -0.02);
-    pencil.rotation.x = -0.5;
-    body.add(pencil);
-  }
-  if (agent.kind === "captain") {
-    body.add(cylinder(0.27, 0.27, 0.14, flat(0xffffff), 0, 1.86, 0), box(0.4, 0.04, 0.22, flat(0x1c2333), 0, 1.8, -0.26));
-  } else if (agent.kind === "coach") {
-    body.add(
-      cylinder(0.26, 0.26, 0.12, flat(0xff4d3d), 0, 1.84, 0),
-      box(0.36, 0.04, 0.2, flat(0xff4d3d), 0, 1.8, -0.26),
-      blob(0.06, flat(0xffd166), 0, 1.28, -0.3), // the whistle
-    );
-  } else if (agent.kind === "archivist") {
-    const rim = flat(0x2a2e23);
-    const lens = (x) => {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 4, 10), rim);
-      ring.position.set(x, 1.66, -0.23);
-      return ring;
-    };
-    body.add(
-      lens(-0.09), lens(0.09), // reading glasses
-      box(0.42, 0.03, 0.2, flat(0x5a6048), 0, 1.84, -0.18), // a green visor
-    );
-  } else if (agent.kind === "lead") {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.04, 4, 8), flat(0xffd166));
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 1.72;
-    body.add(band);
-  }
+  const { body, torso, head, arms } = buildBody(lookOf(agent.role), agent.kind);
   const phones = props.headphones(theme);
   phones.position.set(0, 1.66, 0);
   phones.visible = false;
   body.add(phones);
-  const legs = new THREE.Group();
-  legs.add(box(0.17, 0.72, 0.2, flat(0x2a2d38), -0.14, 0.36, 0), box(0.17, 0.72, 0.2, flat(0x2a2d38), 0.14, 0.36, 0));
+  const legs = buildLegs();
   legs.visible = false;
 
   const alert = makeLabel([{ text: "!", font: `900 80px ${MONO}`, color: "#1a1200" }],
@@ -951,6 +900,7 @@ function layoutSignature(data) {
   const captainTheme = localStorage.getItem(CAPTAIN_THEME_KEY) || "";
   return JSON.stringify([
     data.mode,
+    looksKey(),
     captainTheme,
     data.clock?.month,
     data.rooms.map((room) => [room.id, room.name, room.theme, room.paused, room.level,
@@ -1286,6 +1236,7 @@ addEventListener("office:workspace", (event) => {
 addEventListener("office:who", (event) => event.detail?.person && goToFloor(event.detail.person));
 
 function render(data) {
+  setLooks(data.looks); // the workspace's own looks for its roles, from the Studio
   data = onFloor(data);
   state = data;
   roleOf.clear();
@@ -1389,7 +1340,7 @@ function renderModes(data) {
 document.getElementById("mode").addEventListener("change", async (event) => {
   await fetch("/office/mode", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...workspaceHeaders() },
     body: JSON.stringify({ text: event.target.value }),
   });
   event.target.blur();

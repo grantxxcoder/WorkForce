@@ -6,8 +6,8 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from workforce import looks, stop, workspaces
 from workforce import people as persons
-from workforce import stop, workspaces
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.inbox import waiting
 from workforce.labels import NAMED, format_label, shown_name
@@ -85,16 +85,21 @@ _EXCERPT_CHARS = 700
 _REPLY_FIELDS = ("summary", "question", "report", "answer", "note", "message")
 
 
-def office_mode(session: Session) -> str:
-    saved = session.get(Setting, _MODE_KEY)
-    return saved.value if saved and saved.value in MODES else DEFAULT_MODE
+def office_mode(session: Session, workspace_id: int | None = None) -> str:
+    """The look of a workspace's office: its own if chosen, else the office's."""
+    for key in ([f"{_MODE_KEY}:{workspace_id}"] if workspace_id is not None else []) + [_MODE_KEY]:
+        saved = session.get(Setting, key)
+        if saved and saved.value in MODES:
+            return saved.value
+    return DEFAULT_MODE
 
 
-def set_mode(session: Session, mode: str) -> str:
-    """Choose the look of the whole office."""
+def set_mode(session: Session, mode: str, workspace_id: int | None = None) -> str:
+    """Choose the look of a workspace's office (None: the main one's, and the default)."""
     if mode not in MODES:
         raise BoardError(f"Unknown office theme {mode!r}. Choose one of: {', '.join(MODES)}")
-    session.merge(Setting(key=_MODE_KEY, value=mode))
+    key = _MODE_KEY if workspace_id is None else f"{_MODE_KEY}:{workspace_id}"
+    session.merge(Setting(key=key, value=mode))
     return mode
 
 
@@ -334,7 +339,8 @@ def office_state(
     everyone = [agent for room in mine for agent in room["agents"]]
     return {
         "themes": list(THEMES),
-        "mode": office_mode(session),
+        "mode": office_mode(session, looking_at),
+        "looks": looks.looks(session, looking_at),  # the workspace's own looks for its roles
         "modes": [{"key": key, "label": label} for key, label in MODES.items()],
         "rooms": rooms,
         "summary": {

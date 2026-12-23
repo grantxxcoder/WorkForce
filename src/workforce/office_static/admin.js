@@ -96,6 +96,12 @@ async function sendFor(change) {
   change.tell(response.ok, response.ok ? reply : problem);
 }
 addEventListener("office:change", (event) => sendFor({ ...event.detail, outside: true }));
+// Another view (the Studio) opens one of these panels.
+addEventListener("office:admin", (event) => {
+  const { name, ...more } = event.detail;
+  view = { name, ...more };
+  open(name, more);
+});
 
 function askPassword(change, problem = "") {
   pending = change;

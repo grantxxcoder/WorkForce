@@ -1,5 +1,5 @@
 // The Agents view: everyone in the office, a tile each. Click a tile to turn it over.
-import { HATTED, SKIN, lookOf } from "./looks.js";
+import { HATTED, lookOf } from "./looks.js";
 
 const view = document.getElementById("agents-view");
 const grid = document.getElementById("agents-grid");
@@ -44,20 +44,31 @@ const WORN = {
   architect: `<path d="M44 16l4 2-9 16-4 1 0-4z" fill="#ffd43b" stroke="#1c2333" stroke-width="1"/>`, // a pencil behind the ear
 };
 
-function portrait(agent) {
-  const look = lookOf(agent.role);
+// What a hat chosen in the Studio looks like on a portrait. A cap or beanie hides the hair.
+const HATS_DRAWN = {
+  cap: (shirt) => `<path d="M20 22c0-8 5-12 12-12s12 4 12 12z" fill="${shirt}"/><rect x="18" y="21" width="28" height="4" rx="2" fill="#1c2333"/>`,
+  beanie: (shirt) => `<path d="M19 25c0-9 6-15 13-15s13 6 13 15z" fill="${shirt}"/><rect x="19" y="22" width="26" height="4" rx="2" fill="#1c2333"/><circle cx="32" cy="10" r="2.5" fill="#ffffff"/>`,
+  headset: () => `<path d="M18 30c0-11 6-17 14-17s14 6 14 17" fill="none" stroke="#1c2333" stroke-width="2.4"/><rect x="15" y="27" width="5" height="8" rx="2" fill="#1c2333"/><rect x="44" y="27" width="5" height="8" rx="2" fill="#1c2333"/><path d="M17 34c2 5 6 7 10 7" fill="none" stroke="#1c2333" stroke-width="1.6"/>`,
+};
+const GLASSES = `<g fill="none" stroke="#1c2333" stroke-width="1.6"><circle cx="27" cy="30" r="4"/><circle cx="37" cy="30" r="4"/><path d="M31 30h2"/></g>`;
+
+/** An agent's portrait, as SVG: the same look as in the office. Also used by the Studio. */
+export function portrait(agent, look = lookOf(agent.role)) {
   const shirt = look.shirt;
-  const hair = HAIR[look.style](look.hair);
   const hatted = HATTED.includes(agent.kind);
+  const hat = hatted ? "none" : look.hat || "none";
+  const hair = hat === "cap" || hat === "beanie" || hatted ? "" : HAIR[look.style](look.hair);
   return `
     <svg class="portrait" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="32" fill="${shirt}" opacity="0.16"/>
       <path d="M10 64c0-13 9-20 22-20s22 7 22 20z" fill="${shirt}"/>
-      <rect x="28" y="38" width="8" height="8" fill="#e0b48c"/>
-      <circle cx="32" cy="28" r="13" fill="${SKIN}"/>
-      ${hatted ? "" : hair}
+      <rect x="28" y="38" width="8" height="8" fill="${look.skin}" opacity="0.85"/>
+      <circle cx="32" cy="28" r="13" fill="${look.skin}"/>
+      ${hair}
       <circle cx="27" cy="30" r="1.5" fill="#1c2333"/><circle cx="37" cy="30" r="1.5" fill="#1c2333"/>
       <path d="M28 35c2 2 6 2 8 0" fill="none" stroke="#1c2333" stroke-width="1.4" stroke-linecap="round"/>
+      ${HATS_DRAWN[hat] ? HATS_DRAWN[hat](shirt) : ""}
+      ${look.glasses && agent.kind !== "archivist" ? GLASSES : ""}
       ${WORN[agent.kind] || ""}
     </svg>`;
 }
