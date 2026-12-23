@@ -1,0 +1,230 @@
+"""Workspaces: the host's separate set-ups, each on a Claude key, budget and channel of
+its own, with roles and training shared."""
+
+from datetime import UTC, datetime, time
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from tests.test_chat import FakeGitHub
+from workforce import workspaces
+from workforce.api.app import PASSWORD_HEADER, WORKSPACE_HEADER, create_app
+from workforce.board.service import Board, BoardError
+from workforce.config import Settings
+from workforce.discord.bot import DiscordBot
+from workforce.discord.client import Incoming
+from workforce.models import (
+    Agent,
+    AgentKind,
+    ChatMessage,
+    Directive,
+    Notification,
+    Person,
+    TaskStatus,
+    Team,
+    Transcript,
+)
+from workforce.notifications import Notifier
+from workforce.staffing import Overlay
+
+HOST = {PASSWORD_HEADER: "open sesame"}
+KEY = "WORKFORCE_CLAUDE_KEY_PERSONAL"
+
+
+def personal(session: Session, ids, **extra) -> tuple[int, int, int]:
+    """A Personal workspace with a team copied from Alpha. Returns its id, team and worker."""
+    person, _, team = workspaces.create(
+        session, Overlay(None), name="Personal", credential="personal",
+        team_name="Side projects", template_id=ids.alpha, project_id=ids.project, **extra,
+    )  # fmt: skip
+    session.commit()
+    assert team is not None
+    worker = session.exec(
+        select(Agent).where(Agent.team_id == team.id, Agent.kind == AgentKind.WORKER)
+    ).first()
+    assert worker is not None
+    return person.id, team.id, worker.id
+
+
+def test_a_workspace_has_its_own_captain_and_team_and_needs_a_key_of_its_own(engine, ids):
+    with Session(engine) as session:
+        with pytest.raises(BoardError, match="needs a key of its own"):
+            workspaces.create(session, Overlay(None), name="Personal", credential="")
+        with pytest.raises(BoardError, match="capital letters"):
+            workspaces.create(session, Overlay(None), name="Personal", credential="my key!")
+        space, team, _ = personal(session, ids)
+        made = session.get_one(Person, space)
+        assert (made.workspace, made.credential, made.company) == (True, "PERSONAL", "Personal")
+        captain = session.exec(
+            select(Agent).where(Agent.kind == AgentKind.CAPTAIN, Agent.person_id == space)
+        ).one()
+        assert session.get_one(Team, team).person_id == space
+        rows = {row["name"]: row for row in workspaces.listing(session)}
+    assert captain.name
+    assert rows["Personal"]["credential"] == "PERSONAL" and not rows["Personal"]["main"]
+    assert any(row["main"] for row in rows.values())
+
+
+def test_agents_run_on_their_workspaces_key_and_never_on_another(make_harness, ids, monkeypatch):
+    harness = make_harness()
+    with Session(harness.engine) as session:
+        _, team, worker = personal(session, ids)
+        board = Board(session)
+        mine = board.create_task(team_id=ids.alpha, title="Main work", created_by="owner")
+        board.assign(mine.id, ids.ada, actor="owner")
+        board.transition(mine.id, TaskStatus.READY, actor="owner")
+        theirs = board.create_task(team_id=team, title="Personal work", created_by="owner")
+        board.assign(theirs.id, worker, actor="owner")
+        board.transition(theirs.id, TaskStatus.READY, actor="owner")
+        session.commit()
+        name = session.get_one(Agent, worker).name
+    harness.runner.script("Ada", "QUESTION: Which file?")  # stops there: no review follows
+    harness.runner.script(name, "QUESTION: Which repo?")
+    harness.runner.script("Lena", "ESCALATE")
+    harness.runner.script("Cap", "ESCALATE")
+
+    monkeypatch.delenv(KEY, raising=False)
+    harness.dispatcher.tick()
+    harness.dispatcher.wait_idle()
+    assert harness.runner.requests_for(name) == [], "no key: the workspace does no work"
+    assert harness.runner.requests_for("Ada")[0].env == {}, "main: the office's own login"
+
+    monkeypatch.setenv(KEY, "sk-personal")
+    for _ in range(3):  # other jobs (the Lead answering Ada) may go first
+        harness.dispatcher.tick()
+        harness.dispatcher.wait_idle()
+    assert harness.runner.requests_for(name)[0].env == {"ANTHROPIC_API_KEY": "sk-personal"}
+
+
+def test_a_workspace_over_its_cap_starts_nothing_new_and_says_so_once(
+    make_harness, ids, monkeypatch
+):
+    monkeypatch.setenv(KEY, "sk-personal")
+    harness = make_harness()
+    with Session(harness.engine) as session:
+        space, team, worker = personal(session, ids, daily_cap_usd=1.0, monthly_cap_usd=10.0)
+        session.add(Transcript(agent_id=worker, agent_label="x", about="t", prompt="",
+                               reply="", ok=True, cost_usd=1.25,
+                               created_at=datetime.now(UTC)))  # fmt: skip
+        board = Board(session)
+        task = board.create_task(team_id=team, title="Personal work", created_by="owner")
+        board.assign(task.id, worker, actor="owner")
+        board.transition(task.id, TaskStatus.READY, actor="owner")
+        session.commit()
+        assert "daily cap of $1.00" in workspaces.held(session, session.get_one(Person, space))
+        name = session.get_one(Agent, worker).name
+
+    harness.dispatcher.tick()
+    harness.dispatcher.wait_idle()
+    assert harness.runner.requests_for(name) == []
+    with Session(harness.engine) as session:
+        notifier = Notifier(session, notify_from=time(0), notify_until=time(23, 59),
+                            timezone="UTC", person_id=space)  # fmt: skip
+        assert notifier.collect() == 1 and notifier.collect() == 0
+        [notice] = notifier.due()
+        assert "Personal has stopped starting new work" in notice.text
+        main = Notifier(session, notify_from=time(0), notify_until=time(23, 59), timezone="UTC")
+        main.collect()
+        assert all("Personal" not in n.text for n in main.due()), "told in its own channel"
+
+
+def test_the_host_switches_workspace_and_requests_inbox_and_scorecard_follow(engine, ids):
+    api = TestClient(create_app(engine, password="open sesame"))
+    made = api.post("/office/admin/workspaces", headers=HOST, json={
+        "name": "Personal", "credential": "PERSONAL", "monthly_cap_usd": 20,
+        "daily_cap_usd": 5, "discord_channel": "123456789012345678",
+    }).json()  # fmt: skip
+    assert made["name"] == "Personal" and made["key_present"] is False
+    there = {**HOST, WORKSPACE_HEADER: str(made["id"])}
+
+    asked = api.post("/directives", json={"text": "Tidy my side project"}, headers=there)
+    assert asked.status_code == 201
+    api.post("/directives", json={"text": "Main work"}, headers=HOST)
+    with Session(engine) as session:
+        whose = {d.text: d.person_id for d in session.exec(select(Directive))}
+    assert whose == {"Tidy my side project": made["id"], "Main work": None}
+
+    assert api.get("/office/scorecard?weeks=1", headers=there).status_code == 200
+    rows = {row["name"]: row for row in api.get("/office/workspaces").json()["workspaces"]}
+    assert rows["Personal"]["discord_channel"] == "123456789012345678"
+    assert rows["Personal"]["daily_cap_usd"] == 5
+
+    # Only the host may switch: someone signed in as themselves stays themselves.
+    assert api.post("/office/admin/people", headers=HOST,
+                    json={"name": "Kim", "password": "long enough"}).status_code == 201  # fmt: skip
+    kims = {PASSWORD_HEADER: "long enough", WORKSPACE_HEADER: str(made["id"])}
+    api.post("/directives", json={"text": "Kim's"}, headers=kims)
+    with Session(engine) as session:
+        kim = session.exec(select(Directive).where(Directive.text == "Kim's")).one()
+        assert kim.person_id != made["id"]
+
+    changed = api.post(f"/office/admin/workspaces/{made['id']}/settings", headers=HOST,
+                       json={"daily_cap_usd": 50, "monthly_cap_usd": 20})  # fmt: skip
+    assert changed.status_code == 409 and "daily cap is more" in changed.json()["detail"]
+    main = api.post("/office/admin/workspaces/0/settings", headers=HOST,
+                    json={"credential": "OTHER"})  # fmt: skip
+    assert main.status_code == 409 and "login the office was set up with" in main.json()["detail"]
+    office = api.get("/office/state").json()
+    assert any(room.get("workspace") == made["id"] for room in office["rooms"] + office.get(
+        "everyRoom", []))  # fmt: skip
+
+
+class Channels:
+    """Discord with a private conversation and one channel per workspace."""
+
+    OWNER, BOT, PRIVATE, PERSONAL = 111, 999, 5, 77
+
+    def __init__(self) -> None:
+        self.history: dict[int, list[Incoming]] = {self.PRIVATE: [], self.PERSONAL: []}
+        self.next_id = 1
+
+    def say(self, channel: int, text: str, author: int = OWNER) -> int:
+        self.history[channel].append(Incoming(self.next_id, author, text, None))
+        self.next_id += 1
+        return self.next_id - 1
+
+    def open_conversation(self, user_id: int) -> int:
+        return self.PRIVATE
+
+    def recent(self, channel_id: int, *, after: int | None = None) -> list[Incoming]:
+        return [m for m in self.history[channel_id] if after is None or m.message_id > after]
+
+    def send_message(self, channel_id: int, text: str) -> int:
+        return self.say(channel_id, text, author=self.BOT)
+
+    def sent(self, channel: int) -> list[str]:
+        return [m.text for m in self.history[channel] if m.author_id == self.BOT]
+
+
+def test_each_workspace_talks_in_its_own_discord_channel(engine, ids, monkeypatch):
+    monkeypatch.setenv(KEY, "sk-personal")
+    with Session(engine) as session:
+        space, _, _ = personal(session, ids, discord_channel=Channels.PERSONAL)
+    discord = Channels()
+    settings = Settings(discord_bot_token="t", discord_owner_user_id=Channels.OWNER,
+                        notify_from=time(0), notify_until=time(23, 59, 59))  # fmt: skip
+    bot = DiscordBot(engine, discord, FakeGitHub(), settings)  # type: ignore[arg-type]
+    bot.step()
+    discord.say(Channels.PERSONAL, "!request Build my blog")
+    discord.say(Channels.PERSONAL, "How is it going?")
+    discord.say(Channels.PRIVATE, "!request Main thing")
+    bot.step()
+    # The private conversation is read first: the main workspace's request is number 1.
+    assert discord.sent(Channels.PRIVATE) == ["Sent to the Captain as request 1."]
+    assert discord.sent(Channels.PERSONAL) == ["Sent to the Captain as request 2."]
+    with Session(engine) as session:
+        whose = {d.text: d.person_id for d in session.exec(select(Directive))}
+        assert whose == {"Build my blog": space, "Main thing": None}
+        [chat] = session.exec(select(ChatMessage)).all()
+        assert chat.person_id == space, "its own Captain answers"
+        workspace_notes = session.exec(
+            select(Notification).where(Notification.person_id == space)
+        ).all()
+    assert all(n.person_id == space for n in workspace_notes)
+    discord.say(Channels.PERSONAL, "!workspace")
+    bot.step()
+    assert (
+        "Workspace: Personal, on key WORKFORCE_CLAUDE_KEY_PERSONAL"
+        in discord.sent(Channels.PERSONAL)[-1]
+    )

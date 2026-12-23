@@ -51,6 +51,30 @@ class Text(BaseModel):
     text: str = Field(min_length=1)
 
 
+class NewWorkspace(BaseModel):
+    """A workspace of the host's own, on a Claude key of its own."""
+
+    name: str = Field(min_length=1, max_length=30)
+    credential: str  # its name in workforce.env, after WORKFORCE_CLAUDE_KEY_
+    monthly_cap_usd: float = Field(default=0.0, ge=0)
+    daily_cap_usd: float = Field(default=0.0, ge=0)
+    discord_channel: str = ""
+    captain_name: str = ""
+    personality: str = ""
+    team_name: str = ""
+    template_id: int | None = None
+    project_id: int | None = None
+
+
+class WorkspaceSettings(BaseModel):
+    """Only what is given changes."""
+
+    credential: str | None = None
+    monthly_cap_usd: float | None = Field(default=None, ge=0)
+    daily_cap_usd: float | None = Field(default=None, ge=0)
+    discord_channel: str | None = None
+
+
 class Size(BaseModel):
     size: int
 

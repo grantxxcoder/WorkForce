@@ -52,6 +52,8 @@ class AgentRequest:
     web: bool = False  # the role may search the web and read pages
     web_domains: tuple[str, ...] = ()  # if any: the only sites whose pages it may read
     agent: str = ""  # the agent's internal name, for logs; never shown to the model
+    # What the agent's process runs with: its workspace's key, if not the office's login.
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,7 @@ class ClaudeAgentRunner:
             tools=builtin,
             allowed_tools=allowed,
             mcp_servers=servers,
+            env=request.env,
             permission_mode="dontAsk",  # anything not explicitly allowed is denied
             setting_sources=[],  # ignore settings files in the repo or on the host
             max_turns=request.max_turns,

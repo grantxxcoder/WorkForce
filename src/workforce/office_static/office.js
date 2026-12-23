@@ -8,6 +8,7 @@ import * as campus from "./campus.js";
 import * as factoryFloor from "./factory.js";
 import { createWorld } from "./world.js";
 import { HATTED, SKIN, asNumber, lookOf } from "./looks.js";
+import { currentWorkspace, setWorkspace } from "./workspace.js";
 
 const POLL_MS = 2000;
 const ROOM = { width: 14, depth: 11, wall: 4.3, gap: 1.2, corridor: 3.4 };
@@ -1236,19 +1237,23 @@ function onFloor(data) {
   const floors = [];
   for (const room of every) {
     if (!floors.some((floor) => floor.owner === room.owner)) {
-      floors.push({ owner: room.owner, company: room.company });
+      floors.push({ owner: room.owner, company: room.company, workspace: room.workspace ?? null });
     }
   }
   const owners = floors.map((floor) => floor.owner);
   let chosen = sessionStorage.getItem(FLOOR_KEY) || "";
+  // The host in one of his workspaces sees that workspace's floor.
+  const inWorkspace = floors.find((floor) => String(floor.workspace ?? "") === currentWorkspace());
+  if (currentWorkspace() && inWorkspace) chosen = inWorkspace.owner;
   if (!owners.includes(chosen)) chosen = owners.includes(signedInAs()) ? signedInAs() : owners[0] || "";
   // Numbered within each company, in the order people arrived.
   const level = (floor) => floors.filter((other) => other.company === floor.company).indexOf(floor) + 1;
   const key = JSON.stringify(floors);
   if (floorPick.dataset.key !== key) {
     floorPick.dataset.key = key;
-    floorPick.innerHTML = floors.map((floor) =>
-      `<option value="${escapeHtml(floor.owner)}">${escapeHtml(floor.company)} · floor ${level(floor)} · ${escapeHtml(floor.owner)}</option>`).join("");
+    floorPick.innerHTML = floors.map((floor) => floor.workspace != null
+      ? `<option value="${escapeHtml(floor.owner)}">Workspace · ${escapeHtml(floor.owner)}</option>`
+      : `<option value="${escapeHtml(floor.owner)}">${escapeHtml(floor.company)} · floor ${level(floor)} · ${escapeHtml(floor.owner)}</option>`).join("");
     document.getElementById("floor-pick").hidden = floors.length < 2;
   }
   if (document.activeElement !== floorPick) floorPick.value = chosen;
@@ -1263,12 +1268,20 @@ function onFloor(data) {
 
 function goToFloor(owner) {
   sessionStorage.setItem(FLOOR_KEY, owner);
+  // A workspace's floor is that workspace: requests and the inbox follow it.
+  const room = (state?.everyRoom || state?.rooms || []).find((candidate) => candidate.owner === owner);
+  if (room) setWorkspace(room.workspace ?? "", owner);
   selected = null;
   tracked = null;
   framed = false; // a different set of rooms: lay them out and look at the whole of it
   if (state) render(state);
 }
 floorPick.addEventListener("change", () => goToFloor(floorPick.value));
+// Switched from the Workspaces panel: show that workspace's floor.
+addEventListener("office:workspace", (event) => {
+  const room = (state?.everyRoom || []).find((candidate) => String(candidate.workspace ?? "") === event.detail.id);
+  if (room && sessionStorage.getItem(FLOOR_KEY) !== room.owner) goToFloor(room.owner);
+});
 // Whoever signs in is taken to their own floor.
 addEventListener("office:who", (event) => event.detail?.person && goToFloor(event.detail.person));
 
@@ -1409,7 +1422,8 @@ document.getElementById("rooms").addEventListener("click", (event) => {
 
 function renderSummary(summary, floor) {
   const where = floor
-    ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
+    ? `<li class="floor">${floor.workspace != null ? `Workspace · ${escapeHtml(floor.owner)}`
+      : `${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}`}</li>` : "";
   document.getElementById("summary").innerHTML = `${where}
     <li class="working"><b>${summary.working}</b> working</li>
     <li class="blocked"><b>${summary.blocked}</b> blocked</li>

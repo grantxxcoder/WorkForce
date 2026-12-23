@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sqlmodel import Session, col, select
 
+from workforce import workspaces
 from workforce.agents.policy import RUN_TOOL
 from workforce.models import (
     Agent,
@@ -110,6 +111,16 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
         if on_it:
             ids = {team.id for team in on_it}
             _cover(check, project, [a for a in agents if a.team_id in ids], roles)
+
+    for workspace in workspaces.everyone(session):
+        if workspace.credential:
+            name = workspaces.KEY_PREFIX + workspace.credential
+            check(
+                workspaces.key_present(workspace),
+                f"The workspace {workspace.name} has its key, {name}",
+                f"Add {name}=<the API key> to workforce.env, then docker compose up -d. Until "
+                "then that workspace starts no work",
+            )
 
     fix = "Add WORKFORCE_OFFICE_PASSWORD=... to workforce.env, then docker compose up -d"
     check(probes.office_password, "The office has a password", fix)

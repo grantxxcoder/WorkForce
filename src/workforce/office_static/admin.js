@@ -1,6 +1,8 @@
 // The office's controls: quick actions, teams, roles and the right-click menu.
 // Everything that changes something goes through `send`, which carries the password.
 
+import { currentWorkspace, setWorkspace, workspaceHeaders } from "./workspace.js";
+
 const HEADER = "X-Office-Password";
 const sheet = document.getElementById("admin");
 const body = document.getElementById("admin-body");
@@ -48,7 +50,10 @@ function remember(value) {
 
 async function get(path) {
   // Signed in, what is asked for is yours; otherwise it is the host's.
-  const response = await fetch(path, { cache: "no-store", headers: password ? { [HEADER]: password } : {} });
+  const response = await fetch(path, {
+    cache: "no-store",
+    headers: { ...(password ? { [HEADER]: password } : {}), ...workspaceHeaders() },
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -58,7 +63,7 @@ async function send(path, payload, done) {
   if (!password) return askPassword({ path, payload, done });
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", [HEADER]: password },
+    headers: { "Content-Type": "application/json", [HEADER]: password, ...workspaceHeaders() },
     body: JSON.stringify(payload ?? {}),
   });
   if (response.status === 401) {
@@ -79,7 +84,7 @@ async function sendFor(change) {
   if (!password) return askPassword(change);
   const response = await fetch(change.path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", [HEADER]: password },
+    headers: { "Content-Type": "application/json", [HEADER]: password, ...workspaceHeaders() },
     body: JSON.stringify(change.payload ?? {}),
   });
   if (response.status === 401) {
@@ -176,6 +181,65 @@ const VIEWS = {
       ${back}<h2>Waiting on you</h2>${flash()}
       ${any ? "" : `<p class="none">Nothing is waiting on you.</p>`}
       ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
+  },
+
+  async workspaces({ editing } = {}) {
+    const [{ workspaces: list, key_prefix: prefix }, options] = await Promise.all([
+      get("/office/workspaces"),
+      get("/office/admin/options"),
+    ]);
+    const here = currentWorkspace();
+    const money = (usd) => `$${Number(usd).toFixed(2)}`;
+    const cap = (usd) => (usd ? money(usd) : "no cap");
+    const card = (row) => {
+      const id = row.id ?? "";
+      const key = row.main ? "the office login" : `${prefix}${row.credential}`;
+      const state = row.held ? `<p class="warn">Holding all new work: ${escapeHtml(row.held)}.</p>`
+        : row.main || row.key_present ? "" : `<p class="warn">${escapeHtml(key)} is not in workforce.env, so it does no work.</p>`;
+      const settings = String(editing) === String(id) ? `
+        <form data-form="workspace-settings" data-id="${row.id ?? 0}">
+          ${row.main ? "" : `<label>Key in workforce.env <span class="role">${escapeHtml(prefix)}…</span>
+            <input name="credential" value="${escapeHtml(row.credential)}" maxlength="31" required></label>`}
+          <label>Monthly cap in dollars (0 for none) <input type="number" name="monthly" min="0" step="1" value="${row.monthly_cap_usd}"></label>
+          <label>Daily cap in dollars (0 for none) <input type="number" name="daily" min="0" step="0.5" value="${row.daily_cap_usd}"></label>
+          <label>Discord channel id (empty: your private conversation with the bot)
+            <input name="channel" inputmode="numeric" value="${escapeHtml(row.discord_channel)}"></label>
+          <button type="submit">Save</button>
+          <button type="button" data-go="workspaces">Cancel</button>
+        </form>` : `
+        <button type="button" data-do="workspace-switch" data-id="${id}" data-name="${escapeHtml(row.name)}" ${String(id) === here ? "disabled" : ""}>${String(id) === here ? "You are here" : "Switch to it"}</button>
+        <button type="button" data-do="workspace-edit" data-id="${id}">Key, caps and channel</button>`;
+      return `
+      <div class="card">
+        <p><b>${escapeHtml(row.name)}</b> <span class="role">${row.main ? "main workspace" : "workspace"} · ${row.teams} ${row.teams === 1 ? "team" : "teams"}</span></p>
+        <p class="role">Runs on ${escapeHtml(key)}. Today ${money(row.spent_today_usd)} of ${cap(row.daily_cap_usd)}; this month ${money(row.spent_month_usd)} of ${cap(row.monthly_cap_usd)}.${row.discord_channel ? " Has its own Discord channel." : ""}</p>
+        ${state}${settings}
+      </div>`;
+    };
+    const live = options.teams.filter((team) => !team.retired);
+    return `
+      ${back}<h2>Workspaces</h2>${flash()}
+      <p class="role">Each workspace has its own Claude key, budget caps, Captain, teams, scorecard and floor. Roles, drills and lessons are shared by all of them. The office, the inbox and new requests follow the workspace you are in.</p>
+      ${list.map(card).join("")}
+      <h3>New workspace</h3>
+      <form data-form="workspace-new">
+        <label>Name <input name="name" maxlength="30" placeholder="Personal" required></label>
+        <label>Its key's name in workforce.env <span class="role">${escapeHtml(prefix)}…</span>
+          <input name="credential" maxlength="31" placeholder="PERSONAL" required></label>
+        <p class="role">Add the key yourself: <code>${escapeHtml(prefix)}PERSONAL=…</code> in workforce.env, then <code>docker compose up -d</code>. The office never sees it.</p>
+        <label>Monthly cap in dollars (0 for none) <input type="number" name="monthly" min="0" step="1" value="20"></label>
+        <label>Daily cap in dollars (0 for none) <input type="number" name="daily" min="0" step="0.5" value="5"></label>
+        <label>Discord channel id (optional) <input name="channel" inputmode="numeric"></label>
+        <label>Captain's name (empty: one is chosen) <input name="captain" maxlength="30"></label>
+        <label>First team's name (optional) <input name="team" maxlength="40"></label>
+        <label>Built like <select name="template">
+          ${live.map((team) => `<option value="${team.id}">${escapeHtml(team.name)} (${team.members})</option>`).join("")}
+        </select></label>
+        <label>Working on <select name="project">
+          ${options.projects.map((project) => `<option value="${project.id}">${escapeHtml(project.name)}</option>`).join("")}
+        </select></label>
+        <button type="submit">Make it</button>
+      </form>`;
   },
 
   async people({ confirm } = {}) {
@@ -551,6 +615,12 @@ const ACTIONS = {
   "agent-delete": ({ id, name }) => show({ name: "teams", confirm: {
     text: `Delete ${name} for good? Their run records, questions, mistakes and notes all go. Work they finished stays with the team, as nobody's. Drills the Coach wrote stay. This cannot be undone.`,
     typed: name, action: "agent-delete-sure", data: { id } } }),
+  "workspace-switch": ({ id, name }) => {
+    setWorkspace(id, name);
+    notice = `You are in ${name}. New requests, Notifications and the scorecard are its own.`;
+    return show({ name: "workspaces" });
+  },
+  "workspace-edit": ({ id }) => show({ name: "workspaces", editing: id }),
   "member-remove-sure": ({ id, name }) => {
     view = { name: "teams" };
     return send(`/office/admin/agents/${id}/remove`, {}, () => `${name} removed.`);
@@ -642,6 +712,32 @@ const FORMS = {
   rename: (data, form) => {
     view = { name: "teams" };
     return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
+  },
+  "workspace-new": (data) => {
+    view = { name: "workspaces" };
+    const team = data.get("team").trim();
+    return send("/office/admin/workspaces", {
+      name: data.get("name").trim(),
+      credential: data.get("credential").trim(),
+      monthly_cap_usd: Number(data.get("monthly")) || 0,
+      daily_cap_usd: Number(data.get("daily")) || 0,
+      discord_channel: data.get("channel").trim(),
+      captain_name: data.get("captain").trim(),
+      team_name: team,
+      template_id: team ? Number(data.get("template")) : null,
+      project_id: team ? Number(data.get("project")) : null,
+    }, (reply) => `${reply.name} is made, with ${reply.captain} as Captain${reply.team ? ` and the team ${reply.team}` : ""}.`
+      + (reply.key_present ? "" : " It does no work until its key is in workforce.env."));
+  },
+  "workspace-settings": (data, form) => {
+    view = { name: "workspaces" };
+    const payload = {
+      monthly_cap_usd: Number(data.get("monthly")) || 0,
+      daily_cap_usd: Number(data.get("daily")) || 0,
+      discord_channel: data.get("channel").trim(),
+    };
+    if (data.has("credential")) payload.credential = data.get("credential").trim();
+    return send(`/office/admin/workspaces/${form.dataset.id}/settings`, payload, (reply) => `${reply.name} saved.`);
   },
   "team-delete-sure": (data, form) => {
     view = { name: "teams" };

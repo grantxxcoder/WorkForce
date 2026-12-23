@@ -90,6 +90,15 @@ class Person(SQLModel, table=True):
     password_hash: str = ""  # empty: cannot sign in yet (the host signs in another way)
     # The company they are with. Each company has a building; each person a floor in it.
     company: str = ""
+    # A workspace: another of the host's own, with its own Claude key, budget, Captain,
+    # teams and Discord channel. It never signs in; the host switches to it.
+    workspace: bool = False
+    # Which key its agents run on: WORKFORCE_CLAUDE_KEY_<credential> in workforce.env.
+    # Empty means the login the office was set up with.
+    credential: str = ""
+    monthly_cap_usd: float = 0.0  # 0: none (the host's falls back to WORKFORCE_MONTHLY_CAP_USD)
+    daily_cap_usd: float = 0.0  # 0: none
+    discord_channel: int = 0  # 0: the host's private conversation with the bot
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -270,6 +279,7 @@ class Notification(SQLModel, table=True):
     # The chat message that announced it, so a reply to it can be matched.
     message_id: int | None = Field(default=None, index=True)
     attachment: str = ""  # a file to send with it, such as the morning brief
+    person_id: int | None = None  # whose workspace it belongs to; sent to that channel
     created_at: datetime = Field(default_factory=utcnow)
     sent_at: datetime | None = None
 
@@ -289,6 +299,7 @@ class ChatMessage(SQLModel, table=True):
     status: ChatStatus = Field(default=ChatStatus.OPEN, index=True)
     # Who he was talking to: a Team Lead he addressed by name, else the Captain.
     agent_id: int | None = None
+    person_id: int | None = None  # whose workspace it was said in; None is the host's
     created_at: datetime = Field(default_factory=utcnow)
 
 

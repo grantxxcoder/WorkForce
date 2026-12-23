@@ -19,14 +19,17 @@ _ACTIVE = [
 ]
 
 
-def status_report(session: Session) -> str:
-    """Teams, who is on them, every unfinished task, and what is waiting on the owner."""
+def status_report(session: Session, person_id: int | None = None) -> str:
+    """One workspace's teams, who is on them, every unfinished task, and what is waiting
+    on the owner. With nobody named, the host's own."""
     lines: list[str] = []
     chain = ChainOfCommand(session)
-    captain = chain.captain()
+    captain = chain.captain(person_id)
     if captain is not None:
         lines.append(f"Captain: {agent_label(session, captain.id)}")
     for team in active_teams(session):
+        if team.person_id != person_id:
+            continue
         project = session.get_one(Project, team.project_id)
         state = " [PAUSED]" if team.paused else ""
         lines.append(f"\nTeam {team.name}{state} ({team.type.value}, project {project.name})")
@@ -50,7 +53,7 @@ def status_report(session: Session) -> str:
             who = agent_label(session, task.assignee_id) if task.assignee_id else "unassigned"
             lines.append(f"  #{task.id} [{task.status.value}] {task.title} ({who})")
 
-    inbox = OwnerDesk(session).inbox()
+    inbox = OwnerDesk(session, person_id).inbox()
     waiting = (
         len(inbox.questions)
         + len(inbox.awaiting_signoff)

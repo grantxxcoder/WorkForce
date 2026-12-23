@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -113,6 +113,15 @@ MIGRATIONS: dict[int, list[str]] = {
         "title, lesson, situation, files, rules, roles, active, created_at FROM coachdrill_old",
         "DROP TABLE coachdrill_old",
         'CREATE UNIQUE INDEX ix_coachdrill_key ON coachdrill ("key")',
+    ],
+    31: [
+        "ALTER TABLE person ADD COLUMN workspace BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE person ADD COLUMN credential VARCHAR NOT NULL DEFAULT ''",
+        "ALTER TABLE person ADD COLUMN monthly_cap_usd FLOAT NOT NULL DEFAULT 0",
+        "ALTER TABLE person ADD COLUMN daily_cap_usd FLOAT NOT NULL DEFAULT 0",
+        "ALTER TABLE person ADD COLUMN discord_channel INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE chatmessage ADD COLUMN person_id INTEGER",
+        "ALTER TABLE notification ADD COLUMN person_id INTEGER",
     ],
 }
 _REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists

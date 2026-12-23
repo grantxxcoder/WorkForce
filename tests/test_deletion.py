@@ -171,6 +171,18 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
             'files, rules, active, created_at, roles) SELECT id, "key", incident_id, target, '
             "title, lesson, situation, files, rules, active, created_at, roles FROM keep",
             "DROP TABLE keep",
+            *(
+                f"ALTER TABLE person DROP COLUMN {column}"
+                for column in (
+                    "workspace",
+                    "credential",
+                    "monthly_cap_usd",
+                    "daily_cap_usd",
+                    "discord_channel",
+                )
+            ),
+            "ALTER TABLE chatmessage DROP COLUMN person_id",
+            "ALTER TABLE notification DROP COLUMN person_id",
             "PRAGMA user_version = 30",
         ):
             connection.exec_driver_sql(statement)

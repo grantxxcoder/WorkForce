@@ -1,5 +1,6 @@
 // The Scorecard view: the three numbers that say whether the workforce earns its keep,
 // this week against last, with eight weeks of history and a line per team.
+import { workspaceHeaders } from "./workspace.js";
 const view = document.getElementById("scorecard-view");
 const tiles = document.getElementById("score-tiles");
 const extra = document.getElementById("score-extra");
@@ -126,7 +127,7 @@ async function load() {
   try {
     const response = await fetch("/office/scorecard?weeks=8", {
       cache: "no-store",
-      headers: key ? { "X-Office-Password": key } : {},
+      headers: { ...(key ? { "X-Office-Password": key } : {}), ...workspaceHeaders() },
     });
     if (!response.ok) return;
     const text = await response.text();
@@ -148,6 +149,13 @@ view.addEventListener("pointerover", (event) => {
   tip.style.top = `${box.top - 34}px`;
 });
 view.addEventListener("pointerleave", () => (tip.hidden = true));
+
+// Each workspace has its own scorecard.
+addEventListener("office:workspace", () => {
+  if (!timer) return;
+  drawn = "";
+  load();
+});
 
 addEventListener("office:view", (event) => {
   clearInterval(timer);

@@ -235,8 +235,9 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
     # The Architect works beside the Captain: both answer to the owner alone.
     head_office = (AgentKind.CAPTAIN, AgentKind.ARCHITECT)
     host = persons.host(session)
-    folk = persons.everyone(session)
+    folk = persons.owners(session)
     names = {pk(person): person.name for person in folk}
+    workspace_ids = {pk(person) for person in folk if person.workspace}
     company = {person.name: persons.company_of(session, person) for person in folk}
     captains = sorted(
         (m for m in members(None) if m["kind"] in head_office and m["whose"] is None),
@@ -285,7 +286,9 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
             rooms.append(
                 {
                     "id": f"captain-{person_id}",
-                    "name": f"{name}'s Captain",
+                    "name": f"Captain's Office ({name})"
+                    if person_id in workspace_ids
+                    else f"{name}'s Captain",
                     "theme": None,
                     "paused": False,
                     "agents": theirs,
@@ -307,9 +310,13 @@ def office_state(session: Session, *, monthly_cap_usd: float = 100.0) -> dict[st
             }
         )
 
+    by_name = {person.name: person for person in folk}
     for room in rooms:
         room.setdefault("owner", host.name)  # everything else is the host's
         room["company"] = company[room["owner"]]
+        owner = by_name.get(room["owner"])
+        # Which of the host's workspaces it is in, if it is one: the office switches by it.
+        room["workspace"] = pk(owner) if owner is not None and owner.workspace else None
         for member in room["agents"]:
             member["owner"] = room["owner"]
             del member["whose"]
