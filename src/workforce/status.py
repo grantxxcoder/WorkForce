@@ -13,6 +13,7 @@ _ACTIVE = [
     TaskStatus.IN_PROGRESS,
     TaskStatus.IN_QA,
     TaskStatus.IN_LEAD_REVIEW,
+    TaskStatus.IN_STEP,
     TaskStatus.AWAITING_SIGNOFF,
     TaskStatus.BLOCKED,
     TaskStatus.READY,

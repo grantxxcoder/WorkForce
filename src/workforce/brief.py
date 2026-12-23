@@ -27,7 +27,8 @@ from workforce.owner import OwnerDesk
 
 MAX_BULLETS = 5
 _WORKING = (
-    TaskStatus.IN_PROGRESS, TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW, TaskStatus.READY,
+    TaskStatus.IN_PROGRESS, TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW, TaskStatus.IN_STEP,
+    TaskStatus.READY,
 )  # fmt: skip
 _INK = (28, 32, 44)
 _MUTED = (96, 102, 116)

@@ -85,6 +85,12 @@ class RoleLook(BaseModel):
     look: dict[str, Any] = Field(default_factory=dict)
 
 
+class FlowSteps(BaseModel):
+    """A team's extra steps, in order: each {role, at, does}, and its id if it has one."""
+
+    steps: list[dict[str, str]] = Field(default_factory=list)
+
+
 class Size(BaseModel):
     size: int
 

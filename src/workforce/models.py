@@ -39,6 +39,7 @@ class TaskStatus(StrEnum):
     IN_QA = "in_qa"
     IN_LEAD_REVIEW = "in_lead_review"
     AWAITING_SIGNOFF = "awaiting_signoff"
+    IN_STEP = "in_step"  # with an extra step of its team's flow; see ``flow``
     BLOCKED = "blocked"
     DONE = "done"
     CANCELLED = "cancelled"
@@ -111,6 +112,8 @@ class Team(SQLModel, table=True):
     type: TeamType
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5
+    # Extra steps in how work travels through the team: [{id, role, at, does}]. See ``flow``.
+    flow: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
     paused: bool = False  # a paused team starts no new work; running jobs finish
     retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view
@@ -172,6 +175,11 @@ class Task(SQLModel, table=True):
     attempts: int = 0  # failed tries so far; see ``ladder``
     rerouted: bool = False  # already handed on once by code after a failure
     asked_up: bool = False  # already taken up the chain of command once after failing
+    # A step of the team's flow is a small task of its own on the work's branch:
+    step_of: int | None = None  # the work this is a step of (a plain id)
+    step: str = ""  # which step it is
+    steps_done: list[str] = Field(default_factory=list, sa_column=Column(JSON))  # on the work
+    step_target: str = ""  # where the work goes once its steps at this point are done
     last_failure: str = ""  # what went wrong last time, told to whoever tries next
     summary: str = ""  # what the assignee reported on its latest run
     review_rounds: int = 0

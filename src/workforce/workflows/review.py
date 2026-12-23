@@ -7,6 +7,7 @@ from functools import partial
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
+from workforce import flow
 from workforce.agents.policy import out_of_scope
 from workforce.agents.prompts import lead_review_prompt, qa_prompt
 from workforce.agents.protocol import Verdict
@@ -77,7 +78,9 @@ class Review:
             )
             if reviewer is None or reviewer.id is None:
                 skipped = "No reviewer on the team; QA skipped" if is_qa else "Team has no Lead"
-                board.transition(task_id, next_status, actor="dispatcher", detail=skipped)
+                where = flow.advance(session, task, next_status, actor="dispatcher", detail=skipped)
+                if where is S.AWAITING_SIGNOFF:
+                    hand_over(self._staff, session, task)
                 return
             actor = load_actor(session, reviewer.id)
             project = session.get_one(Project, task.project_id)
@@ -109,7 +112,9 @@ class Review:
             task.cost_usd += run.outcome.cost_usd
             kind = "qa" if is_qa else "approval"
             self._apply(session, task, actor.label, verdict, kind, next_status)
-            if is_qa and verdict.approved and gate is not None and self._routine(project, task):
+            routine = is_qa and verdict.approved and gate is not None
+            # Only straight from QA: a flow step in between is not skipped over.
+            if routine and task.status is S.IN_LEAD_REVIEW and self._routine(project, task):
                 # QA approved, every check passed and nothing protected was touched: the
                 # Lead's approval would add nothing, so it is not asked for.
                 board = Board(session)
@@ -120,8 +125,11 @@ class Review:
                     "Approved without the Lead: QA approved it, every check passed and no "
                     "protected file was changed.",
                 )
-                board.transition(task_id, S.AWAITING_SIGNOFF, actor=CHECKS, detail="Approved")
-                self._hand_over(session, task)
+                where = flow.advance(
+                    session, task, S.AWAITING_SIGNOFF, actor=CHECKS, detail="Approved"
+                )
+                if where is S.AWAITING_SIGNOFF:
+                    hand_over(self._staff, session, task)
 
     def _run_checks(self, task: Task, project: Project) -> "_Gate | None":
         """Run the project's checks on the finished branch. ``None`` if there is nothing
@@ -172,31 +180,33 @@ class Review:
             board.log(task, name, kind, verdict.report)
             if kind == "qa" and verdict.checks:
                 board.log(task, name, "checks", "\n".join(verdict.checks))
-            board.transition(task.id, next_status, actor=name, detail="Approved")
-            if next_status is S.AWAITING_SIGNOFF:
-                self._hand_over(session, task)
+            where = flow.advance(session, task, next_status, actor=name, detail="Approved")
+            if where is S.AWAITING_SIGNOFF:
+                hand_over(self._staff, session, task)
             return
         send_back(session, task, name, verdict.report, self._staff.deps.max_review_rounds)
 
-    def _hand_over(self, session: Session, task: Task) -> None:
-        """A task has reached the owner: put the checklist on its pull request, and, where
-        the gate is on, wait for the repository's own checks before he is told."""
-        self._put_checks_on_pull_request(session, task)
-        if self._staff.deps.ci_gate and task.pr_url:
-            task.ci, task.ci_since, task.ci_looked_at = ChecksState.WAITING, utcnow(), None
-            session.add(task)
 
-    def _put_checks_on_pull_request(self, session: Session, task: Task) -> None:
-        """Best effort: the checklist is also in the inbox, so a GitHub failure is not fatal."""
-        checks = Board(session).checks(pk(task))
-        if not checks or not task.pr_url or task.assignee_id is None:
-            return
-        author = agent_label(session, task.assignee_id)
-        body = f"Task #{task.id}, by {author}.\n\n{task.summary}\n\n{checklist(checks)}"
-        try:
-            self._staff.deps.github.update_pull_request_body(task.pr_url, body)
-        except GitHubError:
-            log.warning("Could not add the checklist to %s", task.pr_url, exc_info=True)
+def hand_over(staff: Staff, session: Session, task: Task) -> None:
+    """A task has reached the owner: put the checklist on its pull request, and, where
+    the gate is on, wait for the repository's own checks before he is told."""
+    _put_checks_on_pull_request(staff, session, task)
+    if staff.deps.ci_gate and task.pr_url:
+        task.ci, task.ci_since, task.ci_looked_at = ChecksState.WAITING, utcnow(), None
+        session.add(task)
+
+
+def _put_checks_on_pull_request(staff: Staff, session: Session, task: Task) -> None:
+    """Best effort: the checklist is also in the inbox, so a GitHub failure is not fatal."""
+    checks = Board(session).checks(pk(task))
+    if not checks or not task.pr_url or task.assignee_id is None:
+        return
+    author = agent_label(session, task.assignee_id)
+    body = f"Task #{task.id}, by {author}.\n\n{task.summary}\n\n{checklist(checks)}"
+    try:
+        staff.deps.github.update_pull_request_body(task.pr_url, body)
+    except GitHubError:
+        log.warning("Could not add the checklist to %s", task.pr_url, exc_info=True)
 
 
 def send_back(session: Session, task: Task, by: str, report: str, max_rounds: int) -> None:
@@ -205,6 +215,7 @@ def send_back(session: Session, task: Task, by: str, report: str, max_rounds: in
     board = Board(session)
     assert task.id is not None and task.assignee_id is not None
     task.review_rounds += 1
+    flow.start_over(task)  # its flow's steps are done again next time round
     board.log(task, by, "feedback", report)
     if task.review_rounds < max_rounds:
         board.transition(task.id, S.READY, actor=by, detail="Changes requested")
