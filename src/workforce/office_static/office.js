@@ -300,12 +300,10 @@ addEventListener("resize", () => {
 resize();
 
 // ---------------------------------------------------------------- labels
-const agentLabelLines = (agent) => [
-  { text: agent.name, font: "700 44px system-ui, sans-serif", color: "#ffffff" },
-  { text: agent.named ? agent.role : "", font: "400 26px system-ui, sans-serif", color: "#aab3c5" },
-  agent.online
-    ? { text: "[ONLINE]", font: `700 34px ${MONO}`, color: "#3dff8f", glow: "#3dff8f" }
-    : { text: "[OFFLINE]", font: `700 34px ${MONO}`, color: "#ff5468", glow: "#ff5468" },
+// Over an agent's head there is only a green [ONLINE] while it works; otherwise nothing.
+// Names and roles are in the panel that opens when you click an agent.
+const agentLabelLines = () => [
+  { text: "[ONLINE]", font: `700 34px ${MONO}`, color: "#3dff8f", glow: "#3dff8f" },
 ];
 
 // ---------------------------------------------------------------- the wall board
@@ -776,12 +774,13 @@ function buildDesk(room, agent, theme, { x, z }) {
     { background: "#ffb020", scale: 0.8 });
   alert.position.set(0.55, 2.55, 0);
   alert.visible = false;
-  const label = makeLabel(agentLabelLines(agent));
+  const label = makeLabel(agentLabelLines());
   label.position.set(0, 3.05, 0);
+  label.visible = false; // shown only while the agent works (see applyAgent)
   person.add(body, legs, alert, label);
   room.add(person);
 
-  for (const mesh of [torso, head, label]) {
+  for (const mesh of [torso, head]) { // a hidden tag above the head must not catch clicks
     mesh.userData.agentId = agent.id;
     pickable.push(mesh);
   }
@@ -795,7 +794,7 @@ function buildDesk(room, agent, theme, { x, z }) {
 
 function applyAgent(figure, agent) {
   if (figure.online !== agent.online) {
-    drawLabel(figure.label, agentLabelLines(agent));
+    figure.label.visible = Boolean(agent.online);
     figure.online = agent.online;
   }
   const working = agent.state === "working" && !agent.training;
