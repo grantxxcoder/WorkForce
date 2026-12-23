@@ -6,6 +6,7 @@ const pages = {
   agents: document.getElementById("agents-view"),
   inbox: document.getElementById("inbox-view"),
   graph: document.getElementById("graph-view"),
+  studio: document.getElementById("studio-view"),
   scorecard: document.getElementById("scorecard-view"),
 };
 let showing = "office";
@@ -61,6 +62,8 @@ addEventListener("office:state", (event) => {
 document.getElementById("summary").addEventListener("click", (event) => {
   if (event.target.closest(".waiting")) showView("inbox");
 });
+// Another view asks for this one (the Studio opening the Rules drawing).
+addEventListener("office:go-view", (event) => showView(event.detail.name));
 // Following an agent, or opening a room's details, is done in the office.
 addEventListener("office:track", () => showView("office"));
 

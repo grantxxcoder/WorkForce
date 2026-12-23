@@ -35,6 +35,7 @@
       <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
       <button type="button" data-view="graph">Rules of engagement</button>
       <button type="button" data-view="scorecard">Scorecard</button>
+      <button type="button" data-view="studio">Studio</button>
     </div>
     <div id="floor-pick" hidden>
       <h3>Floor</h3>
@@ -130,6 +131,22 @@
   <p id="score-tip" role="tooltip" hidden></p>
 </section>
 
+<!-- The Studio: make a workspace's workforce your own, from the agents to the office. -->
+<section id="studio-view" class="page" aria-label="Studio" hidden>
+  <div class="bar">
+    <h2>Studio <span class="studio-where"></span></h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-show="agents" aria-selected="true">Agents</button>
+      <button type="button" role="tab" data-show="office" aria-selected="false">Office</button>
+      <button type="button" role="tab" data-show="workforce" aria-selected="false">Workforce</button>
+      <button type="button" role="tab" data-show="rules" aria-selected="false">Rules</button>
+    </div>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <p class="studio-note" role="status" hidden></p>
+  <div id="studio-body"></div>
+</section>
+
 <!-- Who contacts whom, and the rule on each line. -->
 <section id="graph-view" class="page" aria-label="Rules of engagement" hidden>
   <div class="bar">
@@ -180,5 +197,6 @@
 <script type="module" src="/office/static/inbox.js"></script>
 <script type="module" src="/office/static/graph.js"></script>
 <script type="module" src="/office/static/scorecard.js"></script>
+<script type="module" src="/office/static/studio.js"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@ from workforce import (
     deletion,
     engagement,
     flow,
+    looks,
     machine,
     people,
     scorecard,
@@ -43,6 +44,7 @@ from workforce.api.schemas import (
     Rank,
     Reason,
     RoleChange,
+    RoleLook,
     RuleOfEngagement,
     Size,
     TaskAssign,
@@ -437,9 +439,14 @@ def create_app(
         return set_theme(session, team_id, body.text)
 
     @app.post("/office/mode")
-    def choose_mode(body: Text, session: SessionDep) -> dict[str, str]:
-        """Switch the whole office between its looks."""
-        return {"mode": set_mode(session, body.text)}
+    def choose_mode(body: Text, session: SessionDep, me: Who) -> dict[str, str]:
+        """Switch a workspace's office between its looks."""
+        return {"mode": set_mode(session, body.text, me)}
+
+    @app.post(_ADMIN + "/looks")
+    def change_look(body: RoleLook, session: SessionDep, me: Who) -> dict[str, Any]:
+        """How everyone with a role looks, in the workspace being changed."""
+        return {"role": body.role, "look": looks.set_look(session, me, body.role, body.look)}
 
     # ---- the office's own controls: everything below needs the password ----------------
     @app.get(_ADMIN + "/options")

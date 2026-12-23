@@ -1,5 +1,7 @@
 """Request and response shapes for the HTTP API."""
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from workforce.models import Agent, Brief, Directive, Question, Task, TaskEvent, TaskStatus
@@ -74,6 +76,13 @@ class WorkspaceSettings(BaseModel):
     monthly_cap_usd: float | None = Field(default=None, ge=0)
     daily_cap_usd: float | None = Field(default=None, ge=0)
     discord_channel: str | None = None
+
+
+class RoleLook(BaseModel):
+    """A role's look: any of shirt, hair, skin (#rrggbb), style, hat, glasses. Empty resets."""
+
+    role: str
+    look: dict[str, Any] = Field(default_factory=dict)
 
 
 class FlowSteps(BaseModel):
