@@ -25,6 +25,9 @@ def task_report(session: Session, task: Task) -> str:
     return "\n".join(lines)
 
 
-def signoff_reports(session: Session) -> list[str]:
+def signoff_reports(session: Session, person_id: int | None = None) -> list[str]:
     """One report per task waiting for the owner's sign-off, oldest first."""
-    return [task_report(session, task) for task in OwnerDesk(session).inbox().awaiting_signoff]
+    return [
+        task_report(session, task)
+        for task in OwnerDesk(session, person_id).inbox().awaiting_signoff
+    ]

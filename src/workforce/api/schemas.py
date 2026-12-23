@@ -69,6 +69,7 @@ class NewWorkspace(BaseModel):
 class WorkspaceSettings(BaseModel):
     """Only what is given changes."""
 
+    name: str | None = None
     credential: str | None = None
     monthly_cap_usd: float | None = Field(default=None, ge=0)
     daily_cap_usd: float | None = Field(default=None, ge=0)

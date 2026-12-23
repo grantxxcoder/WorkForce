@@ -228,3 +228,53 @@ def test_each_workspace_talks_in_its_own_discord_channel(engine, ids, monkeypatc
         "Workspace: Personal, on key WORKFORCE_CLAUDE_KEY_PERSONAL"
         in discord.sent(Channels.PERSONAL)[-1]
     )
+
+
+def test_a_workspace_is_renamed_and_a_reseed_still_finds_its_captain(engine, ids, tmp_path):
+    from tests.conftest import fresh_seed
+    from workforce import staffing
+    from workforce.seed import seed
+
+    saved = tmp_path / "office.toml"
+    api = TestClient(create_app(engine, password="open sesame", overlay=saved))
+    made = api.post("/office/admin/workspaces", headers=HOST, json={
+        "name": "Personal", "credential": "PERSONAL", "team_name": "Side projects",
+        "template_id": ids.alpha, "project_id": ids.project,
+    }).json()  # fmt: skip
+    renamed = api.post(f"/office/admin/workspaces/{made['id']}/settings", headers=HOST,
+                       json={"name": "My stuff"})  # fmt: skip
+    assert renamed.json() == {"name": "My stuff"}
+    main = api.post("/office/admin/workspaces/0/settings", headers=HOST, json={"name": "Work"})
+    assert main.json() == {"name": "Work"}
+    clash = api.post(f"/office/admin/workspaces/{made['id']}/settings", headers=HOST,
+                     json={"name": "work"})  # fmt: skip
+    assert clash.status_code == 409
+    names = [row["name"] for row in api.get("/office/workspaces").json()["workspaces"]]
+    assert names == ["Work", "My stuff"]
+    assert 'person = "My stuff"' in saved.read_text() and "Personal" not in saved.read_text()
+    with Session(engine) as session:
+        seed(session, fresh_seed())
+        staffing.apply_overlay(session, staffing.Overlay(saved))  # no "Nobody called" error
+        session.commit()
+        team = session.exec(select(Team).where(Team.name == "Side projects")).one()
+        assert team.person_id == made["id"]
+
+
+def test_the_office_header_counts_the_workspace_being_looked_at(engine, ids, monkeypatch):
+    monkeypatch.setenv(KEY, "sk")
+    with Session(engine) as session:
+        space, _, worker = personal(session, ids)
+        session.add(Transcript(agent_id=worker, agent_label="x", about="t", prompt="",
+                               reply="", ok=True, cost_usd=0.75))  # fmt: skip
+        session.add(Transcript(agent_id=ids.ada, agent_label="x", about="t", prompt="",
+                               reply="", ok=True, cost_usd=2.0))  # fmt: skip
+        session.commit()
+    api = TestClient(create_app(engine, password="open sesame"))
+    main = api.get("/office/state").json()["summary"]
+    theirs = api.get("/office/state", headers={WORKSPACE_HEADER: str(space)}).json()["summary"]
+    assert (main["spent_today_usd"], theirs["spent_today_usd"]) == (2.0, 0.75)
+    assert (main["workspace"]["main"], theirs["workspace"]["name"]) == (True, "Personal")
+    assert main["workspaces"] == 2
+    # Looking needs no password; changing anything as that workspace does.
+    asked = api.post("/directives", json={"text": "x"}, headers={WORKSPACE_HEADER: str(space)})
+    assert asked.status_code == 401

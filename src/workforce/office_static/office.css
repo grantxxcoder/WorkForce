@@ -246,6 +246,7 @@ html, body {
 #side #floor { width: 100%; min-height: 34px; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(10, 12, 20, 0.82); color: var(--ink); font: 600 13px system-ui, sans-serif; }
 #floor-pick[hidden] { display: none; }
 #summary .floor { color: #7cc4ff; }
+#summary .floor.own { color: #ffcf6b; border-color: rgba(255, 207, 107, 0.45); } /* a workspace other than the main one */
 #side .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
 #side h3 { margin: 16px 0 6px; color: var(--muted); font: 600 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
 #side .list { display: grid; gap: 4px; }
@@ -757,3 +758,10 @@ html, body {
 #score-extra th:first-child { text-align: left; }
 #score-extra thead th { color: var(--muted); font-weight: 600; border-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .spark path { transition: fill 0.2s; } }
+
+/* The grip on the right-hand edge of the menu and the Actions sheet: drag to resize. */
+.grip { position: fixed; width: 10px; z-index: 6; cursor: col-resize; touch-action: none; }
+.grip[hidden] { display: none; }
+.grip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); transition: background 0.15s; }
+.grip:hover::after, .grip:focus-visible::after { background: #7cc4ff; }
+.grip:focus-visible { outline: none; }
