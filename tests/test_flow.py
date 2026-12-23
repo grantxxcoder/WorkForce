@@ -105,8 +105,8 @@ def test_a_step_nobody_can_do_is_skipped_and_a_dropped_step_lets_the_work_go_on(
 def test_a_flow_is_checked_kept_copied_and_the_tutorial_sets_up_a_documenter(engine, ids, tmp_path):
     saved = tmp_path / "office.toml"
     api = TestClient(create_app(engine, password="open sesame", overlay=saved))
-    bad = api.post(f"/office/admin/teams/{ids.alpha}/flow", headers=KEY,
-                   json={"steps": [{"role": "Nobody", "at": "after_work", "does": "x"}]})  # fmt: skip
+    nobody = {"steps": [{"role": "Nobody", "at": "after_work", "does": "x"}]}
+    bad = api.post(f"/office/admin/teams/{ids.alpha}/flow", headers=KEY, json=nobody)
     assert bad.status_code == 409 and "no role called" in bad.json()["detail"]
 
     made = api.post(f"/office/admin/teams/{ids.alpha}/flow/documenter", headers=KEY).json()
