@@ -78,8 +78,15 @@ class Designing:
         waiting = select(ChatMessage).where(
             ChatMessage.status == ChatStatus.OPEN, ChatMessage.agent_id == architect.id
         )
+        # Each conversation runs on, and is paid by, the workspace it is held in.
         return [
-            Job(f"design:{chat.id}", architect.id, partial(self.run, pk(chat)), urgent=True)
+            Job(
+                f"design:{chat.id}",
+                architect.id,
+                partial(self.run, pk(chat)),
+                urgent=True,
+                workspace=chat.person_id,
+            )
             for chat in session.exec(waiting.order_by(col(ChatMessage.id)))
         ]
 
@@ -98,6 +105,7 @@ class Designing:
     def _reply(self, chat_id: int) -> str:
         with session_scope(self._engine) as session:
             chat = session.get_one(ChatMessage, chat_id)
+            whose = chat.person_id  # the workspace the conversation is held in pays for it
             left = self._cap - spent(session)
             if left < _SMALLEST_TURN_USD:
                 return (
@@ -126,6 +134,7 @@ class Designing:
             ArchitectReply,
             about=f"{_ABOUT}{chat_id}",
             budget_usd=min(actor.role.task_budget_usd, left),
+            charge_to=whose,
         )
         reply = run.require()
         if reply.action == "handoff":

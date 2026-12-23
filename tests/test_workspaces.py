@@ -105,7 +105,7 @@ def test_a_workspace_over_its_cap_starts_nothing_new_and_says_so_once(
     with Session(harness.engine) as session:
         space, team, worker = personal(session, ids, daily_cap_usd=1.0, monthly_cap_usd=10.0)
         session.add(Transcript(agent_id=worker, agent_label="x", about="t", prompt="",
-                               reply="", ok=True, cost_usd=1.25,
+                               reply="", ok=True, cost_usd=1.25, charged_to=space,
                                created_at=datetime.now(UTC)))  # fmt: skip
         board = Board(session)
         task = board.create_task(team_id=team, title="Personal work", created_by="owner")
@@ -265,7 +265,7 @@ def test_the_office_header_counts_the_workspace_being_looked_at(engine, ids, mon
     with Session(engine) as session:
         space, _, worker = personal(session, ids)
         session.add(Transcript(agent_id=worker, agent_label="x", about="t", prompt="",
-                               reply="", ok=True, cost_usd=0.75))  # fmt: skip
+                               reply="", ok=True, cost_usd=0.75, charged_to=space))  # fmt: skip
         session.add(Transcript(agent_id=ids.ada, agent_label="x", about="t", prompt="",
                                reply="", ok=True, cost_usd=2.0))  # fmt: skip
         session.commit()
@@ -278,3 +278,92 @@ def test_the_office_header_counts_the_workspace_being_looked_at(engine, ids, mon
     # Looking needs no password; changing anything as that workspace does.
     asked = api.post("/directives", json={"text": "x"}, headers={WORKSPACE_HEADER: str(space)})
     assert asked.status_code == 401
+
+
+def test_the_architect_runs_on_and_is_paid_by_the_workspace_it_talks_in(harness, ids, monkeypatch):
+    import json as jsonlib
+
+    from tests.test_designing import ARCHITECT, says
+    from workforce.chat.commands import OwnerCommands
+    from workforce.seed import seed
+
+    monkeypatch.setenv(KEY, "sk-personal")
+    with Session(harness.engine) as session:
+        seed(session, jsonlib.loads(jsonlib.dumps(ARCHITECT)))
+        space, _, _ = personal(session, ids)
+        session.commit()
+    harness.runner.script("Wren", says("In Personal."), says("In main."))
+    with Session(harness.engine) as session:
+        OwnerCommands(session, FakeGitHub(), space).handle("/architect How is it built?")
+        OwnerCommands(session, FakeGitHub()).handle("/architect And here?")
+        session.commit()
+    harness.drain()
+
+    first, second = harness.runner.requests_for("Wren")
+    assert first.env == {"ANTHROPIC_API_KEY": "sk-personal"}, "Personal's key, not the login"
+    assert second.env == {}
+    with Session(harness.engine) as session:
+        paid = sorted(t.charged_to or 0 for t in session.exec(select(Transcript)))
+    assert paid == [0, space]
+
+    # Personal held (its key gone): its conversations with the Architect wait; main's go on.
+    monkeypatch.delenv(KEY)
+    harness.runner.script("Wren", says("Main again."))
+    with Session(harness.engine) as session:
+        OwnerCommands(session, FakeGitHub(), space).handle("/architect Still there?")
+        OwnerCommands(session, FakeGitHub()).handle("/architect Still here?")
+        session.commit()
+    harness.drain()
+    assert len(harness.runner.requests_for("Wren")) == 3
+    with Session(harness.engine) as session:
+        waiting = session.exec(select(ChatMessage).where(ChatMessage.status == "open")).all()
+    assert [chat.text for chat in waiting] == ["Still there?"]
+
+
+def test_the_kill_switch_stops_everything_new_until_go(harness, ids):
+    from workforce import stop
+    from workforce.chat.commands import OwnerCommands
+
+    with Session(harness.engine) as session:
+        board = Board(session)
+        task = board.create_task(team_id=ids.alpha, title="Work", created_by="owner")
+        board.assign(task.id, ids.ada, actor="owner")
+        board.transition(task.id, TaskStatus.READY, actor="owner")
+        said = OwnerCommands(session, FakeGitHub()).handle("/stop spending too fast")
+        talk = OwnerCommands(session, FakeGitHub()).handle("Captain, how is it going?")
+        session.commit()
+    assert "Everything has been stopped" in said and "spending too fast" in said
+    assert "Nobody can answer until you say /go" in talk
+    assert harness.dispatcher.tick() == 0 and harness.runner.requests_for("Ada") == []
+
+    api = TestClient(create_app(harness.engine, password="open sesame"))
+    assert api.get("/office/state").json()["summary"]["stopped"]["why"] == "spending too fast"
+    with Session(harness.engine) as session:
+        main = Notifier(session, notify_from=time(0), notify_until=time(23, 59), timezone="UTC")
+        main.collect()
+        assert any("Everything has been stopped" in n.text for n in main.due())
+    assert api.post("/office/admin/go", headers=HOST).json() == {"was_stopped": True}
+    with Session(harness.engine) as session:
+        assert stop.stopped(session) is None
+    harness.runner.script("Ada", "QUESTION: Which file?")
+    assert harness.dispatcher.tick() == 1
+
+
+def test_an_older_database_charges_earlier_runs_to_their_agents_workspace(engine, ids):
+    from workforce.db import init_db
+
+    with Session(engine) as session:
+        space, _, worker = personal(session, ids)
+        for agent in (worker, ids.ada):
+            session.add(Transcript(agent_id=agent, agent_label="x", about="t", prompt="",
+                                   reply="", ok=True, cost_usd=1.0))  # fmt: skip
+        session.commit()
+    with engine.connect() as connection:  # as it was in version 32
+        connection.exec_driver_sql("DROP INDEX ix_transcript_charged_to")
+        connection.exec_driver_sql("ALTER TABLE transcript DROP COLUMN charged_to")
+        connection.exec_driver_sql("PRAGMA user_version = 32")
+        connection.commit()
+    init_db(engine)
+    with Session(engine) as session:
+        paid = {t.agent_id: t.charged_to for t in session.exec(select(Transcript))}
+    assert paid == {worker: space, ids.ada: None}

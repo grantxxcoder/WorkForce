@@ -1437,7 +1437,9 @@ function renderSummary(summary, floor) {
     ? `<li class="floor${space.main ? "" : " own"}">${escapeHtml(space.name)}</li>`
     : floor && floor.workspace == null
     ? `<li class="floor">${escapeHtml(floor.company)} · floor ${floor.level} · ${escapeHtml(floor.owner)}</li>` : "";
-  document.getElementById("summary").innerHTML = `${where}
+  const halted = summary.stopped
+    ? `<li class="stopped" title="${escapeHtml(summary.stopped.why || "Stopped from " + (summary.stopped.by || "the office"))}">STOPPED</li>` : "";
+  document.getElementById("summary").innerHTML = `${halted}${where}
     <li class="working"><b>${summary.working}</b> working</li>
     <li class="blocked"><b>${summary.blocked}</b> blocked</li>
     <li class="waiting"><b>${summary.waiting_on_owner}</b> waiting on you</li>

@@ -39,6 +39,7 @@ class _Scope:
 
     teams: dict[int, str]
     agents: dict[int, int | None]  # agent -> team (None: Captain, Architect and the like)
+    person_id: int | None = None  # whose workspace; runs it paid for count as its spend
 
 
 @dataclass
@@ -166,15 +167,16 @@ class _Count:
     def spend(self) -> None:
         runs = self._session.exec(
             select(Transcript.agent_id, Transcript.cost_usd, Transcript.created_at).where(
-                col(Transcript.created_at) >= self._oldest
+                col(Transcript.created_at) >= self._oldest,
+                Transcript.charged_to == self._scope.person_id,  # what this workspace paid
             )
         )
         for agent_id, cost, when in runs:
             week = self.week_of(when)
-            if week is None or agent_id not in self._scope.agents:
+            if week is None:
                 continue
             week.tally.spend += cost
-            team = self._scope.agents[agent_id]
+            team = self._scope.agents.get(agent_id)
             if team is not None:
                 week.teams.setdefault(self._scope.teams[team], _Tally()).spend += cost
 
@@ -210,7 +212,7 @@ def _scope(session: Session, person_id: int | None) -> _Scope:
             agents[agent.id] = agent.team_id
         elif agent.team_id is None and agent.person_id == person_id:
             agents[agent.id] = None
-    return _Scope(teams, agents)
+    return _Scope(teams, agents, person_id)
 
 
 def _weeks(now: datetime, count: int, timezone: str) -> list[tuple[datetime, datetime]]:

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from sqlmodel import Session, col, select
 
 from workforce import inbox as inbox_items
-from workforce import machine, scorecard, teams, workspaces
+from workforce import machine, scorecard, stop, teams, workspaces
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -68,6 +68,7 @@ The commands below are shortcuts.
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
 /brief <team name>: <what to deliver> - brief a Team Lead directly
+/stop [why] - the kill switch: nothing new starts in any workspace; /go starts it again
 /pause <team name|all> and /resume <team name|all>
 /retire <team name> - a team you no longer need: no more work, gone from the office,
   history kept; /restore <team name> brings it back
@@ -112,6 +113,9 @@ class OwnerCommands:
                 if direct:
                     return direct
                 # Ordinary speech: whoever he is talking to replies, in their own time.
+                halted = stop.stopped(self._session)
+                if halted:
+                    return f"{stop.describe(halted)} Nobody can answer until you say /go."
                 self._session.add(
                     ChatMessage(
                         text=text, agent_id=self._lead_addressed(text), person_id=self._person
@@ -188,6 +192,8 @@ class OwnerCommands:
             "/task": self._task,
             "/brief": self._brief,
             "/binder": self._binder,
+            "/stop": self._stop,
+            "/go": self._go,
             "/pause": lambda argument: self._set_paused(argument, True),
             "/resume": lambda argument: self._set_paused(argument, False),
             "/retire": self._retire,
@@ -256,6 +262,19 @@ class OwnerCommands:
     def _teams(self) -> list[Team]:
         """This workspace's teams that are still in the office."""
         return [team for team in active_teams(self._session) if team.person_id == self._person]
+
+    def _stop(self, argument: str) -> str:
+        """The kill switch: nothing new starts anywhere until /go."""
+        state = stop.stop(self._session, by="the chat", why=argument)
+        return (
+            f"{stop.describe(state)} Nothing new starts in any workspace; anything already "
+            "running finishes. /go starts everything again."
+        )
+
+    def _go(self, _: str) -> str:
+        if not stop.go(self._session):
+            return "Nothing was stopped."
+        return "Everything is running again."
 
     def _workspace(self) -> str:
         """Which workspace this conversation is, and what it has spent."""

@@ -765,3 +765,8 @@ html, body {
 .grip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); transition: background 0.15s; }
 .grip:hover::after, .grip:focus-visible::after { background: #7cc4ff; }
 .grip:focus-visible { outline: none; }
+
+/* The kill switch: a red chip in the header while it is on, and its menu entry. */
+#summary .stopped { color: #fff; background: var(--offline); border-color: var(--offline); font-weight: 700; letter-spacing: 0.08em; }
+#side button.kill { color: var(--offline); border-color: rgba(255, 84, 104, 0.5); }
+#admin button.go { border-color: var(--online); color: var(--online); }
