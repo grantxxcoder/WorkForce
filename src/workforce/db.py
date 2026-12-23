@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -130,6 +130,13 @@ MIGRATIONS: dict[int, list[str]] = {
         "THEN agent.person_id ELSE (SELECT team.person_id FROM team WHERE team.id = "
         "agent.team_id) END FROM agent WHERE agent.id = transcript.agent_id)",
         "CREATE INDEX ix_transcript_charged_to ON transcript (charged_to)",
+    ],
+    33: [
+        "ALTER TABLE team ADD COLUMN flow JSON",
+        "ALTER TABLE task ADD COLUMN step_of INTEGER",
+        "ALTER TABLE task ADD COLUMN step VARCHAR NOT NULL DEFAULT ''",
+        "ALTER TABLE task ADD COLUMN steps_done JSON",
+        "ALTER TABLE task ADD COLUMN step_target VARCHAR NOT NULL DEFAULT ''",
     ],
 }
 _REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists

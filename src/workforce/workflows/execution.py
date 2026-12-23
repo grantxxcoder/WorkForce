@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import ladder
+from workforce import flow, ladder
 from workforce.agents.policy import out_of_scope
 from workforce.agents.prompts import run_refused_too_often, stuck_on_task, task_prompt
 from workforce.agents.protocol import WorkReport
@@ -25,6 +25,7 @@ from workforce.runs import service as runs
 from workforce.sandbox.client import Checks
 from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
+from workforce.workflows.review import hand_over
 
 log = logging.getLogger(__name__)
 
@@ -242,10 +243,13 @@ class Execution:
         if not changed and task.pr_url:
             # A rework where the files were already right and only the report needed
             # correcting: keep the branch as it is and put the new report on the PR.
-            deps.github.update_pull_request_body(task.pr_url, description)
+            if not flow.is_part(task):  # a step never rewrites its work's description
+                deps.github.update_pull_request_body(task.pr_url, description)
             return _Result(
                 TaskStatus.IN_QA,
-                "Report corrected; no file changes were needed",
+                "Nothing needed changing"
+                if flow.is_part(task)
+                else "Report corrected; no file changes were needed",
                 cost,
                 summary=report.summary,
                 branch=branch,
@@ -269,6 +273,11 @@ class Execution:
                 email=f"{slug(actor.agent.name)}@workforce.invalid",
             )
         deps.git.push(worktree, branch, token=deps.tokens.token())
+        if flow.is_part(task) and task.pr_url:  # a step adds to its work's pull request
+            return _Result(
+                TaskStatus.IN_QA, task.pr_url, cost, summary=report.summary, branch=branch,
+                pr_url=task.pr_url,
+            )  # fmt: skip
         pr_url = deps.github.open_pull_request(
             owner=project.repo_owner,
             repo=project.repo_name,
@@ -318,6 +327,9 @@ class Execution:
                 return
             if not result.failed:
                 task.last_failure = ""  # it got somewhere: the next run starts clean
+            if result.status is TaskStatus.IN_QA:
+                self._finished(session, task, label, result.detail)
+                return
             board.transition(task_id, result.status, actor=label, detail=result.detail)
             if result.question is not None:
                 ChainOfCommand(session).ask(agent, result.question, task_id=task_id)
@@ -370,6 +382,17 @@ class Execution:
         if step.assignee is not None:
             board.assign(pk(task), pk(step.assignee), actor=LADDER)
         return True
+
+    def _finished(self, session: Session, task: Task, label: str, detail: str) -> None:
+        """Finished work goes on along its team's flow. A step of the flow is done, and
+        the work it belongs to carries on."""
+        if not flow.is_part(task):
+            flow.advance(session, task, TaskStatus.IN_QA, actor=label, detail=detail)
+            return
+        Board(session).transition(pk(task), TaskStatus.DONE, actor=label, detail=detail)
+        moved = flow.part_finished(session, task, done=True)
+        if moved is not None and moved[1] is TaskStatus.AWAITING_SIGNOFF:
+            hand_over(self._staff, session, moved[0])
 
     @staticmethod
     def _ask_up(

@@ -5,7 +5,7 @@ from typing import TypeVar
 
 from sqlmodel import Session, col, select
 
-from workforce import people
+from workforce import flow, people
 from workforce.board.service import Board, BoardError, NotFoundError
 from workforce.chain import OWNER, ChainOfCommand
 from workforce.github.client import ChecksState, GitHubClient
@@ -18,6 +18,7 @@ from workforce.models import (
     Task,
     TaskStatus,
     Team,
+    pk,
 )
 from workforce.training import incidents
 
@@ -132,15 +133,24 @@ class OwnerDesk:
                 f"{feedback}",
                 task_id=task_id,
             )
+        flow.start_over(task)  # its flow's steps are done again next time round
         return board.transition(task_id, TaskStatus.READY, actor=OWNER, detail="Changes requested")
 
     def cancel(self, task_id: int, reason: str = "") -> Task:
         """Stop a task for good and close any questions still open about it."""
         self._mine_task(task_id)
-        task = Board(self._session).transition(
-            task_id, TaskStatus.CANCELLED, actor=OWNER, detail=reason
-        )
+        board = Board(self._session)
+        task = board.transition(task_id, TaskStatus.CANCELLED, actor=OWNER, detail=reason)
         ChainOfCommand(self._session).withdraw_for_task(task_id, reason="Task cancelled")
+        # A step of a flow dropped: the work it belongs to carries on without it.
+        flow.part_finished(self._session, task, done=False)
+        # The work dropped: so are its steps still under way.
+        for part in self._session.exec(select(Task).where(Task.step_of == task_id)):
+            if part.status not in (TaskStatus.DONE, TaskStatus.CANCELLED, TaskStatus.IN_PROGRESS):
+                board.transition(
+                    pk(part), TaskStatus.CANCELLED, actor=OWNER, detail="Its work was dropped"
+                )
+                ChainOfCommand(self._session).withdraw_for_task(pk(part), reason="Task cancelled")
         return task
 
     def replan(self, plan_id: int, *, brief: bool = False) -> Directive | Brief:

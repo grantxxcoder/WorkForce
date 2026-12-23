@@ -16,6 +16,7 @@ from sqlmodel import Session, col, select
 from workforce import (
     deletion,
     engagement,
+    flow,
     machine,
     people,
     scorecard,
@@ -30,6 +31,7 @@ from workforce.api.schemas import (
     AgentView,
     BoardView,
     BriefCreate,
+    FlowSteps,
     InboxView,
     Joining,
     JoiningCheck,
@@ -578,6 +580,41 @@ def create_app(
         """A retired team, gone for good with everything it did."""
         name, agents = deletion.delete_team(session, saved, team_id, memory)
         return {"team": name, "agents": agents}
+
+    # ---- a team's flow: how work travels through it ----------------------------------
+    @app.get("/office/teams/{team_id}/flow")
+    def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:
+        return flow.describe(session, team_or_404(session, team_id))
+
+    @app.post(_ADMIN + "/teams/{team_id}/flow")
+    def set_team_flow(team_id: int, body: FlowSteps, session: SessionDep) -> dict[str, Any]:
+        team = flow.set_steps(session, pk(team_or_404(session, team_id)), body.steps)
+        staffing.remember_flow(saved, team)
+        return flow.describe(session, team)
+
+    @app.post(_ADMIN + "/teams/{team_id}/flow/documenter")
+    def add_documenter(team_id: int, session: SessionDep) -> dict[str, Any]:
+        """The tutorial: a Documenter on the team, and a step for it just before sign-off."""
+        team = team_or_404(session, team_id)
+        role = staffing.add_role(session, saved, dict(flow.DOCUMENTER))
+        hired = None
+        on_team = session.exec(
+            select(Agent).where(Agent.team_id == team.id, Agent.role_id == role.id)
+        ).first()
+        if on_team is None:
+            members = len(session.exec(select(Agent.id).where(Agent.team_id == team.id)).all())
+            if members >= team.max_agents:  # a full team makes room for one more
+                staffing.set_team_size(session, saved, pk(team), team.max_agents + 1)
+            hired = staffing.add_member(session, saved, team_id=pk(team), name="", role_id=pk(role))
+        steps = flow.steps_of(team)
+        if not any(step["role"] == role.name for step in steps):
+            steps.append(dict(flow.DOCUMENTER_STEP))
+        flow.set_steps(session, pk(team), steps)
+        staffing.remember_flow(saved, team)
+        return {
+            **flow.describe(session, team),
+            "hired": shown_name(hired, role) if hired else None,
+        }
 
     @app.post(_ADMIN + "/teams/{team_id}/size")
     def team_size(team_id: int, body: Size, session: SessionDep) -> dict[str, Any]:

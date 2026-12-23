@@ -125,6 +125,8 @@ class _Count:
                 self._owner_items(by_task[task.id])
 
     def _merge(self, task: Task, recent: list[TaskEvent]) -> None:
+        if task.step_of is not None:
+            return  # a step of a flow is part of its work's change, not a change of its own
         done = next((event for event in recent if _moved_to(event, "done")), None)
         week = self.week_of(done.created_at if done else None)
         if week is None:

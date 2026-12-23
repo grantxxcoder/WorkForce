@@ -52,6 +52,7 @@ _UNFINISHED = [
     TaskStatus.BLOCKED,
     TaskStatus.IN_QA,
     TaskStatus.IN_LEAD_REVIEW,
+    TaskStatus.IN_STEP,
     TaskStatus.AWAITING_SIGNOFF,
     TaskStatus.READY,
 ]
@@ -74,7 +75,7 @@ _JOB_PHRASES = {
 BOARD_COLUMNS: tuple[tuple[str, str, tuple[TaskStatus, ...]], ...] = (
     ("todo", "To do", (TaskStatus.BACKLOG, TaskStatus.READY)),
     ("doing", "Doing", (TaskStatus.IN_PROGRESS,)),
-    ("review", "Review", (TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW)),
+    ("review", "Review", (TaskStatus.IN_QA, TaskStatus.IN_LEAD_REVIEW, TaskStatus.IN_STEP)),
     ("signoff", "Sign-off", (TaskStatus.AWAITING_SIGNOFF,)),
     ("done", "Done", (TaskStatus.DONE,)),
 )
