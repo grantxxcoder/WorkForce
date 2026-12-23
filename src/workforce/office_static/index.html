@@ -33,6 +33,7 @@
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
       <button type="button" data-view="graph">Rules of engagement</button>
+      <button type="button" data-view="scorecard">Scorecard</button>
     </div>
     <div id="floor-pick" hidden>
       <h3>Floor</h3>
@@ -113,6 +114,19 @@
   <div id="inbox-list"></div>
 </section>
 
+<!-- The three numbers: first-time passes, cost per merged change, what needed the owner. -->
+<section id="scorecard-view" class="page" aria-label="Scorecard" hidden>
+  <div class="bar">
+    <h2>Scorecard</h2>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <div id="score-body">
+    <div id="score-tiles"></div>
+    <div id="score-extra"></div>
+  </div>
+  <p id="score-tip" role="tooltip" hidden></p>
+</section>
+
 <!-- Who contacts whom, and the rule on each line. -->
 <section id="graph-view" class="page" aria-label="Rules of engagement" hidden>
   <div class="bar">
@@ -161,5 +175,6 @@
 <script type="module" src="/office/static/agents.js"></script>
 <script type="module" src="/office/static/inbox.js"></script>
 <script type="module" src="/office/static/graph.js"></script>
+<script type="module" src="/office/static/scorecard.js"></script>
 </body>
 </html>

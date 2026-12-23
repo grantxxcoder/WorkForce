@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import engagement, machine, people, staffing, teams
+from workforce import engagement, machine, people, scorecard, staffing, teams
 from workforce import inbox as inbox_items
 from workforce.agents.policy import SUPPORTED_TOOLS
 from workforce.api.schemas import (
@@ -321,6 +321,11 @@ def create_app(
             "waiting": inbox_items.waiting(session, me),
             "history": inbox_items.decided(session, person_id=me),
         }
+
+    @app.get("/office/scorecard")
+    def office_scorecard(session: SessionDep, me: Who, weeks: int = 8) -> dict[str, Any]:
+        """The three numbers, week by week, for whoever is asking. Worked out by code."""
+        return scorecard.scorecard(session, person_id=me, weeks=weeks, timezone=timezone)
 
     @app.get("/office/graph")
     def office_graph(session: SessionDep) -> dict[str, Any]:

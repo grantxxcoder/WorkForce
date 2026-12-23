@@ -9,7 +9,7 @@ from collections.abc import Callable
 from sqlmodel import Session, col, select
 
 from workforce import inbox as inbox_items
-from workforce import machine, teams
+from workforce import machine, scorecard, teams
 from workforce.board.service import Board, BoardError
 from workforce.chain import OWNER
 from workforce.github.client import GitHubClient, GitHubError
@@ -53,6 +53,8 @@ The commands below are shortcuts.
 /lesson-add <role>: <rule> - add a rule to a role yourself
 /style [new text | reset] - show or change how agents write to you
 /machine [80% | 6 cores | 8 GB | 6 cores 8 GB] - this machine, and what agents may use
+/scorecard - first-time pass rate, cost per merged change and what needed you,
+  this week against last week, by team
 /runs - what is running and waiting in the factory, with time and resource estimates
 /run cancel|first <number> - take a waiting run out, or put it at the front
 /packages - packages agents asked for and where each request stands
@@ -157,6 +159,7 @@ class OwnerCommands:
             "/request": self._request,
             "/morning": self._morning,
             "/runs": lambda _: runs.report(self._session),
+            "/scorecard": lambda _: scorecard.report(scorecard.scorecard(self._session, weeks=2)),
             "/run": self._run,
             "/lessons": lambda _: admin.lessons_report(self._session),
             "/lesson-remove": self._lesson_remove,
