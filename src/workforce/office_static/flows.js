@@ -1,6 +1,7 @@
 // Flows: how work travels through a workspace's teams, written as ordered lists. Each tab
 // is one kind of path; the list is edited here and saved in one go. The server checks it
 // (see flow.py) and says, in plain words, what is wrong if anything is.
+import { iconButton, labelled } from "./icons.js";
 import { currentWorkspace, workspaceHeaders } from "./workspace.js";
 
 const view = document.getElementById("flows-view");
@@ -201,9 +202,9 @@ function rowHtml(row, index) {
       <span class="flow-num">${row.with_above ? "&#8627;" : number}</span>
       <div class="flow-main"><span class="title">${escapeHtml(title(row))}</span>${fields}</div>
       <div class="flow-moves">${fixed ? "" : `
-        <button type="button" data-act="up" data-index="${index}" aria-label="Earlier" ${index <= 1 ? "disabled" : ""}>&uarr;</button>
-        <button type="button" data-act="down" data-index="${index}" aria-label="Later" ${index >= draft.length - 2 ? "disabled" : ""}>&darr;</button>
-        ${own ? `<button type="button" class="danger" data-act="remove" data-index="${index}">Remove</button>` : ""}`}
+        ${iconButton("up", "Move earlier", `data-act="up" data-index="${index}" ${index <= 1 ? "disabled" : ""}`)}
+        ${iconButton("down", "Move later", `data-act="down" data-index="${index}" ${index >= draft.length - 2 ? "disabled" : ""}`)}
+        ${own ? iconButton("trash", "Remove this step", `data-act="remove" data-index="${index}"`, "danger") : ""}`}
       </div>
     </li>`;
 }
@@ -218,7 +219,7 @@ function taskTab() {
         <li>A step goes in just before your sign-off, only when more than docs changed: bring the README and docs up to date.</li>
         <li>Then drag it anywhere in the list, or change when it runs. Save, and new work follows it.</li>
       </ol>
-      <button type="button" class="go" data-act="documenter">Set it up</button>
+      <button type="button" class="go" data-act="documenter">${labelled("check", "Set it up")}</button>
     </div>` : "";
   const full = draft.length - 4 >= data.max_steps ? "disabled" : "";
   return shell(here, `
@@ -226,8 +227,8 @@ function taskTab() {
     ${tutorial}
     <ol class="flow-path">${draft.map(rowHtml).join("")}</ol>
     <div class="flow-add">
-      <button type="button" data-act="add" data-kind="do" ${full}>+ A step that does a part</button>
-      <button type="button" data-act="add" data-kind="check" ${full}>+ A step that checks it</button>
+      <button type="button" data-act="add" data-kind="do" ${full}>${labelled("plus", "A step that does a part")}</button>
+      <button type="button" data-act="add" data-kind="check" ${full}>${labelled("plus", "A step that checks it")}</button>
     </div>`, "How a task travels");
 }
 
@@ -270,9 +271,9 @@ function requestRow(row, index) {
       <span class="flow-num">${index + 1}</span>
       <div class="flow-main"><span class="title">${escapeHtml(title)}</span>${fields}</div>
       <div class="flow-moves">${fixed ? "" : `
-        <button type="button" data-act="up" data-index="${index}" aria-label="Earlier" ${index <= 1 ? "disabled" : ""}>&uarr;</button>
-        <button type="button" data-act="down" data-index="${index}" aria-label="Later" ${index >= plan - 1 ? "disabled" : ""}>&darr;</button>
-        <button type="button" class="danger" data-act="remove" data-index="${index}">Remove</button>`}
+        ${iconButton("up", "Move earlier", `data-act="up" data-index="${index}" ${index <= 1 ? "disabled" : ""}`)}
+        ${iconButton("down", "Move later", `data-act="down" data-index="${index}" ${index >= plan - 1 ? "disabled" : ""}`)}
+        ${iconButton("trash", "Remove this step", `data-act="remove" data-index="${index}"`, "danger")}`}
       </div>
     </li>`;
 }
@@ -293,7 +294,7 @@ function requestTab() {
     ${here ? "" : receiver}
     <ol class="flow-path">${draft.map(requestRow).join("")}</ol>
     <div class="flow-add">
-      <button type="button" data-act="advise" ${advisers >= ways.max_advisers ? "disabled" : ""}>+ Someone looks at it before the Lead plans</button>
+      <button type="button" data-act="advise" ${advisers >= ways.max_advisers ? "disabled" : ""}>${labelled("plus", "Someone looks at it before the Lead plans")}</button>
     </div>`, "How a request comes in");
 }
 
@@ -327,9 +328,9 @@ function questionRow(row, index) {
       <span class="flow-num">${index + 1}</span>
       <div class="flow-main"><span class="title">${escapeHtml(title)}</span>${fields}</div>
       <div class="flow-moves">${movable ? `
-        <button type="button" data-act="up" data-index="${index}" aria-label="Earlier" ${index === 0 ? "disabled" : ""}>&uarr;</button>
-        <button type="button" data-act="down" data-index="${index}" aria-label="Later" ${index >= draft.length - 2 ? "disabled" : ""}>&darr;</button>
-        <button type="button" class="danger" data-act="remove" data-index="${index}">Remove</button>` : ""}
+        ${iconButton("up", "Move earlier", `data-act="up" data-index="${index}" ${index === 0 ? "disabled" : ""}`)}
+        ${iconButton("down", "Move later", `data-act="down" data-index="${index}" ${index >= draft.length - 2 ? "disabled" : ""}`)}
+        ${iconButton("trash", "Remove this step", `data-act="remove" data-index="${index}"`, "danger")}` : ""}
       </div>
     </li>`;
 }
@@ -344,8 +345,8 @@ function questionTab() {
       passwords and keys, design, or otherwise how to build it.</p>
     <ol class="flow-path">${draft.map(questionRow).join("")}</ol>
     <div class="flow-add">
-      <button type="button" data-act="someone" ${extra >= asks.max_extra ? "disabled" : ""}>+ Someone with a role</button>
-      ${missing.map((kind) => `<button type="button" data-act="bring" data-kind="${kind}">+ ${escapeHtml(asks.core[kind])}</button>`).join("")}
+      <button type="button" data-act="someone" ${extra >= asks.max_extra ? "disabled" : ""}>${labelled("plus", "Someone with a role")}</button>
+      ${missing.map((kind) => `<button type="button" data-act="bring" data-kind="${kind}">${labelled("plus", asks.core[kind])}</button>`).join("")}
     </div>`, "How a question travels");
 }
 
@@ -393,7 +394,7 @@ function handoffsTab() {
   const shown = (title, words, where) => `
     <li class="flow-row"><span class="flow-grip fixed" aria-hidden="true">&#8942;&#8942;</span><span class="flow-num">&#8594;</span>
       <div class="flow-main"><span class="title">${title}</span><p class="flows-small">${escapeHtml(words)}</p></div>
-      <div class="flow-moves"><button type="button" data-act="goto" data-tab="${where}">Change</button></div></li>`;
+      <div class="flow-moves">${iconButton("pencil", "Change this", `data-act="goto" data-tab="${where}"`)}</div></li>`;
   const more = here ? `
     ${shown("The Captain gives it requests", here.briefed ? "Yes." : "No: set on Workspace default.", "handoffs")}
     ${shown("A request on its way in", summary("request"), "request")}
@@ -421,13 +422,13 @@ function shell(here, inner, label) {
         <div class="flows-head">
           <h3>${here ? escapeHtml(here.team) : "Workspace default"}</h3>
           ${dirty ? `<span class="flows-dirty">Not saved</span>` : ""}
-          <button type="button" data-act="undo" ${dirty ? "" : "disabled"}>Undo changes</button>
-          <button type="button" class="go" data-act="save" ${dirty && loadedFor !== null ? "" : "disabled"}>Save</button>
+          <button type="button" data-act="undo" ${dirty ? "" : "disabled"}>${labelled("undo", "Undo")}</button>
+          <button type="button" class="go" data-act="save" ${dirty && loadedFor !== null ? "" : "disabled"}>${labelled("save", "Save")}</button>
         </div>
         <p class="flows-small" style="margin-bottom:10px">${here && !here.own
           ? "Follows the workspace default. Change anything and save, and this team gets its own."
           : here
-          ? `Its own. <button type="button" data-act="follow">Follow the workspace default again</button>`
+          ? `Its own. <button type="button" data-act="follow">${labelled("restore", "Follow the workspace default again")}</button>`
           : "Every team in this workspace follows this, unless it has its own."}</p>
         ${inner}
       </section>

@@ -531,6 +531,10 @@ def create_app(
                     "allowed_tools": r.allowed_tools,
                     "model": r.model,
                     "hireable": r.id not in staffing.held_by_named(session),
+                    "agents": len(
+                        session.exec(select(Agent.id).where(Agent.role_id == r.id)).all()
+                    ),
+                    "undeletable": deletion.role_blockers(session, pk(r)),
                 }
                 for r in session.exec(select(Role).order_by(col(Role.name)))
             ],
@@ -605,6 +609,12 @@ def create_app(
         team, cancelled = teams.retire(session, team_or_404(session, team_id).name)
         staffing.remember_retired(saved, team)
         return {"team": team.name, "cancelled": cancelled}
+
+    @app.post(_ADMIN + "/roles/{role_id}/delete")
+    def delete_role(role_id: int, session: SessionDep) -> dict[str, Any]:
+        """A role, gone for good with everyone who has it and all they did."""
+        name, agents = deletion.delete_role(session, saved, role_id, memory)
+        return {"role": name, "agents": agents}
 
     @app.post(_ADMIN + "/teams/{team_id}/delete")
     def delete_team(team_id: int, session: SessionDep) -> dict[str, Any]:
