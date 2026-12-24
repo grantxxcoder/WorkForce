@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import TypeVar
 
+from sqlalchemy import update
 from sqlmodel import Session, col, select
 
 from workforce import flow, people
@@ -181,7 +182,7 @@ class OwnerDesk:
         self._session.add(row)
         return row
 
-    def _waiting_plan(self, brief_id: int) -> Brief:
+    def _waiting_plan(self, brief_id: int, plan_round: int | None) -> Brief:
         brief = self._session.get(Brief, brief_id)
         if brief is None:
             raise NotFoundError(f"Brief {brief_id} does not exist")
@@ -189,34 +190,51 @@ class OwnerDesk:
             raise BoardError(f"Brief {brief_id} is not yours")
         if brief.status is not PlanStatus.AWAITING_APPROVAL:
             raise BoardError(f"Brief {brief_id} has no plan waiting for you")
+        if plan_round is not None and plan_round != brief.plan_round:
+            raise BoardError(
+                f"That plan for brief {brief_id} was replaced by a newer one: plan "
+                f"{brief_id}.{brief.plan_round}. Look at that one before saying yes or no."
+            )
         return brief
+
+    def _settle(self, brief: Brief, status: PlanStatus, detail: str) -> None:
+        """Take the brief out of waiting, unless someone else already did: two answers to
+        one plan never both count."""
+        moved = self._session.execute(
+            update(Brief)
+            .where(col(Brief.id) == brief.id, col(Brief.status) == PlanStatus.AWAITING_APPROVAL)
+            .where(col(Brief.plan_round) == brief.plan_round)
+            .values(status=status, detail=detail)
+        )
+        if moved.rowcount != 1:  # type: ignore[attr-defined]
+            raise BoardError(f"Brief {brief.id}'s plan was already settled")
+        self._session.refresh(brief)
 
     def plan_tasks(self, brief_id: int) -> list[Task]:
         query = select(Task).where(Task.brief_id == brief_id, Task.status == TaskStatus.BACKLOG)
         return list(self._session.exec(query.order_by(col(Task.id))))
 
-    def approve_plan(self, brief_id: int) -> list[Task]:
-        """Yes to a Lead's plan: its tasks start."""
-        brief = self._waiting_plan(brief_id)
+    def approve_plan(self, brief_id: int, plan_round: int | None = None) -> list[Task]:
+        """Yes to a Lead's plan: its tasks start. ``plan_round`` names the plan he saw."""
+        brief = self._waiting_plan(brief_id, plan_round)
+        self._settle(brief, PlanStatus.PLANNED, "You approved the plan")
         board = Board(self._session)
         tasks = self.plan_tasks(brief_id)
         for task in tasks:
             board.transition(pk(task), TaskStatus.READY, actor=OWNER, detail="Plan approved")
-        brief.status, brief.detail = PlanStatus.PLANNED, "You approved the plan"
-        self._session.add(brief)
         return tasks
 
-    def redo_plan(self, brief_id: int, feedback: str) -> Brief:
+    def redo_plan(self, brief_id: int, feedback: str, plan_round: int | None = None) -> Brief:
         """No to a Lead's plan: its tasks are dropped and the Lead plans again with what
         you said. Those who looked at the request first are not asked again."""
         if not feedback.strip():
             raise BoardError("Say what the Lead should change in the plan")
-        brief = self._waiting_plan(brief_id)
+        brief = self._waiting_plan(brief_id, plan_round)
+        self._settle(brief, PlanStatus.OPEN, "Sent back to the Lead to plan again")
         board = Board(self._session)
         for task in self.plan_tasks(brief_id):
             board.transition(pk(task), TaskStatus.CANCELLED, actor=OWNER, detail="Plan redone")
-        brief.status, brief.feedback = PlanStatus.OPEN, feedback.strip()
-        brief.detail = "Sent back to the Lead to plan again"
+        brief.feedback = feedback.strip()
         self._session.add(brief)
         return brief
 

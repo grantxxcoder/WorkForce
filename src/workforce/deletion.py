@@ -14,7 +14,9 @@ its team, or a retired team. A name deleted here is remembered in the office fil
 re-seeding does not bring it back.
 """
 
+import json
 from collections.abc import Iterable
+from typing import Any
 
 from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
@@ -39,6 +41,7 @@ from workforce.models import (
     Retraining,
     Role,
     RunJob,
+    Setting,
     Task,
     TaskEvent,
     TaskStatus,
@@ -142,7 +145,66 @@ def role_blockers(session: Session, role_id: int) -> str:
     if open_:
         listed = ", ".join(f"#{task}" for task in open_)
         return f"Its agents still have tasks {listed}. Finish, cancel or reassign them first."
+    waiting = sorted(
+        pk(task)
+        for task in session.exec(select(Task).where(Task.status == TaskStatus.IN_STEP))
+        if any(slot.get("agent") in ids for slot in task.steps_running or [])
+    )
+    if waiting:
+        listed = ", ".join(f"#{task}" for task in waiting)
+        return f"Its agents are a step of tasks {listed} still going on. Let those finish first."
+    leaving = set(ids)
+    for team_id in {a.team_id for a in agents if a.team_id is not None}:
+        reviewers = [
+            agent
+            for agent, role in session.exec(
+                select(Agent, Role)
+                .join(Role, col(Role.id) == col(Agent.role_id))
+                .where(Agent.team_id == team_id, col(Role.can_review).is_(True))
+            )
+        ]
+        if reviewers and all(agent.id in leaving for agent in reviewers):
+            team = session.get_one(Team, team_id)
+            return f"It would leave {team.name} with nobody to review its work."
+    role = session.get_one(Role, role_id)
+    named = flows_naming(session, role.name)
+    if named:
+        return f"It is named in {', '.join(named)}. Take it out of those first."
     return ""
+
+
+def flows_naming(session: Session, role: str) -> list[str]:
+    """Every saved flow that names a role: a team's own, or a workspace's default."""
+
+    def names(rows: Any) -> bool:
+        if isinstance(rows, dict):
+            return role in (rows.get("lead_gives_to") or [])
+        return any(isinstance(row, dict) and row.get("role") == role for row in rows or [])
+
+    words_for = {
+        "flow": "how a task travels",
+        "intake": "how a request comes in",
+        "asking": "how a question travels",
+        "handoffs": "who hands work to whom",
+    }
+    found = []
+    for team in session.exec(select(Team).where(col(Team.retired).is_(False))):
+        for column, words in words_for.items():
+            if names(getattr(team, column)):
+                found.append(f"{team.name}'s {words}")
+    for setting in session.exec(select(Setting)):
+        prefix, _, whose = setting.key.partition(":")
+        if prefix not in words_for:
+            continue
+        try:
+            value = json.loads(setting.value)
+        except ValueError:
+            continue
+        rows = value.get("path", value) if prefix == "intake" else value
+        if names(rows):
+            where = "the main workspace" if whose == "main" else f"workspace {whose}"
+            found.append(f"{where}'s default {words_for[prefix]}")
+    return found
 
 
 def delete_role(

@@ -58,9 +58,10 @@ async function load({ keep = false } = {}) {
 }
 
 /** A change, through the office's controls so the password is asked for if needed. */
-function change(path, payload, done) {
+function change(path, payload, done, { keepDraft = false } = {}) {
   // What was being edited when the save started: if you edit on, or pick another team or
-  // tab, before it comes back, your newer edits are kept rather than replaced.
+  // tab, before it comes back, your newer edits are kept rather than replaced. A change
+  // that does not save the draft (who receives requests) keeps it too.
   const started = { revision, picked, tab };
   dispatchEvent(new CustomEvent("office:change", { detail: {
     path,
@@ -68,7 +69,7 @@ function change(path, payload, done) {
     tell: async (ok, reply) => {
       if (ok || /switched workspace/.test(String(reply))) {
         const same = started.revision === revision && started.picked === picked && started.tab === tab;
-        if (await load({ keep: ok && !same })) draw();
+        if (await load({ keep: ok && (!same || keepDraft) })) draw();
       }
       note(ok ? done(reply) : reply, !ok);
     },
@@ -391,12 +392,12 @@ function handoffsTab() {
         <div class="fields">${ticks("captain_briefs", gives.teams.map((one) => [one.id, one.team]),
           draft.captain_briefs === "every" ? "every" : draft.captain_briefs || [], { key: "every", words: "Every team" })}</div>
       </div><div></div></li>`;
-  const shown = (title, words, where) => `
+  const shown = (title, words, where, extra = "") => `
     <li class="flow-row"><span class="flow-grip fixed" aria-hidden="true">&#8942;&#8942;</span><span class="flow-num">&#8594;</span>
       <div class="flow-main"><span class="title">${title}</span><p class="flows-small">${escapeHtml(words)}</p></div>
-      <div class="flow-moves">${iconButton("pencil", "Change this", `data-act="goto" data-tab="${where}"`)}</div></li>`;
+      <div class="flow-moves">${iconButton("pencil", "Change this", `data-act="goto" data-tab="${where}" ${extra}`)}</div></li>`;
   const more = here ? `
-    ${shown("The Captain gives it requests", here.briefed ? "Yes." : "No: set on Workspace default.", "handoffs")}
+    ${shown("The Captain gives it requests", here.briefed ? "Yes." : "No: set on Workspace default.", "handoffs", 'data-default="1"')}
     ${shown("A request on its way in", summary("request"), "request")}
     ${shown("Steps of a task's path", summary("task"), "task")}
     ${shown("A question goes to", summary("question"), "question")}` : "";
@@ -519,6 +520,7 @@ const ACTS = {
   goto: (_, button) => {
     if (dirty && !confirm("Leave without saving your changes?")) return;
     tab = button.dataset.tab;
+    if (button.dataset.default) picked = "default"; // set for the whole workspace
     draft = clone(saved());
     dirty = false;
     note("");
@@ -585,7 +587,8 @@ body.addEventListener("change", (event) => {
   if (to) {
     const value = to.value === "captain" ? "captain" : Number(to.value);
     return change("/office/admin/intake/default", { receiver: value, for_workspace: forWorkspace() }, () =>
-      (value === "captain" ? "Your requests go to the Captain." : "Your requests go straight to that team's Lead."));
+      (value === "captain" ? "Your requests go to the Captain." : "Your requests go straight to that team's Lead."),
+    { keepDraft: dirty });
   }
   const give = event.target.closest("[data-gives]");
   if (give) {

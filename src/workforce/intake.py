@@ -21,7 +21,8 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from workforce.board.service import BoardError
-from workforce.models import Agent, Brief, Role, Setting, Team
+from workforce.models import Agent, AgentKind, Brief, Role, Setting, Team
+from workforce.people import id_or_none, owner_of
 
 ARRIVES, ADVISE, PLAN, APPROVE, ASSIGN = "arrives", "advise", "plan", "approve", "assign"
 CORE = {
@@ -133,18 +134,22 @@ def wants_approval(path: list[dict[str, Any]], brief: Brief, tasks: int) -> bool
     return bool(step.get("on")) and holds(step, brief, tasks)
 
 
-def adviser_for(session: Session, team_id: int, role_name: str) -> Agent | None:
-    """Someone with the role: on the team if possible, otherwise anyone (the Architect
-    belongs to no team)."""
-    found = list(
-        session.exec(
+def adviser_for(session: Session, team: Team, role_name: str) -> Agent | None:
+    """Someone with the role in the team's own workspace: on the team if possible. The
+    company-wide agents (the Architect, the Archivist, the Coach) serve every workspace,
+    paid for by the one that asks; nobody else is borrowed from another workspace."""
+    shared = (AgentKind.ARCHITECT, AgentKind.ARCHIVIST, AgentKind.COACH)
+    found = [
+        agent
+        for agent in session.exec(
             select(Agent)
             .join(Role, col(Role.id) == col(Agent.role_id))
             .where(Role.name == role_name)
             .order_by(col(Agent.id))
         )
-    )
-    on_team = [agent for agent in found if agent.team_id == team_id]
+        if agent.kind in shared or id_or_none(owner_of(session, agent)) == team.person_id
+    ]
+    on_team = [agent for agent in found if agent.team_id == team.id]
     chosen = on_team or found
     return chosen[0] if chosen else None
 

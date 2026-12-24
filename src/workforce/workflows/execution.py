@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -316,7 +317,10 @@ class Execution:
     def _record(self, assignment: _Assignment, result: _Result) -> None:
         task_id, agent, label = assignment.task.id, assignment.actor.agent, assignment.actor.label
         assert task_id is not None
-        with session_scope(self._engine) as session:
+        # A step's part finishing moves its work on: under the lock, through the commit,
+        # like every other record of a step being over.
+        lock = flow.JOIN if flow.is_part(assignment.task) else nullcontext()
+        with lock, session_scope(self._engine) as session:
             board = Board(session)
             task = board.get_task(task_id)
             task.cost_usd += result.cost_usd

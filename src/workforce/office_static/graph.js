@@ -524,7 +524,7 @@ function drawFlow() {
   const leadName = lead ? lead.label : "The Lead";
   const gives = paths.handoffs.lead_gives_to.includes("anyone") ? names(workers) : paths.handoffs.lead_gives_to.join(", ");
   const request = paths.request.map((row) => ({
-    arrives: () => step("You", "you", "say what you want", paths.receiver === "captain" ? "In chat, or New request." : `Sent straight to ${team}.`)
+    arrives: () => step("You", "you", "say what you want", paths.receiver === "captain" ? "In chat, or New request." : `Sent straight to ${paths.receiver_name || "one team"}.`)
       + (paths.receiver === "captain" ? step(captain ? captain.label : "The Captain", "agent", "plans it and briefs a team") : ""),
     advise: () => step(row.role, "agent", "looks at it before the Lead plans", [row.does, when(row)].filter(Boolean).join(" · ")),
     plan: () => step(leadName, "agent", "splits it into tasks", row.max_tasks ? `At most ${row.max_tasks}.` : ""),

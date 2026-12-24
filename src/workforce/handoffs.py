@@ -89,7 +89,9 @@ def set_team(session: Session, team_id: int, lead_gives_to: list[str] | None) ->
     team = session.get(Team, team_id)
     if team is None:
         raise BoardError(f"Team {team_id} does not exist")
-    team.handoffs = {"lead_gives_to": _clean_roles(session, lead_gives_to)} if lead_gives_to else {}
+    team.handoffs = (
+        {"lead_gives_to": _clean_roles(session, lead_gives_to)} if lead_gives_to is not None else {}
+    )
     session.add(team)
     return team
 

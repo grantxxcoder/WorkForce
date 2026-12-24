@@ -45,7 +45,14 @@ from workforce.teams import key_of
 FRESH = "Fresh start"
 _OPEN = (TaskStatus.DONE, TaskStatus.CANCELLED)
 # Saved office changes carried over, for what is still there.
-_ABOUT_TEAMS = ("team_flows", "team_sizes", "renamed")
+_ABOUT_TEAMS = (
+    "team_flows",
+    "team_intakes",
+    "team_askings",
+    "team_handoffs",
+    "team_sizes",
+    "renamed",
+)
 _ABOUT_AGENTS = ("agent_models",)
 
 

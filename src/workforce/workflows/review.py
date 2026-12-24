@@ -49,28 +49,42 @@ class Review:
             run = partial(self.run, pk(task))
             jobs.append(Job(f"lead-review:{task.id}", lead.id if lead else None, run, task.urgent))
         for task in board.with_status(S.IN_QA):
+            if flow.checks_only(task):
+                jobs.append(Job(f"qa:{task.id}", None, partial(self.run, pk(task)), task.urgent))
+                continue
             reviewer = _reviewer_for(session, task)
             run = partial(self.run, pk(task))
             jobs.append(Job(f"qa:{task.id}", reviewer.id if reviewer else None, run, task.urgent))
-        for task in board.with_status(S.IN_STEP):
-            self._catch_up(session, task)
+        stepping = board.with_status(S.IN_STEP)
+        if any(_needs_tidying(session, task) for task in stepping):
+            # In a session of its own, under the lock, through its commit: what is read
+            # and written there is never overwritten by this round's older copy.
+            self._tidy_steps([pk(task) for task in stepping])
+            session.expire_all()
+            stepping = board.with_status(S.IN_STEP)
+        for task in stepping:
             for slot in flow.checks_waiting(task):
                 check = partial(self.run_check, pk(task), str(slot.get("key", "")))
                 key = f"check:{task.id}:{slot['step']}"
                 jobs.append(Job(key, slot.get("agent"), check, task.urgent))
         return jobs
 
-    def _catch_up(self, session: Session, task: Task) -> None:
+    def _tidy_steps(self, task_ids: list[int]) -> None:
         """A part can be over without the work having heard, if something stopped between
-        the two. Each round looks, so the work never waits on a part that is done."""
-        with flow.JOIN:
-            for slot in flow.finished_parts(session, task):
-                where = flow.step_over(
-                    session, task, str(slot["step"]), done=slot["done"],
-                    files=files_of(self._staff, session, task), part_id=int(slot["part"]),
-                )  # fmt: skip
-                if where is S.AWAITING_SIGNOFF:
-                    hand_over(self._staff, session, task)
+        the two; and a check saved before checks had keys has none. Each round puts both
+        right, so the work never waits on a step that cannot finish."""
+        with flow.JOIN, session_scope(self._engine) as session:
+            for task_id in task_ids:
+                task = session.get_one(Task, task_id)
+                flow.give_keys(task)
+                session.add(task)
+                for slot in flow.finished_parts(session, task):
+                    where = flow.step_over(
+                        session, task, str(slot["step"]), done=slot["done"],
+                        files=files_of(self._staff, session, task), part_id=int(slot["part"]),
+                    )  # fmt: skip
+                    if where is S.AWAITING_SIGNOFF:
+                        hand_over(self._staff, session, task)
 
     def run(self, task_id: int) -> None:
         """Never raises: a failed review blocks the task with the reason recorded."""
@@ -90,6 +104,19 @@ class Review:
             if task.status not in (S.IN_QA, S.IN_LEAD_REVIEW):
                 return
             is_qa = task.status is S.IN_QA
+            stage = task.status  # a verdict counts only for the stage it was asked in
+            if flow.checks_only(task):
+                project = session.get_one(Project, task.project_id)
+                only = True
+            else:
+                only = False
+        if only:
+            return self._checks_only(task_id, task, project)
+        with session_scope(self._engine) as session:
+            board = Board(session)
+            task = board.get_task(task_id)
+            if task.status is not stage:
+                return
             reviewer = (
                 _reviewer_for(session, task)
                 if is_qa
@@ -112,6 +139,8 @@ class Review:
         if gate is not None and not gate.passed:
             with session_scope(self._engine) as session:
                 task = Board(session).get_task(task_id)
+                if task.status is not stage:
+                    return  # moved on while the checks ran
                 sent_back = Verdict(notes=[], team_notes=[], decision="changes", report=gate.report)
                 self._apply(session, task, CHECKS, sent_back, "qa")
             return
@@ -127,6 +156,11 @@ class Review:
         with session_scope(self._engine) as session:
             task = Board(session).get_task(task_id)
             task.cost_usd += run.outcome.cost_usd
+            if task.status is not stage:
+                # The task left this stage while the review was going on: a QA verdict
+                # must never move work past a Lead's review it did not do, or the reverse.
+                session.add(task)
+                return
             kind = "qa" if is_qa else "approval"
             self._apply(session, task, actor.label, verdict, kind)
             routine = is_qa and verdict.approved and gate is not None
@@ -143,6 +177,23 @@ class Review:
                     "protected file was changed.",
                 )
                 move_on(self._staff, session, task, actor=CHECKS, detail="Approved")
+
+    def _checks_only(self, task_id: int, task: Task, project: Project) -> None:
+        """QA is off for this task, so no reviewer looks; the project's own checks still
+        run. Passing (or nothing to run) moves it on; failing sends it back to its author."""
+        gate = self._run_checks(task, project) if task.branch is not None else None
+        with session_scope(self._engine) as session:
+            task = Board(session).get_task(task_id)
+            if not flow.checks_only(task):
+                return
+            task.step_target = ""
+            if gate is not None and not gate.passed:
+                send_back(session, task, CHECKS, gate.report, self._staff.deps.max_review_rounds,
+                          staff=self._staff)  # fmt: skip
+                return
+            said = gate.report if gate is not None else "no checks to run here"
+            Board(session).log(task, CHECKS, "note", f"QA is off for this work; {said}")
+            move_on(self._staff, session, task, actor=CHECKS, detail="Checks passed")
 
     def run_check(self, task_id: int, key: str) -> None:
         """A check of a team's own path. Never raises, like a review. ``key`` names this
@@ -253,6 +304,13 @@ class Review:
             session, task, name, verdict.report, self._staff.deps.max_review_rounds,
             to=to, staff=self._staff,
         )  # fmt: skip
+
+
+def _needs_tidying(session: Session, task: Task) -> bool:
+    slots = task.steps_running or []
+    return any(not slot.get("part") and not slot.get("key") for slot in slots) or bool(
+        flow.finished_parts(session, task)
+    )
 
 
 def files_of(staff: Staff, session: Session, task: Task) -> flow.Files:

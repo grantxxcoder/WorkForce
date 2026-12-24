@@ -59,6 +59,9 @@ CONDITIONS = {
 _NEEDS_VALUE = {"files", "no_files", "few", "many", "title"}
 _NEEDS_FILES = {"files", "no_files", "docs", "code", "few", "many"}
 ASK = "ask"  # where failed work goes: stop and ask up the chain of command
+# QA switched off, or its condition not met: the project's own checks (lint, types,
+# tests) still run, by code, with no reviewer. Marked on the task while it is in QA.
+CHECKS_ONLY = "checks_only"
 MAX_STEPS = 12  # the team's own steps, besides the four always there
 _MAX_TEXT = 300
 FLOW = "The flow"  # who a move made by the flow is recorded as from
@@ -122,10 +125,11 @@ def upgrade(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not rows or not any("at" in row for row in rows):
         return [dict(row) for row in rows] or [dict(step) for step in DEFAULT_PATH]
     at = {"after_work": [], "after_qa": [], "before_signoff": []}  # type: dict[str, list[Any]]
+    renamed = legacy_ids(rows)
     for row in rows:
         at.setdefault(str(row.get("at")), []).append(
             {
-                "id": legacy_id(str(row.get("id") or _slug(str(row.get("role", "step")), set()))),
+                "id": renamed.get(_raw_id(row), _raw_id(row)),
                 "kind": DO,
                 "role": row.get("role", ""),
                 "does": row.get("does", ""),
@@ -145,10 +149,32 @@ def upgrade(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def legacy_id(step_id: str) -> str:
-    """An extra step saved before the list editor could be called "qa" or "lead". Kept
-    apart from the steps always there, so finishing it never counts as QA done."""
-    return f"{step_id}-step" if step_id in CORE else step_id
+def _raw_id(row: dict[str, Any]) -> str:
+    return str(row.get("id") or _slug(str(row.get("role", "step")), set()))
+
+
+def legacy_ids(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """An extra step saved before the list editor could be called "qa" or "lead". It is
+    renamed apart from the steps always there, so finishing it never counts as QA done,
+    and apart from every other step of the same path, so no two become one."""
+    if not rows or not any("at" in row for row in rows):
+        return {}
+    raw = [_raw_id(row) for row in rows]
+    taken = set(CORE) | {step for step in raw if step not in CORE}
+    renamed: dict[str, str] = {}
+    for step in raw:
+        if step in CORE and step not in renamed:
+            new, number = f"{step}-step", 2
+            while new in taken:
+                new, number = f"{step}-step-{number}", number + 1
+            taken.add(new)
+            renamed[step] = new
+    return renamed
+
+
+def _legacy_names(session: Session, team_id: int) -> dict[str, str]:
+    team = session.get(Team, team_id)
+    return legacy_ids(team.flow or []) if team is not None else {}
 
 
 # ------------------------------------------------------------------------ changing it
@@ -327,7 +353,16 @@ def go_on(
         if row["id"] in done or row["kind"] == WORK:
             continue
         if row["kind"] in _STAGE:
-            if row["kind"] != SIGNOFF and (not row.get("on", True) or not met(row)):
+            skipped = row["kind"] != SIGNOFF and (not row.get("on", True) or not met(row))
+            if skipped and row["kind"] == QA:
+                # No reviewer, but the project's checks are never skipped with QA.
+                done.add(row["id"])
+                task.steps_done = [step["id"] for step in path if step["id"] in done]
+                task.step_target = CHECKS_ONLY
+                session.add(task)
+                board.transition(pk(task), S.IN_QA, actor=actor, detail=f"{detail}; checks only")
+                return S.IN_QA
+            if skipped:
                 done.add(row["id"])
                 continue
             done.add(row["id"])
@@ -381,14 +416,15 @@ def _start(session: Session, task: Task) -> None:
     its way before paths were kept has the steps it is past marked done."""
     path = team_path(session, session.get_one(Team, task.team_id))
     task.path = path
-    task.steps_done = [legacy_id(step) for step in task.steps_done or []]
+    renamed = _legacy_names(session, task.team_id)
+    task.steps_done = [renamed.get(step, step) for step in task.steps_done or []]
     stage = task.status
     if stage is S.IN_STEP and task.step_target:
         stage = S(task.step_target)
     if stage not in _STAGE.values():
         return
     kind = next(kind for kind, status in _STAGE.items() if status is stage)
-    done = [legacy_id(step) for step in task.steps_done or []]
+    done = list(task.steps_done or [])
     for row in path:
         if row["kind"] == kind:
             if task.status is not S.IN_STEP:
@@ -528,7 +564,8 @@ def part_finished(
     if part.step_of is None:
         return None
     task = Board(session).get_task(part.step_of)
-    step = legacy_id(part.step) if not task.steps_running else part.step
+    renamed = {} if task.steps_running else _legacy_names(session, task.team_id)
+    step = renamed.get(part.step, part.step)
     where = step_over(session, task, step, done=done, files=files, part_id=pk(part))
     return (task, where) if where is not None else None
 
@@ -575,6 +612,22 @@ def drop_running(session: Session, task: Task) -> None:
             if part is not None and part.status not in (S.DONE, S.CANCELLED, S.IN_PROGRESS):
                 board.transition(pk(part), S.CANCELLED, actor=FLOW, detail="The work was sent back")
     task.steps_running = []
+
+
+def give_keys(task: Task) -> None:
+    """Checks saved before each had a key get one each now, so they can finish."""
+    slots = task.steps_running or []
+    if any(not slot.get("part") and not slot.get("key") for slot in slots):
+        task.steps_running = [
+            {**slot, "key": slot.get("key") or uuid.uuid4().hex}
+            if not slot.get("part")
+            else dict(slot)
+            for slot in slots
+        ]
+
+
+def checks_only(task: Task) -> bool:
+    return task.status is S.IN_QA and task.step_target == CHECKS_ONLY
 
 
 def is_part(task: Task) -> bool:

@@ -85,6 +85,14 @@ class RoleLook(BaseModel):
     look: dict[str, Any] = Field(default_factory=dict)
 
 
+class PlanAnswer(BaseModel):
+    """The owner's yes or no to a Lead's plan: ``round`` names the plan he saw, so a yes
+    to a plan since replaced is refused. ``text``: what to change, for a no."""
+
+    text: str = ""
+    round: int | None = None
+
+
 class IntakeChange(BaseModel):
     """A workspace's default way in, who receives its requests ("captain" or a team id),
     or both."""

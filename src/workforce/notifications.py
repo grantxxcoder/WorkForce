@@ -64,6 +64,7 @@ class Notifier:
                     f"/package approve {wanted.id} or /package reject {wanted.id} <reason>"
                 )
             reach = self._reach(chain, question)
+            self._settle_pending(question, reach)
             if reach == "inbox":
                 continue  # the team's list says: only in the office's Notifications
             created += self._queue(
@@ -162,6 +163,22 @@ class Notifier:
                 ),
             )
         return created
+
+    def _settle_pending(self, question: Question, reach: str) -> None:
+        """A message about a question not sent yet follows how the owner wants to hear
+        now: dropped for "only in Notifications", sent at once for "urgent"."""
+        pending = self._session.exec(
+            select(Notification).where(
+                Notification.question_id == question.id,
+                Notification.status == NotificationStatus.PENDING,
+            )
+        ).all()
+        for note in pending:
+            if reach == "inbox":
+                self._session.delete(note)
+            elif note.urgent != (reach == "urgent"):
+                note.urgent = reach == "urgent"
+                self._session.add(note)
 
     def _reach(self, chain: ChainOfCommand, question: Question) -> str:
         """How the owner is reached about a question: as its first asker's team says."""

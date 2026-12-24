@@ -190,6 +190,7 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
             "ALTER TABLE team DROP COLUMN handoffs",
             "ALTER TABLE brief DROP COLUMN notes",
             "ALTER TABLE brief DROP COLUMN feedback",
+            "ALTER TABLE brief DROP COLUMN plan_round",
             "ALTER TABLE task DROP COLUMN step_of",
             "ALTER TABLE task DROP COLUMN step",
             "ALTER TABLE task DROP COLUMN steps_done",

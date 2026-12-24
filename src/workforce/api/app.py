@@ -46,6 +46,7 @@ from workforce.api.schemas import (
     NewMember,
     NewPerson,
     NewWorkspace,
+    PlanAnswer,
     QuestionView,
     Rank,
     Reason,
@@ -667,6 +668,7 @@ def create_app(
     @app.post(_ADMIN + "/teams/{team_id}/intake")
     def set_team_intake(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
         team = intake.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        staffing.remember_team_setting(saved, team, "intake")
         return intake.describe(session, team)
 
     @app.get("/office/asking")
@@ -695,6 +697,7 @@ def create_app(
     @app.post(_ADMIN + "/teams/{team_id}/asking")
     def set_team_asking(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
         team = asking.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        staffing.remember_team_setting(saved, team, "asking")
         return asking.describe(session, team)
 
     @app.get("/office/handoffs")
@@ -724,6 +727,7 @@ def create_app(
     @app.post(_ADMIN + "/teams/{team_id}/handoffs")
     def set_team_handoffs(team_id: int, body: HandoffChange, session: SessionDep) -> dict[str, Any]:
         team = handoffs.set_team(session, pk(team_or_404(session, team_id)), body.lead_gives_to)
+        staffing.remember_team_setting(saved, team, "handoffs")
         return handoffs.describe(session, team)
 
     @app.get("/office/teams/{team_id}/flow")
@@ -908,12 +912,15 @@ def create_app(
         return {"request": pk(row)}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/plan-ok")
-    def approve_plan(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:
-        return {"tasks": len(OwnerDesk(session, me).approve_plan(brief_id))}
+    def approve_plan(
+        brief_id: int, session: SessionDep, me: Who, body: PlanAnswer | None = None
+    ) -> dict[str, int]:
+        plan_round = body.round if body else None
+        return {"tasks": len(OwnerDesk(session, me).approve_plan(brief_id, plan_round))}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/plan-redo")
-    def redo_plan(brief_id: int, body: Text, session: SessionDep, me: Who) -> dict[str, int]:
-        return {"brief": pk(OwnerDesk(session, me).redo_plan(brief_id, body.text))}
+    def redo_plan(brief_id: int, body: PlanAnswer, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"brief": pk(OwnerDesk(session, me).redo_plan(brief_id, body.text, body.round))}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/replan")
     def replan_brief(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:

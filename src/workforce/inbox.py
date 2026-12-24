@@ -90,7 +90,8 @@ def waiting(session: Session, person_id: int | None = None) -> list[dict[str, An
                 pk(brief),
                 title=_short(brief.text, 120),
                 who=projects.team(brief.team_id),
-                about=f"brief #{brief.id}: {len(tasks)} task(s)",
+                about=f"plan {brief.id}.{brief.plan_round}: {len(tasks)} task(s)",
+                round=brief.plan_round,
                 why="\n".join(
                     f"- {task.title} ({agent_label(session, task.assignee_id)})"
                     if task.assignee_id

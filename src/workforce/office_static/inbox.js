@@ -187,7 +187,8 @@ list.addEventListener("click", (event) => {
     problem.hidden = false;
     return form.elements.text.focus();
   }
-  const payload = answer.payload || (answer.text ? { text } : {});
+  // A plan's answer names the plan it was about, so a yes to a replaced plan is refused.
+  const payload = { ...(answer.payload || (answer.text ? { text } : {})), ...(item.round ? { round: item.round } : {}) };
   for (const other of form.querySelectorAll("button")) other.disabled = true;
   dispatchEvent(new CustomEvent("office:change", { detail: {
     path: answer.path(item.id),

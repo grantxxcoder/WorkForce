@@ -24,6 +24,7 @@ from workforce.models import (
     Team,
     utcnow,
 )
+from workforce.people import id_or_none, owner_of
 
 _MAX_NOTE_CHARS = 300
 
@@ -103,15 +104,18 @@ class ChainOfCommand:
         escalation.parent_id = question.id
         return self._save(escalation)
 
-    def steps_for(self, asker: Agent, text: str) -> list[Agent | None] | None:
+    def steps_for(
+        self, asker: Agent, text: str, kinds: set[str] | None = None
+    ) -> list[Agent | None] | None:
         """Who a question from ``asker`` goes to, in order, ending with the owner (None).
-        None if the asker is on no team, and so has no team's list to follow."""
+        None if the asker is on no team, and so has no team's list to follow. ``kinds``,
+        if given, stands for the question's kinds instead of reading them from ``text``."""
         if asker.team_id is None:
             return None
         team = self._session.get(Team, asker.team_id)
         if team is None:
             return None
-        kinds = asking.kinds_of(text)
+        kinds = kinds if kinds is not None else asking.kinds_of(text)
         found: list[Agent | None] = []
         for row in asking.team_path(self._session, team):
             if row["kind"] == asking.YOU:
@@ -125,26 +129,28 @@ class ChainOfCommand:
             elif row["kind"] == asking.CAPTAIN:
                 who = self.captain(team.person_id) or self.captain()
             else:
-                who = self._someone_with(row["role"], team.id or 0, asker)
+                who = self._someone_with(row["role"], team, asker)
             if who is not None and who.id != asker.id and who not in found:
                 found.append(who)
         if not found or found[-1] is not None:
             found.append(None)
         return found
 
-    def _someone_with(self, role: str, team_id: int, asker: Agent) -> Agent | None:
-        """Someone with the role: on the asker's team if possible, otherwise anyone (the
-        Architect belongs to no team). Never the asker."""
+    def _someone_with(self, role: str, team: Team, asker: Agent) -> Agent | None:
+        """Someone with the role in the asker's own workspace: on the asker's team if
+        possible. Never the asker, and never anyone from another workspace, who would see
+        work that is not theirs and leave its answer to the wrong owner."""
         found = [
             agent
             for agent in self._session.exec(
                 select(Agent)
                 .join(Role, col(Role.id) == col(Agent.role_id))
                 .where(Role.name == role)
+                .order_by(col(Agent.id))
             )
-            if agent.id != asker.id
+            if agent.id != asker.id and id_or_none(owner_of(self._session, agent)) == team.person_id
         ]
-        on_team = [agent for agent in found if agent.team_id == team_id]
+        on_team = [agent for agent in found if agent.team_id == team.id]
         chosen = on_team or found
         return chosen[0] if chosen else None
 

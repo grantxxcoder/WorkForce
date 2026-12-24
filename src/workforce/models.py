@@ -244,6 +244,7 @@ class Brief(SQLModel, table=True):
     # What those who looked at it before the Lead planned it said: [{role, text}].
     notes: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
     feedback: str = ""  # why the owner sent the Lead's last plan back
+    plan_round: int = 0  # which plan is waiting for the owner, so an old "yes" is refused
     created_at: datetime = Field(default_factory=utcnow)
 
 

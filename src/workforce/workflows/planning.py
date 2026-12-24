@@ -1,6 +1,7 @@
 """The Captain turns a directive into team briefs; each Lead turns a brief into tasks."""
 
 import logging
+from dataclasses import replace
 from functools import partial
 from typing import TypeVar
 
@@ -246,13 +247,8 @@ class Planning:
                 brief.status = PlanStatus.PLANNED
                 brief.detail = f"Nothing to do: {plan.reason}"
             else:
-                if most and len(plan.tasks) > most:
-                    raise PlanningError(
-                        f"The plan has {len(plan.tasks)} tasks; this team plans at most {most}"
-                    )
                 board = Board(session)
                 least_busy = intake.row(path, intake.ASSIGN).get("how") == "least_busy"
-                waits = intake.wants_approval(path, brief, len(plan.tasks))
                 made = []
                 for planned in plan.tasks:
                     shares = _shares(session, brief.team_id, planned, least_busy=least_busy)
@@ -268,25 +264,35 @@ class Planning:
                         )
                         board.assign(pk(task), pk(part.agent), actor=actor.label)
                         made.append(task)
-                        if not waits:
-                            board.transition(pk(task), TaskStatus.READY, actor=actor.label)
+                # Counted once the work is shared out: one planned task given to two people
+                # is two tasks on the board. Nothing starts until both rules are met.
+                if most and len(made) > most:
+                    raise PlanningError(
+                        f"The plan makes {len(made)} tasks once shared out between people; "
+                        f"this team plans at most {most}"
+                    )
+                waits = intake.wants_approval(path, brief, len(made))
                 brief.feedback = ""
                 if waits:
                     # The team's flow says the owner sees the plan before any work starts.
+                    brief.plan_round += 1
+                    plan_ref = f"{brief_id}.{brief.plan_round}"
                     brief.status = PlanStatus.AWAITING_APPROVAL
                     brief.detail = f"{len(made)} task(s) wait for your yes"
                     session.add(
                         Notification(
-                            dedupe_key=f"plan:{brief_id}:{len(made)}",
+                            dedupe_key=f"plan:{plan_ref}",  # one per plan, even if redone
                             text=f"{team.name} planned brief #{brief_id} into {len(made)} "
                             "task(s), waiting for your yes: "
                             + "; ".join(task.title for task in made)
-                            + f". Approve with /plan-ok {brief_id} or change it with "
-                            f"/plan-redo {brief_id} <what to change>.",
+                            + f". Approve with /plan-ok {plan_ref} or change it with "
+                            f"/plan-redo {plan_ref} <what to change>.",
                             person_id=team.person_id,
                         )
                     )
                 else:
+                    for task in made:
+                        board.transition(pk(task), TaskStatus.READY, actor=actor.label)
                     brief.status = PlanStatus.PLANNED
             session.add(brief)
 
@@ -301,15 +307,20 @@ class Planning:
             for step in intake.advisers(intake.team_path(session, team)):
                 if step["id"] in asked or not intake.holds(step, brief):
                     continue
-                who = intake.adviser_for(session, team.id or 0, step["role"])
+                who = intake.adviser_for(session, team, step["role"])
                 if who is None:
                     continue  # nobody has the role: the Lead plans without it
                 prompt = advise_prompt(brief.text, step["does"], team.name)
-                todo.append((step, load_actor(session, pk(who)), prompt))
+                # They read the team's own project, whoever they are (the Architect has none).
+                project = session.get_one(Project, team.project_id)
+                actor = replace(load_actor(session, pk(who)), project=project)
+                todo.append((step, actor, prompt))
+            whose = team.person_id
         for step, actor, prompt in todo:
             try:
+                # Paid for by the workspace whose request it is, on its own key.
                 said = self._staff.consult(
-                    actor, prompt, Advice, about=f"brief:{brief_id}"
+                    actor, prompt, Advice, about=f"brief:{brief_id}", charge_to=whose
                 ).require()
                 text = said.advice.strip()
             except Exception as exc:  # one adviser failing does not stop the plan
