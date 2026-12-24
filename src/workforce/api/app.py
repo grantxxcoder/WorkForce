@@ -15,9 +15,12 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from workforce import (
+    asking,
     deletion,
     engagement,
     flow,
+    handoffs,
+    intake,
     looks,
     machine,
     people,
@@ -34,7 +37,9 @@ from workforce.api.schemas import (
     BoardView,
     BriefCreate,
     FlowPath,
+    HandoffChange,
     InboxView,
+    IntakeChange,
     Joining,
     JoiningCheck,
     Mistake,
@@ -97,8 +102,20 @@ _THEIR_OWN = re.compile(
     r"/directives|/briefs|/questions/\d+/answer|/tasks/\d+/(request-changes|retry|cancel)"
     r"|/office/join(/check)?"
     r"|/office/admin/(unlock|tasks/\d+/approve|requests/\d+/(replan|withdraw)"
-    r"|briefs/\d+/replan|packages/\d+/(approve|reject))"
+    r"|briefs/\d+/(replan|plan-ok|plan-redo)|packages/\d+/(approve|reject))"
 )
+
+
+def _same_workspace(wanted: str | None, me: int | None) -> None:
+    """A workspace's default is changed only in the workspace it was read from: a draft
+    made in one is never saved into another the office switched to meanwhile."""
+    if wanted is not None and wanted != ("" if me is None else str(me)):
+        raise BoardError(
+            "You switched workspace after opening this, so nothing was saved. It has been "
+            "loaded again for the workspace you are in now."
+        )
+
+
 _OFFICE_PASSWORD = "That is the office password, which is the host's. Choose another."
 _NO_PASSWORD = (
     "Changing things from the office needs a password. Add WORKFORCE_OFFICE_PASSWORD=... to "
@@ -496,6 +513,12 @@ def create_app(
                     "workspace": workspaces.describe(session, t.person_id)["name"]
                     if t.person_id is None or t.person_id in workspace_ids
                     else None,
+                    # For switching to the team's workspace: "" is the main one.
+                    "workspace_id": ""
+                    if t.person_id is None
+                    else str(t.person_id)
+                    if t.person_id in workspace_ids
+                    else None,
                     "people": members.get(t.id, []),
                 }
                 for t in session.exec(select(Team).order_by(col(Team.id)))
@@ -508,6 +531,10 @@ def create_app(
                     "allowed_tools": r.allowed_tools,
                     "model": r.model,
                     "hireable": r.id not in staffing.held_by_named(session),
+                    "agents": len(
+                        session.exec(select(Agent.id).where(Agent.role_id == r.id)).all()
+                    ),
+                    "undeletable": deletion.role_blockers(session, pk(r)),
                 }
                 for r in session.exec(select(Role).order_by(col(Role.name)))
             ],
@@ -583,6 +610,12 @@ def create_app(
         staffing.remember_retired(saved, team)
         return {"team": team.name, "cancelled": cancelled}
 
+    @app.post(_ADMIN + "/roles/{role_id}/delete")
+    def delete_role(role_id: int, session: SessionDep) -> dict[str, Any]:
+        """A role, gone for good with everyone who has it and all they did."""
+        name, agents = deletion.delete_role(session, saved, role_id, memory)
+        return {"role": name, "agents": agents}
+
     @app.post(_ADMIN + "/teams/{team_id}/delete")
     def delete_team(team_id: int, session: SessionDep) -> dict[str, Any]:
         """A retired team, gone for good with everything it did."""
@@ -605,6 +638,94 @@ def create_app(
             "max_steps": flow.MAX_STEPS,
         }
 
+    @app.get("/office/intake")
+    def intakes(session: SessionDep, me: Who) -> dict[str, Any]:
+        """How requests come in to this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        to = intake.receiver(session, me)
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            "receiver": to,
+            "default": intake.workspace_path(session, me),
+            "teams": [intake.describe(session, team) for team in found],
+            "core": intake.CORE,
+            "kinds": intake.KINDS,
+            "conditions": intake.CONDITIONS,
+            "assign": intake.ASSIGN_HOW,
+            "roles": sorted(role.name for role in session.exec(select(Role))),
+            "max_advisers": intake.MAX_ADVISERS,
+        }
+
+    @app.post(_ADMIN + "/intake/default")
+    def set_default_intake(body: IntakeChange, session: SessionDep, me: Who) -> dict[str, Any]:
+        """The default way requests come in, and who receives them (Captain or a team)."""
+        _same_workspace(body.for_workspace, me)
+        stored = intake.set_workspace(session, me, path=body.path, to=body.receiver)
+        staffing.remember_setting(saved, session, "intake", me, json.dumps(stored))
+        return stored
+
+    @app.post(_ADMIN + "/teams/{team_id}/intake")
+    def set_team_intake(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
+        team = intake.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        return intake.describe(session, team)
+
+    @app.get("/office/asking")
+    def askings(session: SessionDep, me: Who) -> dict[str, Any]:
+        """How a question travels in this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            "default": asking.workspace_path(session, me),
+            "teams": [asking.describe(session, team) for team in found],
+            "core": asking.CORE,
+            "kinds": asking.KINDS,
+            "questions": asking.QUESTION_KINDS,
+            "reach": asking.REACH,
+            "roles": sorted(role.name for role in session.exec(select(Role))),
+            "max_extra": asking.MAX_EXTRA,
+        }
+
+    @app.post(_ADMIN + "/asking/default")
+    def set_default_asking(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
+        _same_workspace(body.for_workspace, me)
+        path = asking.set_workspace_path(session, me, body.path or [])
+        staffing.remember_setting(saved, session, "asking", me, json.dumps(path))
+        return {"path": path}
+
+    @app.post(_ADMIN + "/teams/{team_id}/asking")
+    def set_team_asking(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
+        team = asking.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        return asking.describe(session, team)
+
+    @app.get("/office/handoffs")
+    def handoff_lists(session: SessionDep, me: Who) -> dict[str, Any]:
+        """Who hands work to whom in this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        workers = session.exec(
+            select(Role.name).join(Agent, col(Agent.role_id) == col(Role.id))
+            .where(Agent.kind == AgentKind.WORKER, col(Role.can_review).is_(False))
+        ).all()  # fmt: skip
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            **handoffs.workspace_lists(session, me),
+            "teams": [handoffs.describe(session, team) for team in found],
+            "roles": sorted(set(workers)),
+        }
+
+    @app.post(_ADMIN + "/handoffs/default")
+    def set_default_handoffs(body: HandoffChange, session: SessionDep, me: Who) -> dict[str, Any]:
+        _same_workspace(body.for_workspace, me)
+        lists = handoffs.set_workspace(
+            session, me, captain_briefs=body.captain_briefs, lead_gives_to=body.lead_gives_to
+        )
+        staffing.remember_setting(saved, session, "handoffs", me, json.dumps(lists))
+        return lists
+
+    @app.post(_ADMIN + "/teams/{team_id}/handoffs")
+    def set_team_handoffs(team_id: int, body: HandoffChange, session: SessionDep) -> dict[str, Any]:
+        team = handoffs.set_team(session, pk(team_or_404(session, team_id)), body.lead_gives_to)
+        return handoffs.describe(session, team)
+
     @app.get("/office/teams/{team_id}/flow")
     def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:
         return flow.describe(session, team_or_404(session, team_id))
@@ -612,6 +733,7 @@ def create_app(
     @app.post(_ADMIN + "/flows/default")
     def set_default_flow(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
         """The path this workspace's teams follow unless they have their own."""
+        _same_workspace(body.for_workspace, me)
         path = flow.set_workspace_path(session, me, body.path or [])
         staffing.remember_setting(saved, session, "flow", me, json.dumps(path))
         return {"path": path}
@@ -784,6 +906,14 @@ def create_app(
         desk = OwnerDesk(session, me)
         row = desk.replan(request_id) if what == "replan" else desk.withdraw(request_id)
         return {"request": pk(row)}
+
+    @app.post(_ADMIN + "/briefs/{brief_id}/plan-ok")
+    def approve_plan(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"tasks": len(OwnerDesk(session, me).approve_plan(brief_id))}
+
+    @app.post(_ADMIN + "/briefs/{brief_id}/plan-redo")
+    def redo_plan(brief_id: int, body: Text, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"brief": pk(OwnerDesk(session, me).redo_plan(brief_id, body.text))}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/replan")
     def replan_brief(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:

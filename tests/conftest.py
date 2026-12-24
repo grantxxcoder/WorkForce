@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from workforce.agents.protocol import (
+    Advice,
     Answer,
     CaptainPlan,
     ChatReply,
@@ -158,6 +159,8 @@ def shorthand(model: type, text: str) -> dict | None:
     def after(prefix: str) -> str:
         return body.removeprefix(prefix).lstrip(":").strip()
 
+    if model is Advice:
+        return {**base, "advice": body}
     if model is ChatReply:
         return {**base, **json.loads(body)} if body.startswith("{") else {**base, "message": body}
     if model is WorkReport:
@@ -291,12 +294,12 @@ class Harness:
     facts: dict[str, str] = field(default_factory=dict)  # package name -> what is "known"
     checks: list[dict] = field(default_factory=list)  # what GitHub reports on a pull request
 
-    def drain(self) -> None:
-        """Run the dispatcher until there is nothing left to start."""
+    def drain(self, until: "Callable[[], bool] | None" = None) -> None:
+        """Run the dispatcher until there is nothing left to start, or ``until`` holds."""
         for _ in range(50):
             started = self.dispatcher.tick()
             self.dispatcher.wait_idle()
-            if not started:
+            if not started or (until is not None and until()):
                 return
         raise AssertionError("The dispatcher never went idle")
 

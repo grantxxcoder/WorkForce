@@ -64,6 +64,8 @@ The commands below are shortcuts.
 /cancel <task id> [reason]
 /dropblocked - list the blocked tasks; /dropblocked confirm cancels them all
 /replan <request id> - try again to plan a request that failed
+/plan-ok <brief id> - yes to a Lead's plan that waits for you: its tasks start
+/plan-redo <brief id> <what to change> - the Lead plans it again with what you said
 /withdraw <request id> - take back a request that has not become work yet
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
@@ -188,6 +190,8 @@ class OwnerCommands:
             "/cancel": self._cancel,
             "/dropblocked": self._drop_blocked,
             "/replan": self._replan,
+            "/plan-ok": self._plan_ok,
+            "/plan-redo": self._plan_redo,
             "/withdraw": self._withdraw,
             "/reassign": self._reassign,
             "/task": self._task,
@@ -222,6 +226,11 @@ class OwnerCommands:
         ]
         lines += [f"Failed request {d.id}: {d.detail}" for d in inbox.failed_directives]
         lines += [f"Failed brief {b.id}: {b.detail}" for b in inbox.failed_briefs]
+        lines += [
+            f"Plan for brief {b.id} waits for your yes ({b.detail}): /plan-ok {b.id} or "
+            f"/plan-redo {b.id} <what to change>"
+            for b in inbox.plans_waiting
+        ]
         lines += stuck  # the same list the office counts and shows
         return "\n\n".join(lines)
 
@@ -499,6 +508,16 @@ class OwnerCommands:
         request_id = _id_only(argument, "/replan <request id>")
         self._desk.replan(request_id)
         return f"Request {request_id} will be planned again."
+
+    def _plan_ok(self, argument: str) -> str:
+        brief_id = _id_only(argument, "/plan-ok <brief id>")
+        tasks = self._desk.approve_plan(brief_id)
+        return f"Plan for brief {brief_id} approved: {len(tasks)} task(s) start."
+
+    def _plan_redo(self, argument: str) -> str:
+        brief_id, feedback = _id_and_text(argument, "/plan-redo <brief id> <what to change>")
+        self._desk.redo_plan(brief_id, feedback)
+        return f"Brief {brief_id} goes back to the Lead to plan again with what you said."
 
     def _withdraw(self, argument: str) -> str:
         request_id = _id_only(argument, "/withdraw <request id>")

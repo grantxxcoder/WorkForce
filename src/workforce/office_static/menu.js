@@ -1,4 +1,5 @@
 // The side menu: one drawer holding every view and every action.
+import { decorate } from "./icons.js";
 const button = document.getElementById("menu-btn");
 const side = document.getElementById("side");
 // The views laid over the 3D office. "office" is none of them.
@@ -102,3 +103,6 @@ try {
 } catch {
   showWho(null);
 }
+
+// Every menu entry and every "Back to the office" gets its icon.
+decorate(document);

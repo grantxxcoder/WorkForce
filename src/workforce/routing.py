@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, col, func, select
 
+from workforce import handoffs
 from workforce.agents.policy import in_scope
 from workforce.board.service import BoardError
 from workforce.labels import format_label
@@ -91,6 +92,7 @@ def describe_limits(session: Session, team_id: int) -> dict[int, str]:
 
 def _workers(session: Session, team_id: int) -> list[_Worker]:
     team = session.get_one(Team, team_id)
+    allowed = handoffs.lead_gives_to(session, team)  # None: anyone on the team
     project = session.get_one(Project, team.project_id)
     open_tasks = dict(
         session.exec(
@@ -119,4 +121,5 @@ def _workers(session: Session, team_id: int) -> list[_Worker]:
         )
         for agent, role in session.exec(found)
         if not role.can_review  # reviewers only review
+        and (allowed is None or role.name in allowed)  # whom the Lead gives tasks to
     ]

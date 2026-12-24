@@ -205,6 +205,19 @@ class PackageDecision(Reply):
         return self._require(bool(self.note.strip()), "a decision needs its reason")
 
 
+class Advice(Reply):
+    """What someone says about a request before the Lead plans it."""
+
+    advice: str = Field(
+        description="What the Lead should know or decide before planning, in a few short "
+        "paragraphs or a list. Only what your part asks for."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        return self._require(bool(self.advice.strip()), "advice is empty")
+
+
 class LeadPlan(Reply):
     """A Team Lead's breakdown of a brief into tasks."""
 
