@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from workforce import asking, flow, handoffs, intake
 from workforce import people as persons
 from workforce.board.service import BoardError, NotFoundError
 from workforce.chain import ChainOfCommand
@@ -75,7 +76,10 @@ def _above(session: Session, agent: Agent) -> Agent | None:
     """Who this agent turns to. ``None`` is the owner."""
     if agent.kind is AgentKind.ARCHITECT:
         return None  # it talks with the owner alone
-    return ChainOfCommand(session).superior_of(agent)
+    chain = ChainOfCommand(session)
+    # The first one its team's list sends a question about the work to (see ``asking``).
+    steps = chain.steps_for(agent, "")
+    return steps[0] if steps is not None else chain.superior_of(agent)
 
 
 def _best(rules: list[EngagementRule], source: _Who, target: _Who) -> EngagementRule | None:
@@ -193,10 +197,25 @@ def graph(session: Session) -> dict[str, Any]:
     return {
         "nodes": nodes,
         "edges": edges,
+        "paths": _paths(session),
         "checks": CHECKS,
         "teams": sorted({node["team"] for node in nodes if node["team"]}),
         "projects": sorted({node["project"] for node in nodes if node["project"]}),
     }
+
+
+def _paths(session: Session) -> dict[str, dict[str, Any]]:
+    """Each team's flows, as set on the Flows page, so the drawing shows the same thing."""
+    found: dict[str, dict[str, Any]] = {}
+    for team in session.exec(select(Team).where(col(Team.retired).is_(False))):
+        found[team.name] = {
+            "request": intake.team_path(session, team),
+            "receiver": intake.receiver(session, team.person_id),
+            "task": flow.team_path(session, team),
+            "question": asking.team_path(session, team),
+            "handoffs": handoffs.describe(session, team),
+        }
+    return found
 
 
 _LEVELS = {AgentKind.CAPTAIN: 1, AgentKind.ARCHITECT: 1, AgentKind.LEAD: 2, AgentKind.WORKER: 3}

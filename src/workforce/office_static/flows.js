@@ -13,6 +13,7 @@ let tab = "task";
 let data = null; // /office/flows
 let ways = null; // /office/intake: how a request comes in
 let asks = null; // /office/asking: how a question travels
+let gives = null; // /office/handoffs: who hands work to whom
 let picked = "default"; // "default" or a team's id, as text
 let draft = null; // the path as edited here, not yet saved
 let dirty = false;
@@ -34,7 +35,8 @@ function headers() {
 
 async function load() {
   const get = (path) => fetch(path, { cache: "no-store", headers: headers() }).then((reply) => reply.json());
-  [data, ways, asks] = await Promise.all([get("/office/flows"), get("/office/intake"), get("/office/asking")]);
+  [data, ways, asks, gives] = await Promise.all(
+    ["/office/flows", "/office/intake", "/office/asking", "/office/handoffs"].map(get));
   if (picked !== "default" && !data.teams.some((team) => String(team.id) === picked)) picked = "default";
   draft = clone(saved());
   dirty = false;
@@ -67,7 +69,12 @@ const clone = (rows) => JSON.parse(JSON.stringify(rows));
 const team = () => data.teams.find((one) => String(one.id) === picked) || null;
 const teamWays = () => ways.teams.find((one) => String(one.id) === picked) || null;
 const teamAsks = () => asks.teams.find((one) => String(one.id) === picked) || null;
+const teamGives = () => gives.teams.find((one) => String(one.id) === picked) || null;
 const saved = () => {
+  if (tab === "handoffs") {
+    const here = teamGives();
+    return here ? { lead_gives_to: here.lead_gives_to } : { captain_briefs: gives.captain_briefs, lead_gives_to: gives.lead_gives_to };
+  }
   if (tab === "question") return teamAsks() ? teamAsks().path : asks.default;
   if (tab === "request") return teamWays() ? teamWays().path : ways.default;
   return team() ? team().path : data.default;
@@ -320,11 +327,66 @@ function questionTab() {
     </div>`, "How a question travels");
 }
 
+// ------------------------------------------------------------------ who hands work to whom
+function ticks(name, options, chosen, every) {
+  const all = chosen.includes(every.key) || chosen === every.key;
+  return `
+    <label><input type="checkbox" data-gives="${name}" data-value="${every.key}"${all ? " checked" : ""}> ${escapeHtml(every.words)}</label>
+    ${options.map(([key, words]) => `
+      <label><input type="checkbox" data-gives="${name}" data-value="${escapeHtml(key)}"${!all && chosen.map(String).includes(String(key)) ? " checked" : ""}
+        ${all ? "disabled" : ""}> ${escapeHtml(words)}</label>`).join("")}`;
+}
+
+function summary(kind) {
+  const team = { task: data, request: ways, question: asks }[kind].teams.find((one) => String(one.id) === picked);
+  const path = team ? team.path : [];
+  if (kind === "request") {
+    const looks = path.filter((row) => row.kind === "advise").map((row) => row.role);
+    const yes = path.find((row) => row.kind === "approve")?.on;
+    return `${looks.length ? `${looks.join(", ")} look${looks.length === 1 ? "s" : ""} at it first. ` : ""}The Lead plans it${yes ? ", and you approve the plan" : ""}.`;
+  }
+  if (kind === "task") {
+    const own = path.filter((row) => row.kind === "do" || row.kind === "check");
+    return own.length ? own.map((row) => `${row.role} ${row.kind === "do" ? "does a part" : "checks it"}`).join("; ") : "Only the work, QA and the Lead.";
+  }
+  const names = { lead: "the Lead", captain: "the Captain", you: "you" };
+  return path.filter((row) => row.on !== false).map((row) => names[row.kind] || row.role).join(" → ");
+}
+
+function handoffsTab() {
+  const here = teamGives();
+  const roles = gives.roles.map((name) => [name, name]);
+  const lead = `
+    <li class="flow-row core"><span class="flow-grip fixed" aria-hidden="true">&#8942;&#8942;</span><span class="flow-num">&#8594;</span>
+      <div class="flow-main"><span class="title">${here ? "The Lead gives" : "Leads give"} tasks to</span>
+        <div class="fields">${ticks("lead_gives_to", roles, draft.lead_gives_to || ["anyone"], { key: "anyone", words: "Anyone on the team" })}</div>
+        <p class="flows-small">Code gives each task to someone on this list who may change its files. Someone left out still does their step of a task's path.</p>
+      </div><div></div></li>`;
+  const captain = here ? "" : `
+    <li class="flow-row core"><span class="flow-grip fixed" aria-hidden="true">&#8942;&#8942;</span><span class="flow-num">&#8594;</span>
+      <div class="flow-main"><span class="title">The Captain gives requests to</span>
+        <div class="fields">${ticks("captain_briefs", gives.teams.map((one) => [one.id, one.team]),
+          draft.captain_briefs === "every" ? "every" : draft.captain_briefs || [], { key: "every", words: "Every team" })}</div>
+      </div><div></div></li>`;
+  const shown = (title, words, where) => `
+    <li class="flow-row"><span class="flow-grip fixed" aria-hidden="true">&#8942;&#8942;</span><span class="flow-num">&#8594;</span>
+      <div class="flow-main"><span class="title">${title}</span><p class="flows-small">${escapeHtml(words)}</p></div>
+      <div class="flow-moves"><button type="button" data-act="goto" data-tab="${where}">Change</button></div></li>`;
+  const more = here ? `
+    ${shown("The Captain gives it requests", here.briefed ? "Yes." : "No: set on Workspace default.", "handoffs")}
+    ${shown("A request on its way in", summary("request"), "request")}
+    ${shown("Steps of a task's path", summary("task"), "task")}
+    ${shown("A question goes to", summary("question"), "question")}` : "";
+  return shell(here, `
+    <p class="flows-small" style="margin:-4px 0 10px">The same lines the Rules of engagement draw. Change who hands work here; the rest is shown from the other tabs.</p>
+    <ol class="flow-path">${captain}${lead}${more}</ol>`, "Who hands work to whom");
+}
+
 /** The part every tab shares: whose path, the buttons to save it, and the list. */
 function shell(here, inner, label) {
   const who = (key, name, sub) => `
     <li><button type="button" data-pick="${key}" aria-pressed="${key === picked}">${escapeHtml(name)}<span>${escapeHtml(sub)}</span></button></li>`;
-  const teamsHere = { request: ways.teams, question: asks.teams }[tab] || data.teams;
+  const teamsHere = { request: ways.teams, question: asks.teams, handoffs: gives.teams }[tab] || data.teams;
   return `
     <div class="flows-grid">
       <nav class="flows-who" aria-label="Whose path">
@@ -350,7 +412,7 @@ function shell(here, inner, label) {
     </div>`;
 }
 
-const TABS = { task: taskTab, request: requestTab, question: questionTab };
+const TABS = { task: taskTab, request: requestTab, question: questionTab, handoffs: handoffsTab };
 
 function draw() {
   if (!data) return;
@@ -363,6 +425,11 @@ function draw() {
 
 // ------------------------------------------------------------------ doing things
 function save() {
+  if (tab === "handoffs") {
+    const here = teamGives();
+    const path = here ? `/office/admin/teams/${here.id}/handoffs` : "/office/admin/handoffs/default";
+    return change(path, draft, () => (here ? `Who hands ${here.team} work is saved.` : "The workspace default is saved."));
+  }
   if (tab === "question") {
     const here = teamAsks();
     const path = here ? `/office/admin/teams/${here.id}/asking` : "/office/admin/asking/default";
@@ -408,7 +475,8 @@ const ACTS = {
     draw();
   },
   save,
-  follow: () => change(`/office/admin/teams/${team().id}/${{ request: "intake", question: "asking" }[tab] || "flow"}`, { path: null },
+  follow: () => change(`/office/admin/teams/${team().id}/${{ request: "intake", question: "asking", handoffs: "handoffs" }[tab] || "flow"}`,
+    tab === "handoffs" ? { lead_gives_to: null } : { path: null },
     () => `${team().team} follows the workspace default again.`),
   someone: () => {
     fresh += 1;
@@ -419,6 +487,14 @@ const ACTS = {
   bring: (_, button) => {
     draft.splice(draft.length - 1, 0, { id: button.dataset.kind, kind: button.dataset.kind, role: "", on: true, answers: ["anything"] });
     edited();
+  },
+  goto: (_, button) => {
+    if (dirty && !confirm("Leave without saving your changes?")) return;
+    tab = button.dataset.tab;
+    draft = clone(saved());
+    dirty = false;
+    note("");
+    draw();
   },
   advise: () => {
     fresh += 1;
@@ -480,6 +556,19 @@ body.addEventListener("change", (event) => {
     const value = to.value === "captain" ? "captain" : Number(to.value);
     return change("/office/admin/intake/default", { receiver: value }, () =>
       (value === "captain" ? "Your requests go to the Captain." : "Your requests go straight to that team's Lead."));
+  }
+  const give = event.target.closest("[data-gives]");
+  if (give) {
+    const name = give.dataset.gives;
+    const every = name === "captain_briefs" ? "every" : "anyone";
+    const value = name === "captain_briefs" && give.dataset.value !== "every" ? Number(give.dataset.value) : give.dataset.value;
+    let chosen = draft[name] === every || (Array.isArray(draft[name]) && draft[name].includes(every)) ? [] : [...(draft[name] || [])];
+    if (value === every) draft[name] = give.checked ? (name === "captain_briefs" ? "every" : ["anyone"]) : [];
+    else {
+      chosen = give.checked ? [...chosen, value] : chosen.filter((one) => one !== value);
+      draft[name] = chosen;
+    }
+    return edited();
   }
   const answer = event.target.closest("[data-answer]");
   if (answer) {

@@ -7,7 +7,7 @@ from typing import TypeVar
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import intake, machine
+from workforce import handoffs, intake, machine
 from workforce.agents.prompts import advise_prompt, captain_plan_prompt, lead_plan_prompt
 from workforce.agents.protocol import Advice, CaptainPlan, LeadPlan, PlannedTask
 from workforce.board.service import Board
@@ -156,6 +156,11 @@ class Planning:
                     team = session.exec(select(Team).where(Team.name == assignment.team)).first()
                     if team is None or team.id is None or team.retired:
                         raise PlanningError(f"The Captain named an unknown team: {assignment.team}")
+                    if not handoffs.may_brief(session, team):
+                        raise PlanningError(
+                            f"The Captain may not give requests to {assignment.team}; this "
+                            "workspace's flows leave it out"
+                        )
                     if team.person_id != directive.person_id:
                         # A Captain commands only the teams of the person it answers to.
                         raise PlanningError(
@@ -369,6 +374,12 @@ def _worker_named(session: Session, team_id: int, name: str) -> Agent:
         )
     agent = workers[0]
     role = session.get_one(Role, agent.role_id)
+    allowed = handoffs.lead_gives_to(session, session.get_one(Team, team_id))
+    if allowed is not None and role.name not in allowed:
+        raise PlanningError(
+            f"The Lead assigned a task to {format_label(agent, role)}, but this team's Lead "
+            f"gives tasks only to: {', '.join(allowed)}"
+        )
     if role.can_review:
         raise PlanningError(
             f"The Lead assigned a task to {format_label(agent, role)}, who only reviews. "
@@ -383,7 +394,7 @@ def _describe_teams(session: Session, person_id: int | None = None) -> str:
     lines = []
     for team in active_teams(session):
         assert team.id is not None
-        if team.person_id != person_id:
+        if team.person_id != person_id or not handoffs.may_brief(session, team):
             continue
         project = session.get_one(Project, team.project_id)
         lead = chain.lead_of(team.id)

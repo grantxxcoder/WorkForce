@@ -93,6 +93,14 @@ class IntakeChange(BaseModel):
     receiver: str | int | None = None
 
 
+class HandoffChange(BaseModel):
+    """Which teams the Captain gives requests to ("every" or ids), and which roles a Lead
+    gives tasks to (["anyone"] or role names; None for a team: its workspace's)."""
+
+    captain_briefs: list[int] | str | None = None
+    lead_gives_to: list[str] | None = None
+
+
 class FlowPath(BaseModel):
     """A path, step by step (see ``flow``). None for a team: follow the workspace's."""
 

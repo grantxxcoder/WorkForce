@@ -18,6 +18,7 @@ from workforce import (
     deletion,
     engagement,
     flow,
+    handoffs,
     intake,
     looks,
     machine,
@@ -35,6 +36,7 @@ from workforce.api.schemas import (
     BoardView,
     BriefCreate,
     FlowPath,
+    HandoffChange,
     InboxView,
     IntakeChange,
     Joining,
@@ -659,6 +661,32 @@ def create_app(
     def set_team_asking(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
         team = asking.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
         return asking.describe(session, team)
+
+    @app.get("/office/handoffs")
+    def handoff_lists(session: SessionDep, me: Who) -> dict[str, Any]:
+        """Who hands work to whom in this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        workers = session.exec(
+            select(Role.name).join(Agent, col(Agent.role_id) == col(Role.id))
+            .where(Agent.kind == AgentKind.WORKER, col(Role.can_review).is_(False))
+        ).all()  # fmt: skip
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            **handoffs.workspace_lists(session, me),
+            "teams": [handoffs.describe(session, team) for team in found],
+            "roles": sorted(set(workers)),
+        }
+
+    @app.post(_ADMIN + "/handoffs/default")
+    def set_default_handoffs(body: HandoffChange, session: SessionDep, me: Who) -> dict[str, Any]:
+        return handoffs.set_workspace(
+            session, me, captain_briefs=body.captain_briefs, lead_gives_to=body.lead_gives_to
+        )
+
+    @app.post(_ADMIN + "/teams/{team_id}/handoffs")
+    def set_team_handoffs(team_id: int, body: HandoffChange, session: SessionDep) -> dict[str, Any]:
+        team = handoffs.set_team(session, pk(team_or_404(session, team_id)), body.lead_gives_to)
+        return handoffs.describe(session, team)
 
     @app.get("/office/teams/{team_id}/flow")
     def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:
