@@ -8,11 +8,13 @@ project whose dependencies were never installed, a team with nobody to lead it.
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlmodel import Session, col, select
 
 from workforce import workspaces
 from workforce.agents.policy import RUN_TOOL
+from workforce.flow import KINDS, team_path
 from workforce.models import (
     Agent,
     AgentKind,
@@ -107,7 +109,9 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
                     "faster, or raise WORKFORCE_CHECK_TIMEOUT_SECONDS in workforce.env",
                 )
         for team in on_it:
-            _team(check, team.name, [a for a in agents if a.team_id == team.id], roles)
+            members = [a for a in agents if a.team_id == team.id]
+            _team(check, team.name, members, roles)
+            _path_roles(check, team.name, team_path(session, team), members, roles)
         if on_it:
             ids = {team.id for team in on_it}
             _cover(check, project, [a for a in agents if a.team_id in ids], roles)
@@ -202,6 +206,25 @@ def _team(check: Check, name: str, members: list[Agent], roles: dict[int | None,
     builders = [a for a in workers if not roles[a.role_id].can_review]
     fix = "Add a worker (an engineer or a documenter) to this team"
     check(bool(builders), f"{name}: has someone who can take tasks", fix)
+
+
+def _path_roles(
+    check: Check,
+    name: str,
+    path: list[dict[str, Any]],
+    members: list[Agent],
+    roles: dict[int | None, Role],
+) -> None:
+    """A step that asks for a role nobody on the team holds can never be done."""
+    held = {roles[a.role_id].name for a in members}
+    for step in path:
+        if step["kind"] in KINDS and step["role"] not in held:
+            fix = f"Add an agent with the {step['role']} role to this team, or change its path"
+            what = (
+                f"Team {name}: step '{step['id']}' needs a {step['role']}, "
+                "but nobody on the team has that role"
+            )
+            check(False, what, fix)
 
 
 def _cover(
