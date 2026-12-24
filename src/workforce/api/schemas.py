@@ -85,6 +85,14 @@ class RoleLook(BaseModel):
     look: dict[str, Any] = Field(default_factory=dict)
 
 
+class IntakeChange(BaseModel):
+    """A workspace's default way in, who receives its requests ("captain" or a team id),
+    or both."""
+
+    path: list[dict[str, Any]] | None = None
+    receiver: str | int | None = None
+
+
 class FlowPath(BaseModel):
     """A path, step by step (see ``flow``). None for a team: follow the workspace's."""
 

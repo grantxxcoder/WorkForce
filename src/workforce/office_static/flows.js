@@ -11,6 +11,7 @@ const escapeHtml = (text) =>
 
 let tab = "task";
 let data = null; // /office/flows
+let ways = null; // /office/intake: how a request comes in
 let picked = "default"; // "default" or a team's id, as text
 let draft = null; // the path as edited here, not yet saved
 let dirty = false;
@@ -31,7 +32,8 @@ function headers() {
 }
 
 async function load() {
-  data = await fetch("/office/flows", { cache: "no-store", headers: headers() }).then((reply) => reply.json());
+  const get = (path) => fetch(path, { cache: "no-store", headers: headers() }).then((reply) => reply.json());
+  [data, ways] = await Promise.all([get("/office/flows"), get("/office/intake")]);
   if (picked !== "default" && !data.teams.some((team) => String(team.id) === picked)) picked = "default";
   draft = clone(saved());
   dirty = false;
@@ -62,7 +64,11 @@ function note(text, bad = false) {
 // ------------------------------------------------------------------ what is being edited
 const clone = (rows) => JSON.parse(JSON.stringify(rows));
 const team = () => data.teams.find((one) => String(one.id) === picked) || null;
-const saved = () => (team() ? team().path : data.default);
+const teamWays = () => ways.teams.find((one) => String(one.id) === picked) || null;
+const saved = () => {
+  if (tab === "request") return teamWays() ? teamWays().path : ways.default;
+  return team() ? team().path : data.default;
+};
 const isOwn = (kind) => kind === "do" || kind === "check";
 
 function title(row) {
@@ -73,6 +79,7 @@ function title(row) {
 /** Keep the list one the server will take: what can only follow an own step, and where
  * failed work can go, are put right after every move. */
 function tidy() {
+  if (tab !== "task") return;
   draft.forEach((row, index) => {
     const above = draft[index - 1];
     if (row.with_above && !(above && isOwn(above.kind))) row.with_above = false;
@@ -90,7 +97,10 @@ function edited() {
 }
 
 function move(from, to) {
-  const last = draft.length - 2; // the work stays first, your sign-off last
+  // The first and last steps stay where they are. On the way in, those who look at a
+  // request stay before the Lead's plan.
+  const plan = draft.findIndex((row) => row.kind === "plan");
+  const last = tab === "request" ? plan - 1 : draft.length - 2;
   to = Math.max(1, Math.min(last, to));
   if (from === to || from < 1 || from > last) return;
   const [row] = draft.splice(from, 1);
@@ -165,8 +175,6 @@ function rowHtml(row, index) {
 
 function taskTab() {
   const here = team();
-  const who = (key, name, sub) => `
-    <li><button type="button" data-pick="${key}" aria-pressed="${key === picked}">${escapeHtml(name)}<span>${escapeHtml(sub)}</span></button></li>`;
   const tutorial = here && !draft.some((row) => row.role === "Documenter") ? `
     <div class="flows-tutorial">
       <p><b>Try it: a Documenter just before your sign-off</b></p>
@@ -177,39 +185,114 @@ function taskTab() {
       </ol>
       <button type="button" class="go" data-act="documenter">Set it up</button>
     </div>` : "";
-  const following = here && !here.own;
+  const full = draft.length - 4 >= data.max_steps ? "disabled" : "";
+  return shell(here, `
+    <p class="flows-small" style="margin:-4px 0 10px">Work already on its way finishes on the path it started on.</p>
+    ${tutorial}
+    <ol class="flow-path">${draft.map(rowHtml).join("")}</ol>
+    <div class="flow-add">
+      <button type="button" data-act="add" data-kind="do" ${full}>+ A step that does a part</button>
+      <button type="button" data-act="add" data-kind="check" ${full}>+ A step that checks it</button>
+    </div>`, "How a task travels");
+}
+
+// ------------------------------------------------------------------ how a request comes in
+function requestRow(row, index) {
+  const fixed = row.kind !== "advise";
+  const plan = draft.findIndex((step) => step.kind === "plan");
+  const conditions = (kinds) => `
+    <label>When <select data-field="when.if" data-index="${index}">${Object.entries(ways.conditions)
+      .filter(([key]) => kinds.includes(key)).map(([key, words]) =>
+        `<option value="${key}"${key === (row.when?.if || "always") ? " selected" : ""}>${escapeHtml(words)}</option>`).join("")}</select></label>
+    ${["mentions", "long", "many_tasks"].includes(row.when?.if) ? `<input type="${row.when.if === "mentions" ? "text" : "number"}"
+      data-field="when.value" data-index="${index}" value="${escapeHtml(row.when.value)}" aria-label="Which"
+      placeholder="${{ mentions: "login", long: "200", many_tasks: "3" }[row.when.if]}" style="width:${row.when.if === "mentions" ? 150 : 90}px">` : ""}`;
+  let fields = "";
+  if (row.kind === "arrives") fields = `<p class="flows-small">From the Captain, or straight from you.</p>`;
+  else if (row.kind === "plan") {
+    fields = `<div class="fields"><label>At most <input type="number" min="0" max="20" data-field="max_tasks" data-index="${index}"
+      value="${row.max_tasks || 0}" style="width:70px"> tasks (0: as many as it takes)</label></div>`;
+  } else if (row.kind === "approve") {
+    fields = `<div class="fields">
+      <label><input type="checkbox" data-field="on" data-index="${index}"${row.on ? " checked" : ""}> On</label>
+      ${row.on ? conditions(["always", "urgent", "mentions", "long", "many_tasks"]) : ""}</div>
+      ${row.on ? `<p class="flows-small">The tasks wait on the board until you say yes: in Notifications, or /plan-ok in chat.</p>` : ""}`;
+  } else if (row.kind === "assign") {
+    fields = `<div class="fields"><select data-field="how" data-index="${index}" aria-label="How tasks are handed out">${Object.entries(ways.assign).map(([key, words]) =>
+      `<option value="${key}"${key === row.how ? " selected" : ""}>${escapeHtml(words)}</option>`).join("")}</select></div>`;
+  } else {
+    fields = `
+      <div class="fields"><label>Who <select data-field="role" data-index="${index}">${ways.roles.map((name) =>
+        `<option${name === row.role ? " selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label></div>
+      <textarea data-field="does" data-index="${index}" maxlength="300" placeholder="What they look at, e.g. sketch the design and name the files"
+        aria-label="What they look at">${escapeHtml(row.does)}</textarea>
+      <div class="fields">${conditions(["always", "urgent", "mentions", "long"])}</div>`;
+  }
+  const title = row.kind === "advise" ? `${row.role || "Someone"} · ${ways.kinds.advise.charAt(0).toLowerCase()}${ways.kinds.advise.slice(1)}` : ways.core[row.kind];
+  return `
+    <li class="flow-row ${row.kind === "advise" ? "do" : "core"}${row.kind === "approve" && !row.on ? " off" : ""}" data-index="${index}"${fixed ? "" : " data-movable"}>
+      <span class="flow-grip${fixed ? " fixed" : ""}" aria-hidden="true">&#8942;&#8942;</span>
+      <span class="flow-num">${index + 1}</span>
+      <div class="flow-main"><span class="title">${escapeHtml(title)}</span>${fields}</div>
+      <div class="flow-moves">${fixed ? "" : `
+        <button type="button" data-act="up" data-index="${index}" aria-label="Earlier" ${index <= 1 ? "disabled" : ""}>&uarr;</button>
+        <button type="button" data-act="down" data-index="${index}" aria-label="Later" ${index >= plan - 1 ? "disabled" : ""}>&darr;</button>
+        <button type="button" class="danger" data-act="remove" data-index="${index}">Remove</button>`}
+      </div>
+    </li>`;
+}
+
+function requestTab() {
+  const here = teamWays();
+  const receiver = `
+    <div class="flows-tutorial" style="border-color: var(--edge)">
+      <label class="flows-small">Your requests go to
+        <select data-receiver aria-label="Who your requests go to">
+          <option value="captain"${ways.receiver === "captain" ? " selected" : ""}>The Captain, who splits them between teams</option>
+          ${ways.teams.map((one) => `<option value="${one.id}"${String(ways.receiver) === String(one.id) ? " selected" : ""}>Straight to ${escapeHtml(one.team)}'s Lead</option>`).join("")}
+        </select></label>
+      <p class="flows-small" style="margin-top:6px">Straight to a team skips the Captain, so rules for how agents work and the machine's share go through the menu instead.</p>
+    </div>`;
+  const advisers = draft.filter((row) => row.kind === "advise").length;
+  return shell(here, `
+    ${here ? "" : receiver}
+    <ol class="flow-path">${draft.map(requestRow).join("")}</ol>
+    <div class="flow-add">
+      <button type="button" data-act="advise" ${advisers >= ways.max_advisers ? "disabled" : ""}>+ Someone looks at it before the Lead plans</button>
+    </div>`, "How a request comes in");
+}
+
+/** The part every tab shares: whose path, the buttons to save it, and the list. */
+function shell(here, inner, label) {
+  const who = (key, name, sub) => `
+    <li><button type="button" data-pick="${key}" aria-pressed="${key === picked}">${escapeHtml(name)}<span>${escapeHtml(sub)}</span></button></li>`;
+  const teamsHere = tab === "request" ? ways.teams : data.teams;
   return `
     <div class="flows-grid">
       <nav class="flows-who" aria-label="Whose path">
         <ul>${who("default", "Workspace default", "teams follow it unless they have their own")}</ul>
         <p class="flows-small">Teams</p>
-        <ul>${data.teams.map((one) => who(String(one.id), one.team, one.own ? "its own path" : "follows the default")).join("") ||
+        <ul>${teamsHere.map((one) => who(String(one.id), one.team, one.own ? "its own" : "follows the default")).join("") ||
           "<li class='flows-small'>No teams in this workspace</li>"}</ul>
       </nav>
-      <section aria-label="How a task travels">
+      <section aria-label="${label}">
         <div class="flows-head">
           <h3>${here ? escapeHtml(here.team) : "Workspace default"}</h3>
           ${dirty ? `<span class="flows-dirty">Not saved</span>` : ""}
           <button type="button" data-act="undo" ${dirty ? "" : "disabled"}>Undo changes</button>
           <button type="button" class="go" data-act="save" ${dirty ? "" : "disabled"}>Save</button>
         </div>
-        <p class="flows-small" style="margin-bottom:10px">${following
-          ? "Follows the workspace default. Change anything and save, and this team gets its own path."
+        <p class="flows-small" style="margin-bottom:10px">${here && !here.own
+          ? "Follows the workspace default. Change anything and save, and this team gets its own."
           : here
-          ? `Its own path. <button type="button" data-act="follow">Follow the workspace default again</button>`
-          : "Every team in this workspace follows this, unless it has its own."}
-          Work already on its way finishes on the path it started on.</p>
-        ${tutorial}
-        <ol class="flow-path">${draft.map(rowHtml).join("")}</ol>
-        <div class="flow-add">
-          <button type="button" data-act="add" data-kind="do" ${draft.length - 4 >= data.max_steps ? "disabled" : ""}>+ A step that does a part</button>
-          <button type="button" data-act="add" data-kind="check" ${draft.length - 4 >= data.max_steps ? "disabled" : ""}>+ A step that checks it</button>
-        </div>
+          ? `Its own. <button type="button" data-act="follow">Follow the workspace default again</button>`
+          : "Every team in this workspace follows this, unless it has its own."}</p>
+        ${inner}
       </section>
     </div>`;
 }
 
-const TABS = { task: taskTab };
+const TABS = { task: taskTab, request: requestTab };
 
 function draw() {
   if (!data) return;
@@ -222,6 +305,12 @@ function draw() {
 
 // ------------------------------------------------------------------ doing things
 function save() {
+  if (tab === "request") {
+    const here = teamWays();
+    const path = here ? `/office/admin/teams/${here.id}/intake` : "/office/admin/intake/default";
+    return change(path, { path: draft }, () =>
+      (here ? `How a request comes in to ${here.team} is saved.` : "The workspace default is saved."));
+  }
   const here = team();
   const path = here ? `/office/admin/teams/${here.id}/flow` : "/office/admin/flows/default";
   change(path, { path: draft }, () => (here ? `${here.team}'s path saved. New work follows it.` : "The workspace default is saved."));
@@ -255,7 +344,18 @@ const ACTS = {
     draw();
   },
   save,
-  follow: () => change(`/office/admin/teams/${team().id}/flow`, { path: null }, () => `${team().team} follows the workspace default again.`),
+  follow: () => change(`/office/admin/teams/${team().id}/${tab === "request" ? "intake" : "flow"}`, { path: null },
+    () => `${team().team} follows the workspace default again.`),
+  advise: () => {
+    fresh += 1;
+    const plan = draft.findIndex((row) => row.kind === "plan");
+    const architect = ways.roles.includes("Architect") ? "Architect" : ways.roles.find((name) => name !== "Captain");
+    draft.splice(plan, 0, {
+      id: `look-${Date.now() % 100000}-${fresh}`, kind: "advise", role: architect || "",
+      does: "", when: { if: "always", value: "" },
+    });
+    edited();
+  },
   documenter: () => {
     const here = team();
     change(`/office/admin/teams/${here.id}/flow/documenter`, {}, (reply) =>
@@ -285,7 +385,7 @@ function setField(target) {
   if (field.startsWith("when.")) {
     row.when = { ...(row.when || { if: "always", value: "" }), [field.slice(5)]: value };
     if (field === "when.if") row.when.value = "";
-  } else row[field] = value;
+  } else row[field] = field === "max_tasks" ? Number(value) || 0 : value;
   if (field === "kind") row.on_fail = value === "check" ? "work" : undefined;
 }
 
@@ -301,6 +401,12 @@ body.addEventListener("input", (event) => {
   }
 });
 body.addEventListener("change", (event) => {
+  const to = event.target.closest("[data-receiver]");
+  if (to) {
+    const value = to.value === "captain" ? "captain" : Number(to.value);
+    return change("/office/admin/intake/default", { receiver: value }, () =>
+      (value === "captain" ? "Your requests go to the Captain." : "Your requests go straight to that team's Lead."));
+  }
   const target = event.target.closest("[data-field]");
   if (!target) return;
   setField(target);
@@ -356,7 +462,10 @@ body.addEventListener("dragend", () => {
 tabs.addEventListener("click", (event) => {
   const button = event.target.closest("[data-show]");
   if (!button) return;
+  if (dirty && !confirm("Leave without saving your changes?")) return;
   tab = button.dataset.show;
+  draft = clone(saved());
+  dirty = false;
   note("");
   draw();
 });

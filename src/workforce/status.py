@@ -65,6 +65,7 @@ def status_report(session: Session, person_id: int | None = None) -> str:
         + len(inbox.blocked)
         + len(inbox.failed_directives)
         + len(inbox.failed_briefs)
+        + len(inbox.plans_waiting)
     )
     lines.append(f"\nWaiting on the owner: {waiting} item(s).")
     return "\n".join(lines).strip()

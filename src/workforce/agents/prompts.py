@@ -347,6 +347,16 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
     )
 
 
+def advise_prompt(request: str, does: str, team: str) -> str:
+    """Someone looks at a request before the team's Lead plans it."""
+    return _join(
+        f"A request has reached the team {team}, and its Lead will plan it into tasks:\n{request}",
+        f"Before that, your part, as the team's flow describes it:\n{does}",
+        "Read what you need in the repository. Change nothing. Write what the Lead should "
+        "know or decide before planning; the Lead plans, not you.",
+    )
+
+
 def lead_plan_prompt(
     brief: str,
     roster: str,

@@ -30,9 +30,10 @@ from workforce.models import (
 from workforce.owner import OwnerDesk
 from workforce.packages import service as packages
 
-QUESTION, PACKAGE, SIGNOFF, BLOCKED, FAILED_REQUEST, FAILED_BRIEF, TRAINING = (
+QUESTION, PACKAGE, PLAN, SIGNOFF, BLOCKED, FAILED_REQUEST, FAILED_BRIEF, TRAINING = (
     "question",
     "package",
+    "plan",
     "signoff",
     "blocked",
     "failed_request",
@@ -43,6 +44,7 @@ QUESTION, PACKAGE, SIGNOFF, BLOCKED, FAILED_REQUEST, FAILED_BRIEF, TRAINING = (
 KINDS = {
     QUESTION: "Questions",
     PACKAGE: "Packages",
+    PLAN: "Plans waiting for your yes",
     SIGNOFF: "To sign off",
     BLOCKED: "Blocked",
     FAILED_REQUEST: "Requests that could not be planned",
@@ -79,6 +81,26 @@ def waiting(session: Session, person_id: int | None = None) -> list[dict[str, An
             item["facts"] = package.facts
         items.append(item)
 
+    owner = OwnerDesk(session, person_id)
+    for brief in desk.plans_waiting:
+        tasks = owner.plan_tasks(pk(brief))
+        items.append(
+            _item(
+                PLAN,
+                pk(brief),
+                title=_short(brief.text, 120),
+                who=projects.team(brief.team_id),
+                about=f"brief #{brief.id}: {len(tasks)} task(s)",
+                why="\n".join(
+                    f"- {task.title} ({agent_label(session, task.assignee_id)})"
+                    if task.assignee_id
+                    else f"- {task.title}"
+                    for task in tasks
+                ),
+                project=projects.of_team(brief.team_id),
+                at=brief.created_at,
+            )
+        )
     for task in desk.awaiting_signoff:
         items.append(
             _item(

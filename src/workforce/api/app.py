@@ -17,6 +17,7 @@ from workforce import (
     deletion,
     engagement,
     flow,
+    intake,
     looks,
     machine,
     people,
@@ -34,6 +35,7 @@ from workforce.api.schemas import (
     BriefCreate,
     FlowPath,
     InboxView,
+    IntakeChange,
     Joining,
     JoiningCheck,
     Mistake,
@@ -96,7 +98,7 @@ _THEIR_OWN = re.compile(
     r"/directives|/briefs|/questions/\d+/answer|/tasks/\d+/(request-changes|retry|cancel)"
     r"|/office/join(/check)?"
     r"|/office/admin/(unlock|tasks/\d+/approve|requests/\d+/(replan|withdraw)"
-    r"|briefs/\d+/replan|packages/\d+/(approve|reject))"
+    r"|briefs/\d+/(replan|plan-ok|plan-redo)|packages/\d+/(approve|reject))"
 )
 _OFFICE_PASSWORD = "That is the office password, which is the host's. Choose another."
 _NO_PASSWORD = (
@@ -604,6 +606,34 @@ def create_app(
             "max_steps": flow.MAX_STEPS,
         }
 
+    @app.get("/office/intake")
+    def intakes(session: SessionDep, me: Who) -> dict[str, Any]:
+        """How requests come in to this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        to = intake.receiver(session, me)
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            "receiver": to,
+            "default": intake.workspace_path(session, me),
+            "teams": [intake.describe(session, team) for team in found],
+            "core": intake.CORE,
+            "kinds": intake.KINDS,
+            "conditions": intake.CONDITIONS,
+            "assign": intake.ASSIGN_HOW,
+            "roles": sorted(role.name for role in session.exec(select(Role))),
+            "max_advisers": intake.MAX_ADVISERS,
+        }
+
+    @app.post(_ADMIN + "/intake/default")
+    def set_default_intake(body: IntakeChange, session: SessionDep, me: Who) -> dict[str, Any]:
+        """The default way requests come in, and who receives them (Captain or a team)."""
+        return intake.set_workspace(session, me, path=body.path, to=body.receiver)
+
+    @app.post(_ADMIN + "/teams/{team_id}/intake")
+    def set_team_intake(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
+        team = intake.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        return intake.describe(session, team)
+
     @app.get("/office/teams/{team_id}/flow")
     def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:
         return flow.describe(session, team_or_404(session, team_id))
@@ -781,6 +811,14 @@ def create_app(
         desk = OwnerDesk(session, me)
         row = desk.replan(request_id) if what == "replan" else desk.withdraw(request_id)
         return {"request": pk(row)}
+
+    @app.post(_ADMIN + "/briefs/{brief_id}/plan-ok")
+    def approve_plan(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"tasks": len(OwnerDesk(session, me).approve_plan(brief_id))}
+
+    @app.post(_ADMIN + "/briefs/{brief_id}/plan-redo")
+    def redo_plan(brief_id: int, body: Text, session: SessionDep, me: Who) -> dict[str, int]:
+        return {"brief": pk(OwnerDesk(session, me).redo_plan(brief_id, body.text))}
 
     @app.post(_ADMIN + "/briefs/{brief_id}/replan")
     def replan_brief(brief_id: int, session: SessionDep, me: Who) -> dict[str, int]:

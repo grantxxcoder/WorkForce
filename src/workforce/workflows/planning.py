@@ -7,9 +7,9 @@ from typing import TypeVar
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from workforce import machine
-from workforce.agents.prompts import captain_plan_prompt, lead_plan_prompt
-from workforce.agents.protocol import CaptainPlan, LeadPlan, PlannedTask
+from workforce import intake, machine
+from workforce.agents.prompts import advise_prompt, captain_plan_prompt, lead_plan_prompt
+from workforce.agents.protocol import Advice, CaptainPlan, LeadPlan, PlannedTask
 from workforce.board.service import Board
 from workforce.chain import ChainOfCommand
 from workforce.db import session_scope
@@ -94,6 +94,23 @@ class Planning:
                 return
             chain = ChainOfCommand(session)
             whose = directive.person_id
+            straight = intake.receiver(session, whose)
+            if straight != intake.CAPTAIN:
+                # This workspace sends its requests straight to one team's Lead.
+                straight_to = session.get_one(Team, straight)
+                session.add(
+                    Brief(
+                        directive_id=directive_id,
+                        team_id=pk(straight_to),
+                        text=directive.text,
+                        created_by="you",
+                        urgent=directive.urgent,
+                    )
+                )
+                directive.status = PlanStatus.PLANNED
+                directive.detail = f"Sent straight to {straight_to.name}"
+                session.add(directive)
+                return
             captain = chain.captain(whose)
             if captain is None or captain.id is None:
                 raise PlanningError("There is no Captain to plan this")
@@ -167,7 +184,13 @@ class Planning:
             self._fail(Brief, brief_id, exc)
 
     def _plan_brief(self, brief_id: int) -> None:
-        refused = ""
+        with session_scope(self._engine) as session:
+            brief = session.get_one(Brief, brief_id)
+            if brief.status is not PlanStatus.OPEN:
+                return
+            feedback = brief.feedback
+        self._gather_advice(brief_id)
+        refused = f"You sent it back. The owner said: {feedback}" if feedback else ""
         for attempt in range(1 + REPLANS):
             try:
                 return self._plan_brief_once(brief_id, refused)
@@ -187,8 +210,20 @@ class Planning:
             if lead is None or lead.id is None:
                 raise PlanningError("The team has no Lead to plan this")
             actor = load_actor(session, lead.id)
+            team = session.get_one(Team, brief.team_id)
+            path = intake.team_path(session, team)
+            most = int(intake.row(path, intake.PLAN).get("max_tasks") or 0)
+            asked = "\n\n".join(
+                part
+                for part in (
+                    brief.text,
+                    intake.notes_for_lead(brief),
+                    f"Plan at most {most} task{'s' if most != 1 else ''}." if most else "",
+                )
+                if part
+            )
             prompt = lead_plan_prompt(
-                brief.text,
+                asked,
                 _describe_roster(session, brief.team_id),
                 _describe_open_tasks(session, brief.team_id),
                 chain.clarifications(brief_id=brief_id),
@@ -206,9 +241,17 @@ class Planning:
                 brief.status = PlanStatus.PLANNED
                 brief.detail = f"Nothing to do: {plan.reason}"
             else:
+                if most and len(plan.tasks) > most:
+                    raise PlanningError(
+                        f"The plan has {len(plan.tasks)} tasks; this team plans at most {most}"
+                    )
                 board = Board(session)
+                least_busy = intake.row(path, intake.ASSIGN).get("how") == "least_busy"
+                waits = intake.wants_approval(path, brief, len(plan.tasks))
+                made = []
                 for planned in plan.tasks:
-                    for title, description, part in _shares(session, brief.team_id, planned):
+                    shares = _shares(session, brief.team_id, planned, least_busy=least_busy)
+                    for title, description, part in shares:
                         task = board.create_task(
                             team_id=brief.team_id,
                             title=title,
@@ -219,9 +262,59 @@ class Planning:
                             files=part.files,
                         )
                         board.assign(pk(task), pk(part.agent), actor=actor.label)
-                        board.transition(pk(task), TaskStatus.READY, actor=actor.label)
-                brief.status = PlanStatus.PLANNED
+                        made.append(task)
+                        if not waits:
+                            board.transition(pk(task), TaskStatus.READY, actor=actor.label)
+                brief.feedback = ""
+                if waits:
+                    # The team's flow says the owner sees the plan before any work starts.
+                    brief.status = PlanStatus.AWAITING_APPROVAL
+                    brief.detail = f"{len(made)} task(s) wait for your yes"
+                    session.add(
+                        Notification(
+                            dedupe_key=f"plan:{brief_id}:{len(made)}",
+                            text=f"{team.name} planned brief #{brief_id} into {len(made)} "
+                            "task(s), waiting for your yes: "
+                            + "; ".join(task.title for task in made)
+                            + f". Approve with /plan-ok {brief_id} or change it with "
+                            f"/plan-redo {brief_id} <what to change>.",
+                            person_id=team.person_id,
+                        )
+                    )
+                else:
+                    brief.status = PlanStatus.PLANNED
             session.add(brief)
+
+    def _gather_advice(self, brief_id: int) -> None:
+        """Those the team's flow names look at the request before its Lead plans it. Each
+        is asked once; what they said is kept with the brief."""
+        with session_scope(self._engine) as session:
+            brief = session.get_one(Brief, brief_id)
+            team = session.get_one(Team, brief.team_id)
+            asked = {note.get("step") for note in brief.notes or []}
+            todo = []
+            for step in intake.advisers(intake.team_path(session, team)):
+                if step["id"] in asked or not intake.holds(step, brief):
+                    continue
+                who = intake.adviser_for(session, team.id or 0, step["role"])
+                if who is None:
+                    continue  # nobody has the role: the Lead plans without it
+                prompt = advise_prompt(brief.text, step["does"], team.name)
+                todo.append((step, load_actor(session, pk(who)), prompt))
+        for step, actor, prompt in todo:
+            try:
+                said = self._staff.consult(
+                    actor, prompt, Advice, about=f"brief:{brief_id}"
+                ).require()
+                text = said.advice.strip()
+            except Exception as exc:  # one adviser failing does not stop the plan
+                log.warning("Advice on brief %s failed", brief_id, exc_info=True)
+                text = f"(could not look at it: {type(exc).__name__})"
+            with session_scope(self._engine) as session:
+                brief = session.get_one(Brief, brief_id)
+                note = {"step": step["id"], "role": step["role"], "text": text}
+                brief.notes = [*(brief.notes or []), note]
+                session.add(brief)
 
     # --- shared -----------------------------------------------------------------------
 
@@ -238,7 +331,9 @@ def _open(session: Session, model: type[P]) -> list[P]:
     return list(session.exec(query))
 
 
-def _shares(session: Session, team_id: int, planned: PlannedTask) -> list[tuple[str, str, Part]]:
+def _shares(
+    session: Session, team_id: int, planned: PlannedTask, *, least_busy: bool = False
+) -> list[tuple[str, str, Part]]:
     """A planned task as (title, description, whose) for each person it goes to.
 
     With files named, code decides who; the Lead's choice is kept when that person may
@@ -249,7 +344,8 @@ def _shares(session: Session, team_id: int, planned: PlannedTask) -> list[tuple[
             raise PlanningError(f"The task {planned.title!r} names neither files nor a person")
         agent = _worker_named(session, team_id, planned.assignee)
         return [(planned.title, planned.description, Part(agent, ()))]
-    preferred = _worker_named(session, team_id, planned.assignee) if planned.assignee else None
+    named = planned.assignee and not least_busy  # least busy: code picks, by load
+    preferred = _worker_named(session, team_id, planned.assignee) if named else None
     parts = route(session, team_id, planned.files, preferred)
     if len(parts) == 1:
         return [(planned.title, planned.description, parts[0])]

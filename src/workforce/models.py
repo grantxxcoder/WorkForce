@@ -58,6 +58,7 @@ class PlanStatus(StrEnum):
 
     OPEN = "open"
     CLARIFYING = "clarifying"
+    AWAITING_APPROVAL = "awaiting_approval"  # a brief's plan waits for the owner's yes
     PLANNED = "planned"
     FAILED = "failed"
 
@@ -115,6 +116,8 @@ class Team(SQLModel, table=True):
     max_agents: int = 5
     # The team's own path for its work (see ``flow``); empty: it follows its workspace's.
     flow: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own way a request comes in (see ``intake``); empty: its workspace's.
+    intake: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
     paused: bool = False  # a paused team starts no new work; running jobs finish
     retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view
@@ -234,6 +237,9 @@ class Brief(SQLModel, table=True):
     detail: str = ""
     urgent: bool = False  # an error report: starts before other waiting work
     created_by: str
+    # What those who looked at it before the Lead planned it said: [{role, text}].
+    notes: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+    feedback: str = ""  # why the owner sent the Lead's last plan back
     created_at: datetime = Field(default_factory=utcnow)
 
 

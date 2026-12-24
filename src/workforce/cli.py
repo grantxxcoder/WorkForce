@@ -294,6 +294,8 @@ def inbox() -> None:
             typer.echo(f"[failed request {directive.id}] {directive.detail}")
         for brief in items.failed_briefs:
             typer.echo(f"[failed brief {brief.id}] {brief.detail}")
+        for brief in items.plans_waiting:
+            typer.echo(f"[plan for brief {brief.id} waits for your yes] {brief.detail}")
         for line in stuck:
             typer.echo(line)
 

@@ -364,6 +364,9 @@ def test_an_older_database_charges_earlier_runs_to_their_agents_workspace(engine
         for column in ("step_of", "step", "steps_done", "step_target", "path", "steps_running"):
             connection.exec_driver_sql(f"ALTER TABLE task DROP COLUMN {column}")
         connection.exec_driver_sql("ALTER TABLE team DROP COLUMN flow")
+        connection.exec_driver_sql("ALTER TABLE team DROP COLUMN intake")
+        connection.exec_driver_sql("ALTER TABLE brief DROP COLUMN notes")
+        connection.exec_driver_sql("ALTER TABLE brief DROP COLUMN feedback")
         connection.exec_driver_sql("PRAGMA user_version = 32")
         connection.commit()
     init_db(engine)
