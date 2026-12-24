@@ -21,6 +21,7 @@ from workforce.models import (
     Person,
     Project,
     Role,
+    Setting,
     Task,
     TaskStatus,
     Team,
@@ -126,6 +127,16 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         if team is not None:
             team.retired = bool(row["retired"])
             session.add(team)
+    for row in data.get("workspace_settings", []):
+        # A workspace's own defaults (its flows), kept by the workspace's name.
+        whose: int | None = None
+        if row.get("person"):
+            person = session.exec(select(Person).where(Person.name == row["person"])).first()
+            if person is None:
+                continue
+            whose = None if person.host else person.id
+        key = f"{row['prefix']}:{whose if whose is not None else 'main'}"
+        session.merge(Setting(key=key, value=row["value"]))
     for row in data.get("team_flows", []):
         team = team_keyed(session, row["name"])
         if team is not None:
@@ -373,6 +384,19 @@ def set_team_size(session: Session, overlay: Overlay, team_id: int, size: int) -
     session.add(team)
     overlay.add("team_sizes", {"name": key_of(team), "max_agents": size})
     return team
+
+
+def remember_setting(
+    overlay: Overlay, session: Session, prefix: str, workspace_id: int | None, value: str
+) -> None:
+    """A workspace's default (such as its task path), kept with the office's changes so a
+    reset and re-seed brings it back for the teams that follow it."""
+    person = session.get(Person, workspace_id) if workspace_id is not None else None
+    name = person.name if person is not None else ""
+    overlay.add(
+        "workspace_settings",
+        {"name": f"{prefix}|{name}", "prefix": prefix, "person": name, "value": value},
+    )
 
 
 def remember_flow(overlay: Overlay, team: Team) -> None:
