@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from tests.conftest import git
 from workforce.doctor import NOT_FROM_HERE, Probes, examine, report
-from workforce.models import Brief, PlanStatus, Project, RunJob, RunStatus, Task, TaskStatus
+from workforce.models import Brief, PlanStatus, Project, RunJob, RunStatus, Task, TaskStatus, Team
 from workforce.sandbox.setup import STAMP, deps_home, fingerprint
 from workforce.workspace.git import GitWorkspace
 
@@ -182,6 +182,35 @@ def test_what_is_not_a_fault_is_not_reported_as_one(engine, ids, tmp_path):
     assert f"OK    Task {waiting.id} is waiting, not stuck: Waiting for the run" in said
     assert "OK    The sandbox: not checked from this container. Run it there: docker" in said
     assert not any("sandbox" in what or "Task" in what for what in wrong(findings))
+
+
+def _step(role: str, kind: str = "do") -> dict:
+    return {"id": f"{kind}-{role}", "kind": kind, "role": role, "does": "x"}
+
+
+def test_a_path_step_for_a_role_nobody_on_the_team_has_is_warned_about(engine, ids, tmp_path):
+    with Session(engine) as session:
+        team = session.get_one(Team, ids.alpha)
+        team.flow = [_step("Engineer"), _step("Designer", "check")]
+        session.add(team)
+        session.flush()
+        findings = examine(session, probes(tmp_path))
+    said = [what for what in wrong(findings) if "needs a" in what]
+    assert said == [
+        "Team Alpha: step 'check-Designer' needs a Designer, but nobody on the team has that role"
+    ]
+    fix = next(f.fix for f in findings if "needs a" in f.what)
+    assert "Add an agent with the Designer role" in fix
+
+
+def test_a_path_whose_roles_are_all_held_gives_no_such_warning(engine, ids, tmp_path):
+    with Session(engine) as session:
+        team = session.get_one(Team, ids.alpha)
+        team.flow = [_step("Engineer"), _step("QA", "check")]
+        session.add(team)
+        session.flush()
+        findings = examine(session, probes(tmp_path))
+    assert not any("needs a" in what for what in wrong(findings))
 
 
 def test_a_check_that_cannot_finish_in_time_is_named(engine, ids, tmp_path):
