@@ -104,6 +104,18 @@ _THEIR_OWN = re.compile(
     r"|/office/admin/(unlock|tasks/\d+/approve|requests/\d+/(replan|withdraw)"
     r"|briefs/\d+/(replan|plan-ok|plan-redo)|packages/\d+/(approve|reject))"
 )
+
+
+def _same_workspace(wanted: str | None, me: int | None) -> None:
+    """A workspace's default is changed only in the workspace it was read from: a draft
+    made in one is never saved into another the office switched to meanwhile."""
+    if wanted is not None and wanted != ("" if me is None else str(me)):
+        raise BoardError(
+            "You switched workspace after opening this, so nothing was saved. It has been "
+            "loaded again for the workspace you are in now."
+        )
+
+
 _OFFICE_PASSWORD = "That is the office password, which is the host's. Choose another."
 _NO_PASSWORD = (
     "Changing things from the office needs a password. Add WORKFORCE_OFFICE_PASSWORD=... to "
@@ -501,6 +513,12 @@ def create_app(
                     "workspace": workspaces.describe(session, t.person_id)["name"]
                     if t.person_id is None or t.person_id in workspace_ids
                     else None,
+                    # For switching to the team's workspace: "" is the main one.
+                    "workspace_id": ""
+                    if t.person_id is None
+                    else str(t.person_id)
+                    if t.person_id in workspace_ids
+                    else None,
                     "people": members.get(t.id, []),
                 }
                 for t in session.exec(select(Team).order_by(col(Team.id)))
@@ -631,7 +649,10 @@ def create_app(
     @app.post(_ADMIN + "/intake/default")
     def set_default_intake(body: IntakeChange, session: SessionDep, me: Who) -> dict[str, Any]:
         """The default way requests come in, and who receives them (Captain or a team)."""
-        return intake.set_workspace(session, me, path=body.path, to=body.receiver)
+        _same_workspace(body.for_workspace, me)
+        stored = intake.set_workspace(session, me, path=body.path, to=body.receiver)
+        staffing.remember_setting(saved, session, "intake", me, json.dumps(stored))
+        return stored
 
     @app.post(_ADMIN + "/teams/{team_id}/intake")
     def set_team_intake(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
@@ -656,7 +677,10 @@ def create_app(
 
     @app.post(_ADMIN + "/asking/default")
     def set_default_asking(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
-        return {"path": asking.set_workspace_path(session, me, body.path or [])}
+        _same_workspace(body.for_workspace, me)
+        path = asking.set_workspace_path(session, me, body.path or [])
+        staffing.remember_setting(saved, session, "asking", me, json.dumps(path))
+        return {"path": path}
 
     @app.post(_ADMIN + "/teams/{team_id}/asking")
     def set_team_asking(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
@@ -680,9 +704,12 @@ def create_app(
 
     @app.post(_ADMIN + "/handoffs/default")
     def set_default_handoffs(body: HandoffChange, session: SessionDep, me: Who) -> dict[str, Any]:
-        return handoffs.set_workspace(
+        _same_workspace(body.for_workspace, me)
+        lists = handoffs.set_workspace(
             session, me, captain_briefs=body.captain_briefs, lead_gives_to=body.lead_gives_to
         )
+        staffing.remember_setting(saved, session, "handoffs", me, json.dumps(lists))
+        return lists
 
     @app.post(_ADMIN + "/teams/{team_id}/handoffs")
     def set_team_handoffs(team_id: int, body: HandoffChange, session: SessionDep) -> dict[str, Any]:
@@ -696,6 +723,7 @@ def create_app(
     @app.post(_ADMIN + "/flows/default")
     def set_default_flow(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
         """The path this workspace's teams follow unless they have their own."""
+        _same_workspace(body.for_workspace, me)
         path = flow.set_workspace_path(session, me, body.path or [])
         staffing.remember_setting(saved, session, "flow", me, json.dumps(path))
         return {"path": path}

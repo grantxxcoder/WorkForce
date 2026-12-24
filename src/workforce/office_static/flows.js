@@ -1,7 +1,7 @@
 // Flows: how work travels through a workspace's teams, written as ordered lists. Each tab
 // is one kind of path; the list is edited here and saved in one go. The server checks it
 // (see flow.py) and says, in plain words, what is wrong if anything is.
-import { workspaceHeaders } from "./workspace.js";
+import { currentWorkspace, workspaceHeaders } from "./workspace.js";
 
 const view = document.getElementById("flows-view");
 const body = document.getElementById("flows-body");
@@ -19,6 +19,9 @@ let draft = null; // the path as edited here, not yet saved
 let dirty = false;
 let dragging = null; // the index of the step being dragged
 let fresh = 0; // for ids of new steps
+let revision = 0; // goes up with every edit, so a save that comes back late keeps newer edits
+let loads = 0; // the latest load: an answer to an earlier one is dropped
+let loadedFor = null; // the workspace the data was read for; null while loading
 
 // ------------------------------------------------------------------ talking to the server
 function password() {
@@ -33,29 +36,46 @@ function headers() {
   return { ...workspaceHeaders(), ...(password() ? { "X-Office-Password": password() } : {}) };
 }
 
-async function load() {
+/** Read every tab's data for the workspace you are in. With ``keep``, the draft being
+ * edited stays as it is (a save came back while you went on editing). */
+async function load({ keep = false } = {}) {
+  const mine = ++loads;
+  const workspace = currentWorkspace();
+  loadedFor = null; // nothing can be saved until this workspace's data is in
   const get = (path) => fetch(path, { cache: "no-store", headers: headers() }).then((reply) => reply.json());
-  [data, ways, asks, gives] = await Promise.all(
+  const fresh_ = await Promise.all(
     ["/office/flows", "/office/intake", "/office/asking", "/office/handoffs"].map(get));
+  if (mine !== loads || workspace !== currentWorkspace()) return false; // a newer load won
+  [data, ways, asks, gives] = fresh_;
+  loadedFor = workspace;
   if (picked !== "default" && !data.teams.some((team) => String(team.id) === picked)) picked = "default";
-  draft = clone(saved());
-  dirty = false;
+  if (!keep) {
+    draft = clone(saved());
+    dirty = false;
+  }
+  return true;
 }
 
 /** A change, through the office's controls so the password is asked for if needed. */
 function change(path, payload, done) {
+  // What was being edited when the save started: if you edit on, or pick another team or
+  // tab, before it comes back, your newer edits are kept rather than replaced.
+  const started = { revision, picked, tab };
   dispatchEvent(new CustomEvent("office:change", { detail: {
     path,
     payload,
     tell: async (ok, reply) => {
-      if (ok) {
-        await load();
-        draw();
+      if (ok || /switched workspace/.test(String(reply))) {
+        const same = started.revision === revision && started.picked === picked && started.tab === tab;
+        if (await load({ keep: ok && !same })) draw();
       }
       note(ok ? done(reply) : reply, !ok);
     },
   } }));
 }
+
+/** Which workspace a default belongs to, sent with its save so it lands only there. */
+const forWorkspace = () => loadedFor ?? currentWorkspace();
 
 function note(text, bad = false) {
   const line = view.querySelector(".flows-note");
@@ -92,7 +112,7 @@ function tidy() {
   if (tab !== "task") return;
   draft.forEach((row, index) => {
     const above = draft[index - 1];
-    if (row.with_above && !(above && isOwn(above.kind))) row.with_above = false;
+    if (row.with_above && !(row.kind === "check" && above && above.kind === "check")) row.with_above = false;
     if (row.on_fail && !["work", "ask"].includes(row.on_fail)) {
       const earlier = draft.slice(0, index).find((step) => step.id === row.on_fail && step.kind === "do");
       if (!earlier) row.on_fail = "work";
@@ -102,6 +122,7 @@ function tidy() {
 
 function edited() {
   dirty = true;
+  revision += 1;
   tidy();
   draw();
 }
@@ -168,8 +189,9 @@ function rowHtml(row, index) {
       <div class="fields">
         ${conditionFields(row, index)}
         ${row.kind === "check" ? failField(row, index) : ""}
-        <label><input type="checkbox" data-field="with_above" data-index="${index}"${row.with_above ? " checked" : ""}
-          ${above && isOwn(above.kind) ? "" : "disabled"}> At the same time as the step above</label>
+        ${row.kind === "check" ? `<label title="Only checks run at the same time: they read the work and change nothing">
+          <input type="checkbox" data-field="with_above" data-index="${index}"${row.with_above ? " checked" : ""}
+          ${above && above.kind === "check" ? "" : "disabled"}> At the same time as the check above</label>` : ""}
       </div>
       ${unstaffed ? `<p class="warn">Nobody on ${escapeHtml(here.team)} is a ${escapeHtml(row.role)}, so this step is skipped until one joins.</p>` : ""}`;
   }
@@ -400,7 +422,7 @@ function shell(here, inner, label) {
           <h3>${here ? escapeHtml(here.team) : "Workspace default"}</h3>
           ${dirty ? `<span class="flows-dirty">Not saved</span>` : ""}
           <button type="button" data-act="undo" ${dirty ? "" : "disabled"}>Undo changes</button>
-          <button type="button" class="go" data-act="save" ${dirty ? "" : "disabled"}>Save</button>
+          <button type="button" class="go" data-act="save" ${dirty && loadedFor !== null ? "" : "disabled"}>Save</button>
         </div>
         <p class="flows-small" style="margin-bottom:10px">${here && !here.own
           ? "Follows the workspace default. Change anything and save, and this team gets its own."
@@ -425,26 +447,31 @@ function draw() {
 
 // ------------------------------------------------------------------ doing things
 function save() {
+  if (loadedFor === null || loadedFor !== currentWorkspace()) {
+    note("Still loading this workspace's flows: try again in a moment.", true);
+    return null;
+  }
   if (tab === "handoffs") {
     const here = teamGives();
     const path = here ? `/office/admin/teams/${here.id}/handoffs` : "/office/admin/handoffs/default";
-    return change(path, draft, () => (here ? `Who hands ${here.team} work is saved.` : "The workspace default is saved."));
+    return change(path, here ? draft : { ...draft, for_workspace: forWorkspace() },
+      () => (here ? `Who hands ${here.team} work is saved.` : "The workspace default is saved."));
   }
   if (tab === "question") {
     const here = teamAsks();
     const path = here ? `/office/admin/teams/${here.id}/asking` : "/office/admin/asking/default";
-    return change(path, { path: draft }, () =>
+    return change(path, here ? { path: draft } : { path: draft, for_workspace: forWorkspace() }, () =>
       (here ? `How a question travels in ${here.team} is saved.` : "The workspace default is saved."));
   }
   if (tab === "request") {
     const here = teamWays();
     const path = here ? `/office/admin/teams/${here.id}/intake` : "/office/admin/intake/default";
-    return change(path, { path: draft }, () =>
+    return change(path, here ? { path: draft } : { path: draft, for_workspace: forWorkspace() }, () =>
       (here ? `How a request comes in to ${here.team} is saved.` : "The workspace default is saved."));
   }
   const here = team();
   const path = here ? `/office/admin/teams/${here.id}/flow` : "/office/admin/flows/default";
-  change(path, { path: draft }, () => (here ? `${here.team}'s path saved. New work follows it.` : "The workspace default is saved."));
+  return change(path, here ? { path: draft } : { path: draft, for_workspace: forWorkspace() }, () => (here ? `${here.team}'s path saved. New work follows it.` : "The workspace default is saved."));
 }
 
 const ACTS = {
@@ -508,6 +535,7 @@ const ACTS = {
   },
   documenter: () => {
     const here = team();
+    if (dirty && !confirm("Setting up the Documenter saves the path with its step added, and drops your unsaved changes. Go on?")) return;
     change(`/office/admin/teams/${here.id}/flow/documenter`, {}, (reply) =>
       `Done.${reply.hired ? ` ${reply.hired} joined ${here.team}.` : ""} The Documenter's step is just before your sign-off. Drag it to move it.`);
   },
@@ -544,6 +572,7 @@ body.addEventListener("input", (event) => {
   const target = event.target.closest("[data-field]");
   if (!target || target.tagName === "SELECT" || target.type === "checkbox") return;
   setField(target);
+  revision += 1;
   if (!dirty) {
     dirty = true;
     view.querySelector('[data-act="save"]').disabled = false;
@@ -554,7 +583,7 @@ body.addEventListener("change", (event) => {
   const to = event.target.closest("[data-receiver]");
   if (to) {
     const value = to.value === "captain" ? "captain" : Number(to.value);
-    return change("/office/admin/intake/default", { receiver: value }, () =>
+    return change("/office/admin/intake/default", { receiver: value, for_workspace: forWorkspace() }, () =>
       (value === "captain" ? "Your requests go to the Captain." : "Your requests go straight to that team's Lead."));
   }
   const give = event.target.closest("[data-gives]");
@@ -658,12 +687,14 @@ addEventListener("office:view", async (event) => {
   if (event.detail.name !== "flows") return;
   note("");
   try {
-    await load();
-    draw();
+    if (await load()) draw();
   } catch {
     body.innerHTML = `<p class="flows-small">Could not load the flows. Try again in a moment.</p>`;
   }
 });
 addEventListener("office:workspace", () => {
-  if (!view.hidden) dispatchEvent(new CustomEvent("office:view", { detail: { name: "flows" } }));
+  if (view.hidden) return;
+  loadedFor = null; // the old workspace's draft can no longer be saved
+  if (data) draw();
+  dispatchEvent(new CustomEvent("office:view", { detail: { name: "flows" } }));
 });

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from tests.conftest import _role
-from workforce import asking, engagement, handoffs
+from workforce import asking, engagement, handoffs, staffing
 from workforce.api.app import PASSWORD_HEADER, create_app
 from workforce.board.service import BoardError
 from workforce.models import Directive, PlanStatus, Task, Team
@@ -116,3 +116,22 @@ def test_the_office_edits_who_hands_work_to_whom(engine, ids):
     back = api.post(f"/office/admin/teams/{ids.alpha}/handoffs", headers=KEY,
                     json={"lead_gives_to": None}).json()  # fmt: skip
     assert not back["own"] and back["lead_gives_to"] == ["Engineer"]
+
+
+def test_a_default_is_saved_only_into_the_workspace_it_was_read_from(engine, ids, tmp_path):
+    saved = tmp_path / "office.toml"
+    api = TestClient(create_app(engine, password="open sesame", overlay=saved))
+    flows = api.get("/office/flows").json()["default"]
+    for url, body in [
+        ("/office/admin/flows/default", {"path": flows}),
+        ("/office/admin/intake/default", {"receiver": "captain"}),
+        ("/office/admin/asking/default", {"path": api.get("/office/asking").json()["default"]}),
+        ("/office/admin/handoffs/default", {"lead_gives_to": ["Engineer"]}),
+    ]:
+        wrong = api.post(url, headers=KEY, json={**body, "for_workspace": "7"})
+        assert wrong.status_code == 409 and "switched workspace" in wrong.json()["detail"], url
+        right = api.post(url, headers=KEY, json={**body, "for_workspace": ""})
+        assert right.status_code == 200, url
+    # And each is kept with the office's changes, for a re-seed.
+    kept = {row["prefix"] for row in staffing.Overlay(saved).read()["workspace_settings"]}
+    assert kept == {"flow", "intake", "asking", "handoffs"}

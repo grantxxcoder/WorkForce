@@ -337,7 +337,7 @@ const VIEWS = {
                <button type="submit">Save name</button>
              </form>
              <button type="button" data-go="teams">Cancel</button>`
-          : `<button type="button" data-go-flow="${team.id}">Flow</button>
+          : `<button type="button" data-go-flow="${team.id}" data-workspace="${team.workspace_id ?? ""}" data-workspace-name="${escapeHtml(team.workspace || "")}" ${team.workspace_id === null ? "disabled title=\"Another person's team\"" : ""}>Flow</button>
              <button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
              <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
              <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
@@ -853,6 +853,8 @@ sheet.addEventListener("click", (event) => {
   const flowOf = event.target.closest("[data-go-flow]");
   if (flowOf) {
     sheet.hidden = true;
+    // Flows shows the workspace you are in, so go to the team's workspace first.
+    if (flowOf.dataset.workspace !== currentWorkspace()) setWorkspace(flowOf.dataset.workspace || null, flowOf.dataset.workspaceName);
     return dispatchEvent(new CustomEvent("office:go-view", { detail: { name: "flows", team: flowOf.dataset.goFlow } }));
   }
   const go = event.target.closest("[data-go]");
