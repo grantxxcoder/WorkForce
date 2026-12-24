@@ -203,7 +203,10 @@ def add_owner_lesson(session: Session, role_name: str, text: str) -> Role:
     if role is None:
         known = ", ".join(sorted(r.name for r in session.exec(select(Role))))
         raise NotFoundError(f"There is no role called {role_name.strip()!r}. Roles: {known}")
-    incidents.add_lesson(session, pk(role), None, text)
+    try:
+        incidents.add_lesson(session, pk(role), None, text)
+    except incidents.LessonTooLongError as exc:
+        raise BoardError(str(exc)) from exc
     return role
 
 

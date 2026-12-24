@@ -440,6 +440,9 @@ class TeamReview(SQLModel, table=True):
     decision: str = ""
 
 
+LESSON_CHARS = 1000  # longest rule a role can be given; longer is refused, never cut
+
+
 class Lesson(SQLModel, table=True):
     """A rule added to a role: by the Coach after a failed drill, by a standard, or by the owner."""
 

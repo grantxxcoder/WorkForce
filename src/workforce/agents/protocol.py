@@ -9,7 +9,10 @@ from typing import Any, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from workforce.models import LESSON_CHARS
 from workforce.packages import registry
+
+_TOO_LONG = f"lesson is over {LESSON_CHARS} characters; shorten it"
 
 
 class ProtocolError(ValueError):
@@ -463,8 +466,8 @@ class StandardPlan(Reply):
         "it actually changes."
     )
     lesson: str = Field(
-        description="The standard as one short instruction, under 200 characters, keeping "
-        "the owner's meaning exactly."
+        description="The standard as one instruction, ideally under 600 characters and never "
+        f"over {LESSON_CHARS}, keeping the owner's meaning exactly."
     )
     drills: list[DrillSpec] = Field(
         description="One drill for each kind of job among those roles, testing that the "
@@ -476,7 +479,8 @@ class StandardPlan(Reply):
         if self.decision == "none":
             return self._require(bool(self.reason.strip()), "decision is none but no reason")
         complete = bool(self.roles and self.lesson.strip() and self.drills)
-        return self._require(complete, "applying a standard needs roles, a lesson and a drill")
+        self._require(complete, "applying a standard needs roles, a lesson and a drill")
+        return self._require(len(self.lesson.strip()) <= LESSON_CHARS, _TOO_LONG)
 
 
 class DrillDesign(Reply):
@@ -515,13 +519,15 @@ class Coaching(Reply):
     """The Coach's correction for a role whose agent failed a drill."""
 
     lesson: str = Field(
-        description="One short instruction, under 200 characters, to add to the role so that "
-        "its agents pass. General, not about this one drill."
+        description="One instruction, ideally under 600 characters and never over "
+        f"{LESSON_CHARS}, to add to the role so that its agents pass. General, not about this "
+        "one drill."
     )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        return self._require(bool(self.lesson.strip()), "lesson is empty")
+        self._require(bool(self.lesson.strip()), "lesson is empty")
+        return self._require(len(self.lesson.strip()) <= LESSON_CHARS, _TOO_LONG)
 
 
 class MorningPoints(Reply):

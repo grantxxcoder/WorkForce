@@ -8,10 +8,12 @@ from sqlmodel import Session, select
 from tests.conftest import Harness, _role, writes
 from tests.test_chat import notifier_for
 from tests.test_flows import add_ready_task
+from workforce.agents.protocol import Coaching
 from workforce.agents.runner import AgentOutcome, AgentRequest
 from workforce.board.service import BoardError, NotFoundError
 from workforce.fitness.test import all_drills_for
 from workforce.models import (
+    LESSON_CHARS,
     Agent,
     CoachDrill,
     Directive,
@@ -25,6 +27,7 @@ from workforce.models import (
     Role,
     Task,
     TeamReview,
+    pk,
 )
 from workforce.models import TaskStatus as S
 from workforce.owner import OwnerDesk
@@ -651,3 +654,30 @@ def test_automatic_training_is_off_unless_turned_on():
     from workforce.config import Settings
 
     assert Settings().training_auto is False
+
+
+def test_every_lesson_reaches_the_role_however_many_there_are(coached):
+    """No cap on how many: the oldest is never dropped to make room."""
+    with Session(coached.engine) as session:
+        for n in range(1, 13):
+            admin.add_owner_lesson(session, "Engineer", f"Rule {n}.")
+        role = session.exec(select(Role).where(Role.name == "Engineer")).one()
+        assert incidents.lessons_for(session, pk(role)) == [f"Rule {n}." for n in range(1, 13)]
+
+
+def test_a_long_lesson_is_kept_whole_and_one_too_long_is_refused(coached):
+    """Never cut short: a lesson either goes in whole or is refused with the reason."""
+    long_rule = "Plan by dependency. " * 30  # about 600 characters
+    too_long = "x" * (LESSON_CHARS + 1)
+    with Session(coached.engine) as session:
+        admin.add_owner_lesson(session, "Engineer", long_rule)
+        with pytest.raises(BoardError, match=f"{LESSON_CHARS + 1} characters; a lesson can"):
+            admin.add_owner_lesson(session, "Engineer", too_long)
+        role = session.exec(select(Role).where(Role.name == "Engineer")).one()
+        assert incidents.lessons_for(session, pk(role)) == [long_rule.strip()]
+
+
+def test_the_coach_is_asked_again_for_a_lesson_that_is_too_long():
+    with pytest.raises(ValueError, match="over 1000 characters"):
+        Coaching.model_validate({"notes": [], "team_notes": [], "lesson": "x" * 1001})
+    assert Coaching.model_validate({"notes": [], "team_notes": [], "lesson": "x" * 900})
