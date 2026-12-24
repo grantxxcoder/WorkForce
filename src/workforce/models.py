@@ -118,6 +118,10 @@ class Team(SQLModel, table=True):
     flow: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
     # The team's own way a request comes in (see ``intake``); empty: its workspace's.
     intake: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own way a question travels (see ``asking``); empty: its workspace's.
+    asking: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own list of who hands it work (see ``handoffs``); empty: its workspace's.
+    handoffs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     paused: bool = False  # a paused team starts no new work; running jobs finish
     retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view

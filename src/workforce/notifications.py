@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, col, select
 
-from workforce import people, stop, workspaces
+from workforce import asking, people, stop, workspaces
 from workforce.chain import ChainOfCommand
 from workforce.labels import agent_label
 from workforce.models import (
@@ -17,7 +17,9 @@ from workforce.models import (
     Notification,
     NotificationStatus,
     PackageStatus,
+    Question,
     Task,
+    Team,
     utcnow,
 )
 from workforce.owner import OwnerDesk
@@ -61,11 +63,15 @@ class Notifier:
                     f"Reply to this message to talk through another way, or decide it: "
                     f"/package approve {wanted.id} or /package reject {wanted.id} <reason>"
                 )
+            reach = self._reach(chain, question)
+            if reach == "inbox":
+                continue  # the team's list says: only in the office's Notifications
             created += self._queue(
                 f"question:{question.id}",
                 f"{self._hey}{asker} needs a decision from you about {chain.about(question)} "
                 f"(question {question.id}):\n\n{question.text}\n\n{how}",
                 question_id=question.id,
+                urgent=reach == "urgent",
             )
         for request in packages.unfinished(self._session):
             task = self._session.get(Task, request.task_id)
@@ -156,6 +162,12 @@ class Notifier:
                 ),
             )
         return created
+
+    def _reach(self, chain: ChainOfCommand, question: Question) -> str:
+        """How the owner is reached about a question: as its first asker's team says."""
+        first = self._session.get(Agent, chain.subject_of(question).asker_id)
+        team = self._session.get(Team, first.team_id) if first and first.team_id else None
+        return asking.reach(asking.team_path(self._session, team)) if team else "message"
 
     def due(self, now: datetime | None = None) -> list[Notification]:
         """Pending notifications that may be sent at ``now``, oldest first."""

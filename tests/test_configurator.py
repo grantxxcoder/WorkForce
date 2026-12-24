@@ -201,6 +201,8 @@ def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
         connection.execute(text("ALTER TABLE transcript DROP COLUMN charged_to"))
         connection.execute(text("ALTER TABLE team DROP COLUMN flow"))
         connection.execute(text("ALTER TABLE team DROP COLUMN intake"))
+        connection.execute(text("ALTER TABLE team DROP COLUMN asking"))
+        connection.execute(text("ALTER TABLE team DROP COLUMN handoffs"))
         connection.execute(text("ALTER TABLE brief DROP COLUMN notes"))
         connection.execute(text("ALTER TABLE brief DROP COLUMN feedback"))
         connection.execute(text("ALTER TABLE task DROP COLUMN step_of"))
