@@ -29,6 +29,27 @@ const LONGEST_RUN_SECONDS = 4;
 const ATRIUM_HALF = 10; // half the width of the open space between the wings
 const WING_X = ATRIUM_HALF + ROOM.corridor + ROOM.depth / 2;
 const HEAD_Z = -(8 + ROOM.corridor + ROOM.depth / 2);
+// The Architect's small room touches the Captain's office on its open (right) side, at the
+// same depth. It is east of the atrium floor and clear of the right wing (which starts
+// further along the office and further out), and of every corridor.
+const ARCHITECT_ROOM = { id: "architect", width: 8 };
+const ARCHITECT_SPOT = { x: ROOM.width / 2 + ARCHITECT_ROOM.width / 2, z: HEAD_Z, width: ARCHITECT_ROOM.width };
+
+/** The server puts the Captain and the Architect in one room, "captain". Give the Architect
+ * a room of her own, only when she is there. Everything else is left as it came. */
+function splitArchitect(list) {
+  const captain = list.find((room) => room.id === "captain");
+  // The room has exactly one desk: any further architect stays in the Captain's office.
+  const architect = captain?.agents.find((agent) => agent.kind === "architect");
+  if (!architect) return list;
+  const split = list.map((room) => (room === captain
+    ? { ...room, agents: room.agents.filter((agent) => agent !== architect) }
+    : room));
+  return [...split, {
+    ...captain, id: ARCHITECT_ROOM.id, name: "Architect", agents: [architect],
+    board: [], done: 0, urgent: false, noBoard: true, virtual: true, fixed: ARCHITECT_SPOT,
+  }];
+}
 // A room seats up to ROOM_DESKS. A bigger team gets a hall: as deep as a room, as long as
 // HALL_SLOTS rooms side by side, seating up to HALL_DESKS.
 const ROOM_DESKS = 10;
@@ -46,6 +67,8 @@ function planRooms(list) {
   placements = list.map((room, index) => {
     const slots = slotsOf(room);
     if (index === 0) return { x: 0, z: HEAD_Z, turn: 0, slots };
+    // The Architect's small room has a spot of its own, not one of the wings' slots.
+    if (room.fixed) return { ...room.fixed, turn: 0, slots: 1 };
     const side = used.left <= used.right ? "left" : "right";
     const z = (used[side] + (slots - 1) / 2) * PITCH.x;
     used[side] += slots;
@@ -485,7 +508,7 @@ function buildRoom(room, index) {
   const theme = roomTheme(room, index, key);
   const { depth, wall, corridor } = ROOM;
   const placed = placements[index];
-  const width = widthOf(placed.slots);
+  const width = placed.width ?? widthOf(placed.slots);
   // A hall keeps a room's furniture at its right-hand end: everything there moves along.
   const shift = (width - ROOM.width) / 2;
   const desks = deskLayout(room.agents.length, width, shift);
@@ -508,7 +531,8 @@ function buildRoom(room, index) {
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
   addRug(group, theme, desks);
   if (officeMode === SO_MODE) addCharacter(group, room, theme, width);
-  group.add(campus.levelUpgrades(room.level || 1, theme, { ...ROOM, width }));
+  // The Architect's small room is narrower than the decorations are laid out for: it gets none.
+  if (!room.virtual) group.add(campus.levelUpgrades(room.level || 1, theme, { ...ROOM, width }));
   group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
   // Front: a low wall with a doorway onto the corridor.
@@ -538,9 +562,11 @@ function buildRoom(room, index) {
   board.mesh.position.set(desks.centre, BOARD_AT.y, -front + 0.2);
   board.mesh.userData.boardRoomId = room.id;
   board.update(room.board);
-  group.add(box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a), desks.centre, BOARD_AT.y, -front + 0.15));
-  group.add(board.mesh);
-  pickable.push(board.mesh);
+  if (!room.noBoard) { // the Architect's room has no wall board
+    group.add(box(BOARD.width + 0.24, BOARD.height + 0.24, 0.06, flat(0x05060a), desks.centre, BOARD_AT.y, -front + 0.15));
+    group.add(board.mesh);
+    pickable.push(board.mesh);
+  }
 
   const neon = props.neonSign(room.name.toUpperCase(), theme);
   neon.position.set(4.7 + shift, 3.3, -front + 0.17);
@@ -1210,7 +1236,7 @@ function onFloor(data) {
   return {
     ...data,
     everyRoom: every,
-    rooms: every.filter((room) => room.owner === chosen),
+    rooms: splitArchitect(every.filter((room) => room.owner === chosen)),
     floor: here && floors.length > 1 ? { ...here, level: level(here) } : null,
   };
 }
@@ -1477,7 +1503,7 @@ function roomPanel(room) {
     <h2>${escapeHtml(room.name)}</h2>
     <p class="role">${room.paused ? "Paused" : `${room.agents.length} in this room`}</p>
     <p><button type="button" class="action" data-look="1">Look at this room</button></p>
-    ${room.id === TRAINING_ROOM || room.id === BURROW || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
+    ${room.id === TRAINING_ROOM || room.id === BURROW || room.virtual || officeMode === SO_MODE ? "" : `<h3>Theme</h3><div class="themes">${swatches}</div>`}
     <h3>Who is here</h3>${members
       ? `<ul class="members">${members}</ul>`
       : '<p class="none">No one is in this room yet.</p>'}`;
