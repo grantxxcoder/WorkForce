@@ -157,19 +157,111 @@ def test_a_check_can_send_work_back_to_an_earlier_step_or_stop_to_ask(harness, i
         assert "A key in the code" in question.text
 
 
-def test_steps_alongside_each_other_both_finish_before_the_work_goes_on(harness, ids):
-    review = {"kind": "check", "role": "Security", "does": "Check it.", "with_above": True}
-    staffed(harness.engine, ids, path(DOCS, review))
+def test_checks_alongside_each_other_both_finish_before_the_work_goes_on(harness, ids):
+    first = {"kind": "check", "role": "Security", "does": "Look for secrets."}
+    second = {"kind": "check", "role": "QA", "does": "Try it.", "with_above": True}
+    staffed(harness.engine, ids, path(first, second))
     harness.runner.script("Ada", writes("src/a.py"))
-    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Quinn", "APPROVE", "APPROVE")
     harness.runner.script("Lena", "APPROVE")
-    harness.runner.script("Dot", writes("docs/a.md"))
     harness.runner.script("Sam", "APPROVE")
     task_id = start(harness, ids)
     harness.drain()
-    assert sorted(harness.runner.order[3:]) == ["Dot", "Sam"]
+    assert sorted(harness.runner.order[3:]) == ["Quinn", "Sam"]
     work = harness.task(task_id)
     assert work.status is S.AWAITING_SIGNOFF and work.steps_running == []
+
+
+def test_a_late_result_from_an_earlier_round_changes_nothing(harness, ids):
+    staffed(harness.engine, ids, path(DOCS))
+    harness.runner.script("Ada", writes("src/a.py"))
+    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Lena", "APPROVE")
+    harness.runner.script("Dot", "QUESTION: Which docs?")
+    task_id = start(harness, ids)
+    harness.drain()
+    with Session(harness.engine) as session:
+        work = session.get_one(Task, task_id)
+        [slot] = work.steps_running
+        assert flow.step_over(session, work, slot["step"], done=True, part_id=999) is None
+        assert flow.step_over(session, work, slot["step"], done=True, key="old") is None
+        assert work.status is S.IN_STEP and work.steps_running == [slot]
+
+
+def test_a_part_that_finished_unheard_is_caught_up(harness, ids):
+    staffed(harness.engine, ids, path(DOCS))
+    harness.runner.script("Ada", writes("src/a.py"))
+    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Lena", "APPROVE")
+    harness.runner.script("Dot", "QUESTION: Which docs?")
+    task_id = start(harness, ids)
+    harness.drain()
+    with Session(harness.engine) as session:
+        part = session.exec(select(Task).where(Task.step_of == task_id)).one()
+        part.status = S.DONE  # as if the run ended before the work heard of it
+        session.add(part)
+        session.commit()
+    harness.drain()
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+
+
+def test_a_retry_after_a_step_goes_back_to_the_step_or_redoes_everything(harness, ids):
+    review = {"kind": "check", "role": "Security", "does": "Look."}
+    staffed(harness.engine, ids, path(review))
+    harness.runner.script("Ada", writes("src/a.py"))
+    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Lena", "APPROVE")
+    harness.runner.script("Sam", "not a verdict")  # an unusable reply: the work blocks
+    task_id = start(harness, ids)
+    harness.drain()
+    assert harness.task(task_id).status is S.BLOCKED
+    with Session(harness.engine) as session:
+        assert Board(session).retry(task_id, actor="owner").status is S.IN_STEP
+        session.commit()
+    harness.runner.script("Sam", "APPROVE")
+    harness.drain()
+    assert harness.runner.order[-1] == "Sam", "only the check again, not the work"
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+
+    with Session(harness.engine) as session:
+        work = session.get_one(Task, task_id)
+        work.status, work.steps_done = S.BLOCKED, ["work", "qa", "lead"]
+        session.add(work)
+        session.commit()
+        retried = Board(session).retry(task_id, actor="owner")
+        assert retried.status is S.READY and retried.steps_done == [], "approvals not kept"
+
+
+def test_failed_work_goes_to_its_author_when_the_step_it_names_would_not_run(harness, ids):
+    docs = {**DOCS, "id": "docs", "when": {"if": "title", "value": "manual"}}
+    review = {"kind": "check", "role": "Security", "does": "Look.", "on_fail": "docs"}
+    staffed(harness.engine, ids, path(docs, review))
+    harness.runner.script("Ada", writes("src/a.py"), writes("src/a.py", content="v2\n"))
+    harness.runner.script("Quinn", "APPROVE", "APPROVE")
+    harness.runner.script("Lena", "APPROVE", "APPROVE")
+    harness.runner.script("Sam", "CHANGES: Remove the key", "APPROVE")
+    task_id = start(harness, ids)
+    harness.drain()
+    assert harness.runner.order == ["Ada", "Quinn", "Lena", "Sam", "Ada", "Quinn", "Lena", "Sam"]
+    assert harness.task(task_id).status is S.AWAITING_SIGNOFF
+
+
+def test_the_path_is_fixed_when_work_starts(harness, ids):
+    staffed(harness.engine, ids, path(DOCS))
+
+    def edits_the_path_meanwhile(request):
+        with Session(harness.engine) as session:
+            flow.set_team_path(session, ids.alpha, None)
+            session.commit()
+        return writes("src/a.py")(request)
+
+    harness.runner.script("Ada", edits_the_path_meanwhile)
+    harness.runner.script("Quinn", "APPROVE")
+    harness.runner.script("Lena", "APPROVE")
+    harness.runner.script("Dot", writes("docs/a.md"))
+    start(harness, ids)
+    harness.drain()
+    assert harness.runner.order == ["Ada", "Quinn", "Lena", "Dot"], "it kept the old path"
 
 
 def test_conditions_decide_whether_a_step_is_done(harness, ids):
@@ -252,6 +344,18 @@ def test_paths_written_before_the_list_editor_still_work(engine, ids):
         flow._start(session, task)
         assert task.steps_done == ["w", "work", "qa"], "it is past what came before QA"
 
+    # An old extra step that happened to be called "qa" is kept apart from QA itself.
+    clash = [{"id": "qa", "role": "QA", "at": "after_work", "does": "Test it."}]
+    ids_ = [row["id"] for row in flow.upgrade(clash)]
+    assert ids_ == ["work", "qa-step", "qa", "lead", "signoff"]
+    with Session(engine) as session:
+        team = session.get_one(Team, ids.alpha)
+        team.flow = clash
+        task = Board(session).create_task(team_id=ids.alpha, title="Old", created_by="owner")
+        task.status, task.steps_done, task.step_target = S.IN_STEP, ["qa"], "in_qa"
+        flow._start(session, task)
+        assert task.steps_done == ["qa-step", "work"], "finishing the old step is not QA done"
+
 
 def test_a_path_is_checked(engine, ids):
     with Session(engine) as session:
@@ -261,7 +365,9 @@ def test_a_path_is_checked(engine, ids):
             ([W, Q, Y, L], "last"),
             (path({"kind": "do", "role": "Nobody", "does": "x"}), "no role called"),
             (path({"kind": "do", "role": "QA", "does": " "}), "Say what"),
-            (path({**DOCS, "role": "QA", "with_above": True}), "alongside"),
+            (path({**DOCS, "role": "QA", "with_above": True}), "at the same time"),
+            (path({**DOCS, "role": "QA"}, {"kind": "check", "role": "QA", "does": "x",
+                                          "with_above": True}), "at the same time"),
             (path({"kind": "check", "role": "QA", "does": "x", "on_fail": "nowhere"}), "back to"),
             (path({"kind": "do", "role": "QA", "does": "x", "when": {"if": "files"}}), "say which"),
             (path({"kind": "do", "role": "QA", "does": "x", "when": {"if": "few", "value": "a"}}),
@@ -317,6 +423,20 @@ def test_the_office_edits_paths_for_the_workspace_and_its_teams(engine, ids, tmp
 
     follow = api.post(f"/office/admin/teams/{ids.alpha}/flow", headers=KEY, json={"path": None})
     assert not follow.json()["own"]
+    # An older office sending "steps" is refused, not read as "follow the default".
+    old = api.post(f"/office/admin/teams/{ids.alpha}/flow", headers=KEY, json={"steps": []})
+    assert old.status_code == 422
+
+    # The workspace default is kept with the office's changes, so a re-seed restores it.
+    with Session(engine) as session:
+        from workforce.models import Setting
+
+        session.delete(session.get_one(Setting, "flow:main"))
+        session.commit()
+        assert flow.workspace_path(session, None)[3]["kind"] == "signoff"
+        staffing.apply_overlay(session, staffing.Overlay(saved))
+        session.commit()
+        assert flow.workspace_path(session, None)[3]["does"] == "Write a test for it."
 
 
 def test_the_chat_lists_a_teams_path_in_order(engine, ids):
@@ -327,15 +447,18 @@ def test_the_chat_lists_a_teams_path_in_order(engine, ids):
         seed(session, {"roles": [_role("Documenter")]})
         flow.set_team_path(
             session, ids.alpha,
-            path({**DOCS, "when": {"if": "docs"}}, {"kind": "check", "role": "QA",
-                  "does": "Try it.", "with_above": True, "on_fail": "ask"}),
+            path({**DOCS, "when": {"if": "docs"}},
+                 {"kind": "check", "role": "QA", "does": "Read it."},
+                 {"kind": "check", "role": "QA", "does": "Try it.", "with_above": True,
+                  "on_fail": "ask"}),
         )  # fmt: skip
         said = OwnerCommands(session, FakeGitHub()).handle("/flow Alpha")
-    assert said.splitlines()[1:7] == [
+    assert said.splitlines()[1:8] == [
         "1. The work",
         "2. QA checks and reviews it - if it fails: back to the work",
         "3. The Lead approves it - if it fails: back to the work",
         "4. Documenter: Update the docs. (only if docs changed)",
+        "5. QA: Read it. - if it fails: back to the work",
         "   and at the same time: QA: Try it. - if it fails: stop and ask",
-        "5. You sign off and merge",
+        "6. You sign off and merge",
     ]

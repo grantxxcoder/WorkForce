@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from workforce.models import Agent, Brief, Directive, Question, Task, TaskEvent, TaskStatus
 
@@ -86,9 +86,15 @@ class RoleLook(BaseModel):
 
 
 class FlowPath(BaseModel):
-    """A path, step by step (see ``flow``). None for a team: follow the workspace's."""
+    """A path, step by step (see ``flow``). None for a team: follow the workspace's.
 
-    path: list[dict[str, Any]] | None = None
+    ``path`` must be given, even as null, and nothing else may be: a request from an
+    older office that sent ``steps`` is refused rather than read as "follow the default".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: list[dict[str, Any]] | None
 
 
 class Size(BaseModel):
