@@ -2,9 +2,12 @@
 
 import logging
 import signal
+import sqlite3
 import sys
 import threading
 import time
+import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -14,7 +17,7 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlmodel import col, func, select
 
-from workforce import deletion, machine, staffing, teams
+from workforce import deletion, fresh, machine, staffing, teams
 from workforce import doctor as health
 from workforce import inbox as inbox_items
 from workforce.agents.runner import ClaudeAgentRunner
@@ -80,6 +83,52 @@ def seed(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)]) -> 
         staffing.apply_overlay(session, changes)
         deletion.apply_deletions(session, changes)
     typer.echo(f"Seeded from {path}")
+
+
+@app.command("fresh-start")
+def fresh_start(
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm.")] = False,
+) -> None:
+    """Make the office match the seed file and clear out the rest. Training, history,
+    workspaces, settings and memory are kept; the database is backed up first."""
+    if not yes:
+        raise typer.BadParameter(
+            "This retires every team and removes every agent the seed file does not name, "
+            "and removes other people with all of theirs. Stop the office first "
+            "(docker compose down), then pass --yes."
+        )
+    settings = get_settings()
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    engine = _engine(settings)
+    database = settings.database_path
+    copy = database.with_name(f"{database.stem}.before-fresh-start-{stamp}{database.suffix}")
+    with sqlite3.connect(database) as source, sqlite3.connect(copy) as target:
+        source.backup(target)  # a consistent copy, even of a database in WAL mode
+    changes = settings.office_changes_path
+    kept = changes.with_name(f"{changes.stem}.before-fresh-start-{stamp}{changes.suffix}")
+    if changes.exists():
+        changes.rename(kept)
+    try:
+        with session_scope(engine) as session:
+            report = fresh.fresh_start(
+                session,
+                tomllib.loads(path.read_text()),
+                staffing.Overlay(kept if kept.exists() else None),
+                staffing.Overlay(changes),
+            )
+    except Exception:
+        changes.unlink(missing_ok=True)
+        if kept.exists():
+            kept.rename(changes)  # nothing was changed: the office's changes go back
+        raise
+    for line in report.lines():
+        typer.echo(line)
+    typer.echo(
+        f"Backed up the database to {copy}"
+        + (f" and the office's changes to {kept}" if kept.exists() else "")
+    )
+    typer.echo("Start the office again: docker compose up -d")
 
 
 @app.command("reset-db")
