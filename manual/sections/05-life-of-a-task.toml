@@ -3,7 +3,6 @@ title = "Life of a task"
 strap = "How a request becomes a merged change, and what happens at each step when something goes wrong."
 group = "How work moves"
 colour = "amber"
-badger = "05"
 covers = [
   "src/workforce/models.py",
   "src/workforce/board/service.py",
@@ -11,13 +10,14 @@ covers = [
   "src/workforce/ladder.py",
   "src/workforce/chain.py",
   "src/workforce/owner.py",
+  "src/workforce/flow.py",
   "src/workforce/workflows/planning.py",
   "src/workforce/workflows/execution.py",
   "src/workforce/workflows/review.py",
   "src/workforce/workflows/integration.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """A task is one small change to one project, tracked on the board from the moment a Lead plans it until you merge it. The board is the single record: every move is checked against a fixed list of allowed steps and logged with who made it and why. Agents never move tasks by their own say-so; code does the moving, based on what the agent reported. Most tasks finish without asking you anything, and you see one only when it is ready to merge or truly stuck."""
 quick = [
   "A task goes ready, in progress, QA, Lead review, then your sign-off; merging is always your decision.",
@@ -36,6 +36,7 @@ done = [
   "After approval the task waits for the pull request's own checks before you are told",
   "You merge with approve, send back with reject, or stop with cancel; retry is limited to three",
   "Tasks left in progress by a stopped system are blocked on restart and shown in your inbox",
+  "Each team can add up to eight extra steps to its flow, done as linked small tasks on the work's own branch",
 ]
 
 [[parts]]
@@ -58,14 +59,25 @@ columns = ["Status", "Meaning", "Moves on to"]
 rows = [
   ["backlog", "Created, not yet ready to start", "ready"],
   ["ready", "Assigned and waiting for the worker to be free", "in progress"],
-  ["in progress", "A worker is running it right now", "in QA, blocked, ready"],
-  ["in QA", "Checks run, then the QA reviewer reads it", "in Lead review, ready, blocked"],
-  ["in Lead review", "The Lead decides whether it is good enough for you", "awaiting sign-off, ready, blocked"],
+  ["in progress", "A worker is running it right now", "in QA, blocked, ready, in step; done (a flow step only)"],
+  ["in QA", "Checks run, then the QA reviewer reads it", "in Lead review, ready, blocked, in step"],
+  ["in Lead review", "The Lead decides whether it is good enough for you", "awaiting sign-off, ready, blocked, in step"],
+  ["in step", "Held while someone on the team does an extra step of the team's flow", "QA, Lead review, awaiting sign-off, another step, ready, blocked"],
   ["awaiting sign-off", "Waiting for you to merge or send back", "done, ready, blocked"],
   ["blocked", "Stopped: waiting on an answer, a package or a run, or failed", "ready, backlog, QA, Lead review"],
   ["done", "Merged; nothing moves it again", "none"],
   ["cancelled", "Stopped for good; open questions about it are closed", "none"],
 ]
+
+[[parts]]
+kind = "text"
+heading = "A team's flow and its extra steps"
+intro = "Every task goes work, QA, Lead, you. A team can add its own steps at three points along that path, so a team can have, for example, a Documenter bring the docs up to date before sign-off. Code decides who does what and when, at no model cost."
+text = """The three points are after the work (before QA), after QA (before the Lead), and after the Lead (just before your sign-off). A team may have up to eight extra steps, each naming a role, a point and what that role does; the list is kept on the team and can be edited.
+
+A step is a small task of its own, linked to the work it belongs to, done on the same branch and pull request by someone on the team with that role, preferably not the person who did the work. The work waits in the "in step" status. A step never opens a new pull request or rewrites the work's description. When the step is done, or dropped, the work carries on to where it was heading.
+
+If nobody on the team holds the step's role, the step is skipped and a note is logged. If the work is sent back, its steps are done again next time round. Cancelling the work also cancels its steps that are not running. QA approval alone no longer skips the Lead when a step sits between them."""
 
 [[parts]]
 kind = "text"
@@ -81,7 +93,7 @@ When the system starts, any task found still in progress is blocked with the rea
 kind = "text"
 heading = "What a worker's run can end in"
 intro = "A worker reports one of a few outcomes, and code turns each into a board move. The worker does not move the task itself."
-text = """Finished: its changes are checked against its write scope, committed, pushed, and a pull request opened. The task moves to QA. A rework where only the report needed fixing updates the existing pull request.
+text = """Finished: its changes are checked against its write scope, committed, pushed, and a pull request opened. The task moves to QA, or to a team step first if the flow has one there. A rework where only the report needed fixing updates the existing pull request.
 
 Asked a question: the task is blocked and the question goes to the worker's superior. When the answer returns, the task goes back to ready and the worker sees it.
 
@@ -127,7 +139,7 @@ rows = [
   ["/approve 14", "awaiting sign-off", "Merges the pull request and marks the task done"],
   ["/reject 14 what to change", "awaiting sign-off", "Sends it back to its author and records an incident"],
   ["/retry 14", "blocked", "Returns it to the stage that failed; at most three times"],
-  ["/cancel 14 reason", "any stage except in progress or done", "Stops it for good and closes its open questions"],
+  ["/cancel 14 reason", "any stage except in progress or done", "Stops it for good, closes its open questions and cancels its flow steps"],
   ["/reassign 14 Software Engineer 2", "not in progress or done", "Hands it to another member of the same team"],
 ]
 
