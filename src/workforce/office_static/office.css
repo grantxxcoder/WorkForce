@@ -918,3 +918,19 @@ html, body {
   .flow-moves { grid-column: 1 / -1; justify-content: flex-start; }
 }
 .flow-main select, .flow-main input { max-width: 100%; }
+
+/* Icons: line drawings in the text colour. An icon button is square, with its words as
+   the tooltip; a labelled one has the icon before its words. */
+svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+button:has(> svg.ic) { display: inline-flex; align-items: center; gap: 6px; }
+button.icon { justify-content: center; min-width: 34px; min-height: 34px; padding: 0 !important; }
+button.icon svg.ic { width: 17px; height: 17px; }
+button.icon.danger, button.danger { color: var(--offline); }
+button.icon:disabled { opacity: 0.35; cursor: default; }
+.icons { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+#admin .row { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+#admin ul.people li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#admin .icons { grid-column: 1 / -1; }
+#admin button.icon, #admin .people button.icon { width: 34px; flex: none; justify-self: start; padding: 0; }
+#admin ul.people li > span { flex: 1; min-width: 0; }
+.menu-link svg.ic { margin-right: 6px; }

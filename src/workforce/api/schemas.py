@@ -91,6 +91,16 @@ class IntakeChange(BaseModel):
 
     path: list[dict[str, Any]] | None = None
     receiver: str | int | None = None
+    for_workspace: str | None = None
+
+
+class HandoffChange(BaseModel):
+    """Which teams the Captain gives requests to ("every" or ids), and which roles a Lead
+    gives tasks to (["anyone"] or role names; None for a team: its workspace's)."""
+
+    captain_briefs: list[int] | str | None = None
+    lead_gives_to: list[str] | None = None
+    for_workspace: str | None = None
 
 
 class FlowPath(BaseModel):
@@ -103,6 +113,7 @@ class FlowPath(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: list[dict[str, Any]] | None
+    for_workspace: str | None = None  # a default's workspace as read: "" is the main one
 
 
 class Size(BaseModel):

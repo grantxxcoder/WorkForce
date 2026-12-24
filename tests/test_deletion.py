@@ -187,6 +187,7 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
             "ALTER TABLE team DROP COLUMN flow",
             "ALTER TABLE team DROP COLUMN intake",
             "ALTER TABLE team DROP COLUMN asking",
+            "ALTER TABLE team DROP COLUMN handoffs",
             "ALTER TABLE brief DROP COLUMN notes",
             "ALTER TABLE brief DROP COLUMN feedback",
             "ALTER TABLE task DROP COLUMN step_of",
@@ -209,3 +210,45 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
         drill.incident_id = None  # now allowed
         session.add(drill)
         session.commit()
+
+
+def test_a_role_is_deleted_for_good_with_its_agents_and_lessons(engine, ids, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from tests.conftest import _role
+    from workforce.api.app import PASSWORD_HEADER, create_app
+    from workforce.models import Lesson, Role
+    from workforce.seed import seed
+
+    saved = tmp_path / "office.toml"
+    with Session(engine) as session:
+        alpha = session.get_one(Team, ids.alpha)
+        alpha.max_agents = 8
+        session.add(alpha)
+        session.commit()
+        tess = {"name": "Tess", "role": "Tester", "team": "Alpha"}
+        seed(session, {"roles": [_role("Tester")], "agents": [tess]})
+        tester = session.exec(select(Role).where(Role.name == "Tester")).one()
+        session.add(Lesson(role_id=tester.id, text="Test the edges."))
+        session.commit()
+        tester_id = tester.id
+    api = TestClient(create_app(engine, password="open sesame", overlay=saved))
+    key = {PASSWORD_HEADER: "open sesame"}
+    roles = {r["name"]: r for r in api.get("/office/admin/options").json()["roles"]}
+    assert roles["Tester"]["agents"] == 1 and roles["Tester"]["undeletable"] == ""
+    assert "lead" in roles["Lead"]["undeletable"] and "Cap" in roles["Captain"]["undeletable"]
+    refused = api.post(f"/office/admin/roles/{roles['Lead']['id']}/delete", headers=key)
+    assert refused.status_code == 409
+
+    gone = api.post(f"/office/admin/roles/{tester_id}/delete", headers=key).json()
+    assert gone == {"role": "Tester", "agents": ["Tess"]}
+    with Session(engine) as session:
+        assert session.get(Role, tester_id) is None
+        assert session.exec(select(Agent).where(Agent.name == "Tess")).first() is None
+        assert not session.exec(select(Lesson)).all()
+        # A re-seed that brings the role back deletes it again.
+        tess = {"name": "Tess", "role": "Tester", "team": "Alpha"}
+        seed(session, {"roles": [_role("Tester")], "agents": [tess]})
+        deletion.apply_deletions(session, staffing.Overlay(saved))
+        session.commit()
+        assert session.exec(select(Role).where(Role.name == "Tester")).first() is None
