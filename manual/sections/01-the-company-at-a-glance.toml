@@ -3,7 +3,6 @@ title = "The company at a glance"
 strap = "What WorkForce is, who is in it, and how a request becomes a finished change."
 group = "How it works"
 colour = "olive"
-badger = "02"
 covers = [
   "README.md",
   "src/workforce/chain.py",
@@ -12,8 +11,8 @@ covers = [
   "src/workforce/board/service.py",
   "src/workforce/models.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """WorkForce is a small company of AI agents that you direct. You tell the Captain what you want; the Captain briefs the right teams; each team's Lead breaks the brief into small tasks; workers do them in isolated copies of your project and hand each one back as a pull request. Rules about who may touch what are enforced by code, not by the agents' good intentions. Nothing reaches your main branch until you merge it."""
 quick = [
   "You talk to the Captain; work goes down one level at a time and questions come up one level at a time.",
@@ -35,6 +34,11 @@ done = [
   "Owner-only files per project that no agent may change, the Configurator included",
   "Rules of engagement stored per pair: guidance, checks first, and a daily count that only flags noise",
   "The inbox also lists anything stuck in training",
+  "Each team can have its own editable flow of extra steps; cancelling work also cancels its steps still waiting",
+  "Workspaces: the host's separate set-ups, each with its own Claude key, spending caps, Discord channel and teams",
+  "Failed work is taken up the chain of command once, to the Lead and then the Captain, before it reaches you",
+  "Former agents and retired teams can be deleted for good; the seed command applies those deletions",
+  "`workforce fresh-start` makes the office match a seed file, after backing up the database",
 ]
 
 [[parts]]
@@ -68,6 +72,7 @@ rows = [
   ["in_qa", "The QA reviewer is checking it"],
   ["in_lead_review", "The Lead is giving final approval"],
   ["awaiting_signoff", "Waiting for you"],
+  ["in_step", "With an extra step of its team's flow, before moving on to review or sign-off"],
   ["blocked", "Waiting on an answer to a question"],
   ["done", "Finished and merged"],
   ["cancelled", "Stopped on purpose"],
@@ -119,6 +124,10 @@ does = "see the company working in a live 3D view"
 [[use]]
 how = "workforce memory"
 does = "review or clear agents' notes files"
+
+[[use]]
+how = "docker compose down, then workforce fresh-start seed.toml --yes"
+does = "retire every team and remove every agent the seed file does not name; training, history, workspaces, settings and memory are kept"
 
 [[revisit]]
 tag = "planned"
