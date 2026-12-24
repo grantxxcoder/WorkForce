@@ -129,6 +129,10 @@ def _upsert_team(session: Session, values: dict[str, Any]) -> Team:
     existing = teams.team_keyed(session, key)
     if existing is not None:
         values = {**values, "name": existing.name}
+        # Never smaller than the people it has: a team made bigger in the office keeps
+        # them, and the office's saved size is applied right after this.
+        members = len(session.exec(select(Agent.id).where(Agent.team_id == existing.id)).all())
+        values["max_agents"] = max(int(values.get("max_agents", 5)), members)
     else:
         try:
             teams.free_name(session, key)

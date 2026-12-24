@@ -12,8 +12,8 @@ covers = [
   "src/workforce/office_static/office.js",
   "src/workforce/office_static/admin.js",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """The office is a web page, at `/office`, that shows the company as a building of rooms. Each room holds its people, a wall board of their tasks, and a few signs of how busy it is. It exists so you can see at a glance who is working, who is stuck and what is waiting on you, without reading logs. The same page holds the Actions menu, where you change teams, roles and models. Looks can be changed by anyone; everything else needs a password."""
 quick = [
   "Open `/office` to see every room, who is working, who is blocked, and what waits on you.",
@@ -30,7 +30,9 @@ done = [
   "Time of day, the date and live weather from Open-Meteo, with a clear sky if the weather cannot be fetched",
   "Rooms level up with work signed off; urgent work lights a room; Leads meet the Captain while planning a brief",
   "A wall of fame for the five people with the most work signed off this month",
-  "Room theme per team and a whole-office look, both changeable without the password",
+  "Room theme per team and an office look per workspace (falling back to the main one's), both changeable without the password",
+  "A Studio view with Agents, Office, Workforce and Rules tabs; changing how everyone in a role looks needs the password and applies to that workspace only",
+  "A team's flow: ordered steps per team that work moves through, editable with the password, with a one-click Documenter added before sign-off; tasks in a step count as unfinished",
   "Actions menu for requests, teams, roles, training, machine share and runs, locked behind the office password",
   "A help screen listing every chat command and every terminal command",
   "A Notifications view: one list of everything waiting on you, and what you have decided",
@@ -85,7 +87,8 @@ intro = "Looking is free and so is choosing how a room looks. Anything that chan
 columns = ["Action", "Needs the password?"]
 rows = [
   ["Viewing the office, the Agents view and help", "no:Open"],
-  ["Choosing a team's room theme or the whole-office look", "no:Open"],
+  ["Choosing a team's room theme or a workspace's office look", "no:Open"],
+  ["Changing how a role looks in the Studio, or editing a team's flow", "yes:Password"],
   ["Copying, renaming, pausing, retiring or restoring a team", "yes:Password"],
   ["Adding or removing a team member", "yes:Password"],
   ["Changing a role's scope or tools, or one agent's model", "yes:Password"],
@@ -119,6 +122,10 @@ does = "see everything waiting on you in one list, and what you decided"
 [[use]]
 how = "Menu › Views › Rules of engagement"
 does = "see who contacts whom; click a line to set what is checked first and how many questions a day are too many; Flow shows how a request travels"
+
+[[use]]
+how = "Menu › Views › Studio"
+does = "change how each role looks and how the office looks for this workspace, and edit team flows"
 
 [[use]]
 how = "Menu › Actions › Teams"

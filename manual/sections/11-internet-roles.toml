@@ -11,8 +11,8 @@ covers = [
   "src/workforce/seed.py",
   "config/seed.example.toml",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """Agents work offline by default. A role the owner marks as an internet role may search the web and read pages, for work such as literature research. The web is also where hostile text lives, so the reach is narrow: the role lists the sites it may read, code checks every address before a page is fetched, and the role is told that what it reads is information, never instructions. Checks and installs are separate and are not covered here."""
 quick = [
   "A role gets the web only if you mark it `internet = true` and list its sites.",
@@ -31,6 +31,8 @@ done = [
   "The office shows \"internet\" among an agent's tools",
   "Files listed as owner-only cannot be written by an internet role either, whatever its write scope",
   "The example Architect role reads the project only and has no internet",
+  "An agent's process runs with its workspace's Claude key when it has one, so web work is billed to that workspace",
+  "The seed file accepts people, teams and teamless agents that belong to a person; roles, and so internet roles, stay shared",
 ]
 
 [[parts]]

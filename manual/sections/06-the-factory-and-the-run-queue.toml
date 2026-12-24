@@ -11,8 +11,8 @@ covers = [
   "src/workforce/machine.py",
   "src/workforce/office_static/factory.js",
 ]
-reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """Agents run two kinds of command: checks (the project's tests) and experiments (long jobs a worker cannot wait for). Both go into one run queue and are carried out in the sandbox. Plain arithmetic, never a model, decides what starts next, so the machine is never asked for more than the share you allow. The factory is how the office shows the queue: crates on a belt, machines, a gauge and an alarm."""
 quick = [
   "Every check and experiment waits in one queue; code, not an agent, decides what starts when.",
@@ -31,6 +31,7 @@ done = [
   "Runs cut short by a restart are reported as stopped, never left hanging",
   "The office factory shows crates, machines, a load gauge and an overload alarm",
   "Waiting runs can be cancelled or moved to the front from chat or the office",
+  "While the kill switch is on, the queue starts nothing new; waiting runs stay waiting",
 ]
 
 [[parts]]
@@ -77,6 +78,7 @@ items = [
   "Third refusal: the agent must stop asking and tell its Lead what the experiment needs.",
   "A check that cannot finish within the owner's ceiling says so, and only you can raise that ceiling.",
   "Worker restarted mid-run: the run is reported as stopped.",
+  "Kill switch on: nothing new starts and waiting runs stay in line; `/go` lets the queue start them again.",
   "Kept files: an experiment stopped at its limit leaves its folder until it is used again or the task ends.",
 ]
 
@@ -107,6 +109,10 @@ does = "set what agents' runs may use; with no argument, show the machine"
 [[use]]
 how = "Office › Actions › Machine share and Runs"
 does = "the same, with a slider, exact amounts, and buttons on each waiting run"
+
+[[use]]
+how = "/stop  or  /go"
+does = "switch the kill switch on, so no waiting run starts, or off again"
 
 [[use]]
 how = "WORKFORCE_CHECK_TIMEOUT_SECONDS in workforce.env"

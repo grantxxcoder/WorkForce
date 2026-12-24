@@ -299,6 +299,7 @@ docker compose up -d
 | What do agents remember? | `docker compose run --rm api workforce memory` (add a name to read one; `--clear` to empty it) |
 | Who said what? | `docker compose run --rm api workforce log` (add `--follow` to watch live) |
 | Apply seed changes | `docker compose run --rm api workforce seed /config/seed.toml` |
+| Start clean from the seed file (keeps training, history, workspaces, memory) | `docker compose down`, then `docker compose run --rm api workforce fresh-start /config/seed.toml --yes`, then `docker compose up -d` |
 | See the board | `curl http://127.0.0.1:8000/projects/1/board` |
 | Sign off a task | `docker compose run --rm api workforce approve 5` (merges the pull request, marks it done) |
 | Send a task back | `docker compose run --rm api workforce reject 5 "what to change"` |

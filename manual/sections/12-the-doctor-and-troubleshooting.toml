@@ -10,8 +10,8 @@ covers = [
   "tests/test_doctor.py",
   "docs/setup-ubuntu.md",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """The doctor is a health check you run by hand. It looks at the setup, not the work: whether GitHub accepts the credentials, whether each repository can be read and downloaded, whether the sandbox and installer answer, and whether each team is staffed. It prints one line per thing, `OK` or `FIX`, with the exact remedy under each `FIX`. If it finds nothing, the fault is in the work, and the logs are the next place to look."""
 quick = [
   "Run the doctor first, every time something fails: `docker compose run --rm worker workforce doctor`.",
@@ -29,6 +29,9 @@ done = [
   "Checks that keep being stopped for time are named, with the setting to raise",
   "Blocked tasks and failed briefs listed with the command to retry; tasks that are only waiting are marked as not stuck",
   "The office password being set is checked",
+  "Each workspace that has its own Claude key is checked for that key in `workforce.env`",
+  "`workforce fresh-start` makes the office match the seed file, keeping training, history, workspaces, settings and memory, after backing up the database",
+  "A failing task is asked up the chain (Lead, then Captain, then you) before it is blocked",
   "The inbox command also lists agents stuck on a drill, so they are not missed",
   "A Notifications view in the office gathers everything waiting on you, blocked tasks included",
   "`/dropblocked` lists blocked tasks; `/dropblocked confirm` cancels them all",
@@ -57,6 +60,7 @@ rows = [
   ["Services", "The sandbox or installer does not answer."],
   ["Staffing", "No Captain or Coach; a team with no Lead or no one to take tasks; nobody may run checks; no Configurator for protected files."],
   ["Office", "No office password set."],
+  ["Workspaces", "A workspace with its own Claude key whose key is missing from `workforce.env`; that workspace starts no work."],
   ["Work in trouble", "Blocked tasks and failed briefs, each with its reason and how to retry."],
 ]
 
@@ -80,9 +84,25 @@ heading = "Waiting is not stuck"
 intro = "A blocked task is not always a problem. The doctor tells the two apart so that you do not retry something that will resume by itself."
 text = """A task whose reason begins "Waiting for" is reported as OK and not stuck: it resumes when the answer, package or run arrives. Any other blocked task is a FIX, with `/retry` and `/cancel` offered. A brief that could not be planned is a FIX, with the replan command."""
 
+[[parts]]
+kind = "text"
+heading = "Before a task is blocked"
+intro = "A task that fails does not go straight to you. It climbs a short ladder first, so a block means the easier answers have been tried."
+text = """The task is retried, then tried once on a larger model. Then the worker asks its Lead how to go about it, giving the last reason. The Lead answers or passes it to the Captain, who answers or passes it to you. With the answer the task gets one more try, once per task. Only after that is it blocked, and you are told the last reason."""
+
+[[parts]]
+kind = "text"
+heading = "Starting clean from the seed file"
+intro = "When the office has drifted far from `config/seed.toml`, fresh-start makes it match the file again. It is a heavy step, so it asks for `--yes` and the office must be stopped first."
+text = """It retires every team and removes every agent the seed file does not name, and removes other people with all of theirs. Training, history, workspaces, settings and memory are kept. Before changing anything it copies the database, and the office's own changes file, to files marked `before-fresh-start` with the time. If it fails, the changes file is put back. Run `docker compose down`, then `docker compose run --rm api workforce fresh-start /config/seed.toml --yes`, then `docker compose up -d`."""
+
 [[use]]
 how = "docker compose run --rm worker workforce doctor"
 does = "check the whole setup and print what to fix"
+
+[[use]]
+how = "docker compose run --rm api workforce fresh-start /config/seed.toml --yes"
+does = "make the office match the seed file, with the office stopped; the database is backed up first"
 
 [[use]]
 how = "docker compose run --rm api workforce log --limit 40"

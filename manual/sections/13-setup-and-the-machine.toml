@@ -12,8 +12,8 @@ covers = [
   "docs/setup-ubuntu.md",
   "docker-compose.yml",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """Setup is the one-time work of getting WorkForce running: Docker, a GitHub App, a secrets file outside the repository, a seed file, and each project's dependencies installed for the sandbox. The machine is the computer underneath. WorkForce reads its cores, memory, GPU and free disk, and lets you decide what share agents' runs may take, so they never starve the computer you also use. Everything is sized by code, not by agents' guesses."""
 quick = [
   "Secrets live in ~/.config/workforce, outside the repository; the seed file says who and what.",
@@ -35,6 +35,12 @@ done = [
   "scripts/second-copy tries a WorkForce change on a copy of the database, then promotes it once merged",
   "The Architect's conversation cost is capped by WORKFORCE_ARCHITECT_CAP_USD, 5 dollars by default",
   "The inbox command also lists agents stuck on a drill",
+  "workforce fresh-start makes the office match the seed file, backing up the database first and keeping training, history, workspaces, settings and memory",
+  "Seeding also applies the office's recorded deletions of former agents and retired teams",
+  "The guide covers adding people through the lobby, a floor each, and WORKFORCE_COMPANY_NAME for your own building",
+  "The guide describes the failure ladder, which now asks the Lead and then the Captain before blocking a task",
+  "The guide says Discord chat remembers the rest of the day's conversation, up to 20 exchanges",
+  "The guide covers the sandbox's dependencies, which are reinstalled when the code asks for others",
 ]
 
 [[parts]]
@@ -100,11 +106,29 @@ After you merge on GitHub, `scripts/second-copy promote` refuses unless the copy
 
 [[parts]]
 kind = "text"
+heading = "Starting clean from the seed file"
+intro = "Over time the office can drift from the seed file. Fresh-start brings it back in line in one step, and keeps a backup so nothing is lost for good."
+text = """Stop the office with `docker compose down`, run `docker compose run --rm api workforce fresh-start /config/seed.toml --yes`, then `docker compose up -d`. Without `--yes` it refuses and explains.
+
+It retires every team and removes every agent the seed file does not name, and removes other people with all of theirs. Training, history, workspaces, settings and memory are kept. Before changing anything it copies the database, and the office's recorded changes, beside the originals with `before-fresh-start` and the time in the name. If it fails, the recorded changes are put back."""
+
+[[parts]]
+kind = "text"
+heading = "More than one person"
+intro = "Someone else can have teams and a Captain of their own in your office. You are the host and everything already there is yours."
+text = """Add people in the lobby at `/office/join`, which needs `WORKFORCE_OFFICE_PASSWORD`. Each person gets a floor; a new company name starts a new building, and your own is `WORKFORCE_COMPANY_NAME` (default "Head office"). Signed-in people send requests to their own Captain and settle only their own work. Anything about the office itself stays the host's."""
+
+[[parts]]
+kind = "text"
 heading = "The Architect"
 intro = "The Architect reads a whole project and changes nothing. Use it before a large change, to ask how something works or have a plan drawn up."
 text = """Copy the `Architect` role and agent from `config/seed.example.toml` into your seed file, seed again and run `docker compose up -d`. Talk to it by starting a message with its name, or with `/architect <message>`. It may only Read, Glob and Grep, and reads `docs/plans/` first if it exists. A plan always waits for you; on your go-ahead it goes to the Captain as a request.
 
 It runs on the largest model, only when you talk to it. One conversation is capped by `WORKFORCE_ARCHITECT_CAP_USD` (5 dollars by default); `/architect new` starts a fresh one."""
+
+[[use]]
+how = "docker compose run --rm api workforce fresh-start /config/seed.toml --yes"
+does = "make the office match the seed file, with the office stopped first"
 
 [[use]]
 how = "/dropblocked confirm"
@@ -169,3 +193,7 @@ text = "Only NVIDIA GPUs are detected; any other must be entered by hand in the 
 [[revisit]]
 tag = "revisit"
 text = "Setup is long and manual; the guide is for Ubuntu only, and the GitHub App must be created by hand"
+
+[[revisit]]
+tag = "revisit"
+text = "Everyone signed in can still look at every floor and task; hiding other people's work, and Discord for anyone but the host, are not built"

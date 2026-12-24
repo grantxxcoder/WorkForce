@@ -12,8 +12,8 @@ covers = [
   "src/workforce/agents/policy.py",
   "src/workforce/workflows/execution.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """A package is code written by strangers that the project would run. So no worker may simply add one. A worker who needs a package must ask; the facts about it are gathered from the public registry and a vulnerability database; a Lead, the Captain or you decide; and only the Configurator, the one role allowed to touch the package lists, adds it. Fetching happens in a separate installer service, never inside an agent's checkout. Two kinds of project are understood: npm (JavaScript) and PyPI (Python, managed with uv)."""
 quick = [
   "Workers cannot add packages; they ask, and a request moves up the chain until someone decides.",
@@ -33,6 +33,8 @@ done = [
   "After the change is merged, the project's dependencies are reinstalled for the sandbox and the asker is told to continue",
   "Protected files are refused to every role except the Configurator; secrets files and the project's owner-only files are refused to all",
   "Requests settled another way, such as an answer from you or a cancelled task, are closed automatically",
+  "A task that fails every retry asks the Lead, then gets one more try with the answer",
+  "Finished work moves along its team's flow; a step done adds to its work's pull request",
 ]
 
 [[parts]]
@@ -90,6 +92,8 @@ kind = "text"
 heading = "When something goes wrong"
 intro = "A failed install does not lose the request. It stays visible until you act, and settled-elsewhere requests tidy themselves."
 text = """If the dependency refresh fails, the request is marked failed with the reason, and you can run `/package retry` on it. If a request is approved but no team on the project has a Configurator, it cannot be added and goes up the chain for a person to decide.
+
+If the Configurator's task keeps failing, it is not dropped. Once every retry has failed, the task is blocked and the Lead is asked, word for word up the chain. The answer is passed back down and the task gets one more try. When its work is finished, it goes on along its team's flow like any other task; a step of a flow is marked done and the work it belongs to carries on. A step adds to its work's existing pull request instead of opening another.
 
 If you answer the question in your own words, or cancel the Configurator's task, the request is closed as refused and the asker is told not to use the package. If a project has no setup command, nothing is reinstalled and the request simply completes. If no installer service is running, a worker that asks for a package is blocked with that reason."""
 
