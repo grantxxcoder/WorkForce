@@ -107,6 +107,7 @@ class Execution:
             if task.status is not TaskStatus.READY or task.assignee_id is None:
                 return None
             actor = load_actor(session, task.assignee_id)
+            flow.fix_path(session, task)  # a path changed from now on is for new work
             board.transition(task_id, TaskStatus.IN_PROGRESS, actor=actor.label)
             prompt = task_prompt(
                 task,
