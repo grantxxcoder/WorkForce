@@ -3,6 +3,7 @@ title = "Setup and the machine"
 strap = "How WorkForce is first installed, how it sees the computer it runs on, and how much of it agents may use."
 group = "Keeping it running"
 colour = "olive"
+badger = "13"
 covers = [
   "src/workforce/machine.py",
   "src/workforce/sandbox/setup.py",

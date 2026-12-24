@@ -3,6 +3,7 @@ title = "The doctor and troubleshooting"
 strap = "When something fails, what to run first, how to read what it says, and where to look next."
 group = "Keeping it running"
 colour = "clay"
+badger = "12"
 covers = [
   "src/workforce/doctor.py",
   "src/workforce/cli.py",

@@ -3,6 +3,7 @@ title = "Training and fitness"
 strap = "How agents are tested, how their mistakes become drills, and how lessons reach a whole role."
 group = "People & permissions"
 colour = "olive"
+badger = "09"
 covers = [
   "src/workforce/fitness/drills.py",
   "src/workforce/fitness/gym.py",
