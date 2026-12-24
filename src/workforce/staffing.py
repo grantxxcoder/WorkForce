@@ -21,6 +21,7 @@ from workforce.models import (
     Person,
     Project,
     Role,
+    Setting,
     Task,
     TaskStatus,
     Team,
@@ -76,6 +77,8 @@ class Overlay:
             for row in rows:
                 if row.get("person") == old:
                     row["person"] = new
+                    if "prefix" in row:  # a workspace default is named after its workspace
+                        row["name"] = f"{row['prefix']}|{new}"
         self._path.write_text(_to_toml(data))
 
     def drop(self, table: str, name: str) -> None:
@@ -131,6 +134,22 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
         if team is not None:
             team.retired = bool(row["retired"])
             session.add(team)
+    for row in data.get("workspace_settings", []):
+        # A workspace's own defaults (its flows), kept by the workspace's name.
+        whose: int | None = None
+        if row.get("person"):
+            person = session.exec(select(Person).where(Person.name == row["person"])).first()
+            if person is None:
+                continue
+            whose = None if person.host else person.id
+        key = f"{row['prefix']}:{whose if whose is not None else 'main'}"
+        session.merge(Setting(key=key, value=_teams_by_id(session, row["prefix"], row["value"])))
+    for table, column in _TEAM_SETTINGS.items():
+        for row in data.get(table, []):
+            team = team_keyed(session, row["name"])
+            if team is not None:
+                setattr(team, column, json.loads(row["value"]))
+                session.add(team)
     for row in data.get("team_flows", []):
         team = team_keyed(session, row["name"])
         if team is not None:
@@ -380,6 +399,70 @@ def set_team_size(session: Session, overlay: Overlay, team_id: int, size: int) -
     return team
 
 
+def remember_setting(
+    overlay: Overlay, session: Session, prefix: str, workspace_id: int | None, value: str
+) -> None:
+    """A workspace's default (such as its task path), kept with the office's changes so a
+    reset and re-seed brings it back for the teams that follow it. Teams in it are kept
+    by the name the seed file knows them by, since their ids can change on a reset."""
+    person = session.get(Person, workspace_id) if workspace_id is not None else None
+    name = person.name if person is not None else ""
+    overlay.add(
+        "workspace_settings",
+        {
+            "name": f"{prefix}|{name}",
+            "prefix": prefix,
+            "person": name,
+            "value": _teams_by_key(session, prefix, value),
+        },
+    )
+
+
+# A team's own settings kept with the office's changes: overlay table -> team column.
+_TEAM_SETTINGS = {"team_intakes": "intake", "team_askings": "asking", "team_handoffs": "handoffs"}
+
+
+def remember_team_setting(overlay: Overlay, team: Team, column: str) -> None:
+    """A team's own way a request comes in, a question travels, or who hands it work;
+    or (empty) that it follows its workspace's again. Kept for re-seeds."""
+    table = next(name for name, kept in _TEAM_SETTINGS.items() if kept == column)
+    empty: Any = {} if column == "handoffs" else []
+    overlay.add(table, {"name": key_of(team), "value": json.dumps(getattr(team, column) or empty)})
+
+
+def _teams_by_key(session: Session, prefix: str, value: str) -> str:
+    data = json.loads(value)
+    if prefix == "intake" and isinstance(data.get("receiver"), int):
+        team = session.get(Team, data["receiver"])
+        data["receiver"] = f"team:{key_of(team)}" if team else "captain"
+    if prefix == "handoffs" and isinstance(data.get("captain_briefs"), list):
+        found = [session.get(Team, team_id) for team_id in data["captain_briefs"]]
+        data["captain_briefs"] = [f"team:{key_of(team)}" for team in found if team]
+    return json.dumps(data)
+
+
+def _teams_by_id(session: Session, prefix: str, value: str) -> str:
+    def team_id(ref: Any) -> int | None:
+        if isinstance(ref, str) and ref.startswith("team:"):
+            team = team_keyed(session, ref[5:])
+            return team.id if team else None
+        return ref if isinstance(ref, int) else None
+
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return value
+    if not isinstance(data, dict):
+        return value
+    if prefix == "intake" and str(data.get("receiver", "")).startswith("team:"):
+        data["receiver"] = team_id(data["receiver"]) or "captain"
+    if prefix == "handoffs" and isinstance(data.get("captain_briefs"), list):
+        ids = [i for i in (team_id(ref) for ref in data["captain_briefs"]) if i is not None]
+        # A team named there that is gone: the Captain may brief any team rather than none.
+        data["captain_briefs"] = ids or "every"
+    return json.dumps(data)
+
+
 def remember_flow(overlay: Overlay, team: Team) -> None:
     """A team's flow, kept with the office's other changes (as one line of JSON)."""
     overlay.add("team_flows", {"name": key_of(team), "flow": json.dumps(team.flow or [])})
@@ -397,6 +480,7 @@ def add_role(session: Session, overlay: Overlay, entry: dict[str, Any]) -> Role:
     session.add(role)
     session.flush()
     overlay.add("roles", dict(entry))
+    overlay.drop("deleted_roles", role.name)  # made again on purpose: kept on re-seed
     return role
 
 

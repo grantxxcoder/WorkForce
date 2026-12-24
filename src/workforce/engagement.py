@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from workforce import asking, flow, handoffs, intake
 from workforce import people as persons
 from workforce.board.service import BoardError, NotFoundError
 from workforce.chain import ChainOfCommand
@@ -75,7 +76,10 @@ def _above(session: Session, agent: Agent) -> Agent | None:
     """Who this agent turns to. ``None`` is the owner."""
     if agent.kind is AgentKind.ARCHITECT:
         return None  # it talks with the owner alone
-    return ChainOfCommand(session).superior_of(agent)
+    chain = ChainOfCommand(session)
+    # The first one its team's list sends a question about the work to (see ``asking``).
+    steps = chain.steps_for(agent, "")
+    return steps[0] if steps is not None else chain.superior_of(agent)
 
 
 def _best(rules: list[EngagementRule], source: _Who, target: _Who) -> EngagementRule | None:
@@ -95,30 +99,65 @@ def _matching(rules: list[EngagementRule], source: _Who, target: _Who) -> list[E
     ]
 
 
+_KINDS_ASKED = ("code", "design", "money", "deleting", "access")
+
+
+def _first_asked(session: Session, agent: Agent) -> list[tuple[Agent | None, list[str]]]:
+    """Whom this agent first asks, for each kind of question its team's list knows: one
+    entry per person, with the kinds that go to them. One entry when all go one way."""
+    if agent.kind is AgentKind.ARCHITECT:
+        return [(None, [])]
+    chain = ChainOfCommand(session)
+    if chain.steps_for(agent, "") is None:
+        return [(chain.superior_of(agent), [])]
+    order: list[Agent | None] = []
+    kinds: dict[int | None, list[str]] = {}
+    for kind in _KINDS_ASKED:
+        steps = chain.steps_for(agent, "", {kind}) or [None]
+        first = steps[0]
+        key = first.id if first is not None else None
+        if key not in kinds:
+            order.append(first)
+            kinds[key] = []
+        kinds[key].append(kind)
+    if len(order) == 1:
+        return [(order[0], [])]
+    return [(who, kinds[who.id if who is not None else None]) for who in order]
+
+
 def guidance_for(session: Session, agent: Agent) -> str:
-    """What an agent is told about contacting the one above it. "" if no rule is set."""
+    """What an agent is told about contacting whoever it would ask first: for each one
+    its team's question list sends some kind of question to. "" if no rule is set."""
     people = _people(session)
     me = people.get(pk(agent))
     if me is None:
         return ""
-    above = _above(session, agent)
+    rules = list(session.exec(select(EngagementRule)))
     owner = _Who(None, None)
-    target = people.get(pk(above), owner) if above is not None else owner
-    rule = _best(list(session.exec(select(EngagementRule))), me, target)
-    if rule is None or not (rule.guidance.strip() or rule.check_first):
-        return ""
-    whom = format_label(above, target.role) if above and target.role else "the owner"
-    first = [CHECKS[key] for key in rule.check_first if key in CHECKS]
-    return "\n".join(
-        line
-        for line in (
-            f"Before you ask {whom} anything:",
-            f"- Look first in: {', '.join(first)}." if first else "",
-            f"- {rule.guidance.strip()}" if rule.guidance.strip() else "",
-            "- If you have looked and are still unsure, ask. Never guess to avoid asking.",
+    parts = []
+    for above, kinds in _first_asked(session, agent):
+        target = people.get(pk(above), owner) if above is not None else owner
+        rule = _best(rules, me, target)
+        if rule is None or not (rule.guidance.strip() or rule.check_first):
+            continue
+        whom = format_label(above, target.role) if above and target.role else "the owner"
+        about = f" (your questions about: {', '.join(kinds)})" if kinds else ""
+        first = [CHECKS[key] for key in rule.check_first if key in CHECKS]
+        parts.append(
+            "\n".join(
+                line
+                for line in (
+                    f"Before you ask {whom} anything{about}:",
+                    f"- Look first in: {', '.join(first)}." if first else "",
+                    f"- {rule.guidance.strip()}" if rule.guidance.strip() else "",
+                )
+                if line
+            )
         )
-        if line
-    )
+    if not parts:
+        return ""
+    sure = "- If you have looked and are still unsure, ask. Never guess to avoid asking."
+    return "\n".join([*parts, sure])
 
 
 def graph(session: Session) -> dict[str, Any]:
@@ -193,10 +232,31 @@ def graph(session: Session) -> dict[str, Any]:
     return {
         "nodes": nodes,
         "edges": edges,
+        "paths": _paths(session),
         "checks": CHECKS,
         "teams": sorted({node["team"] for node in nodes if node["team"]}),
         "projects": sorted({node["project"] for node in nodes if node["project"]}),
     }
+
+
+def _paths(session: Session) -> dict[str, dict[str, Any]]:
+    """Each team's flows, as set on the Flows page, so the drawing shows the same thing."""
+    found: dict[str, dict[str, Any]] = {}
+    for team in session.exec(select(Team).where(col(Team.retired).is_(False))):
+        found[team.name] = {
+            "request": intake.team_path(session, team),
+            "receiver": intake.receiver(session, team.person_id),
+            "receiver_name": _team_name(session, intake.receiver(session, team.person_id)),
+            "task": flow.team_path(session, team),
+            "question": asking.team_path(session, team),
+            "handoffs": handoffs.describe(session, team),
+        }
+    return found
+
+
+def _team_name(session: Session, team_id: str | int) -> str:
+    team = session.get(Team, team_id) if isinstance(team_id, int) else None
+    return team.name if team is not None else ""
 
 
 _LEVELS = {AgentKind.CAPTAIN: 1, AgentKind.ARCHITECT: 1, AgentKind.LEAD: 2, AgentKind.WORKER: 3}

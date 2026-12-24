@@ -582,3 +582,20 @@ def test_a_name_that_only_fits_another_kind_of_project_is_refused_by_code(shop, 
     shop.drain()
     assert "'Zod' is not a valid npm package name" in shop.task(task).blocked_reason
     assert shop.runner.requests_for("Lena") == []
+
+
+def test_a_package_question_skips_a_role_step_to_whoever_may_decide_it(shop, ids):
+    from workforce import asking
+
+    with Session(shop.engine) as session:
+        qa = {"kind": "role", "role": "QA", "answers": ["anything"]}
+        asking.set_team_path(session, ids.alpha, [qa, asking._core(asking.LEAD),
+                                                  asking._core(asking.CAPTAIN),
+                                                  asking._core(asking.YOU)])  # fmt: skip
+        session.commit()
+    shop.runner.script("Ada", ASK)
+    shop.runner.script("Lena", "APPROVE: widely used")
+    add_ready_task(shop, ids.alpha, ids.ada)
+    add_and_review(shop)
+    assert request_of(shop).decided_by == "Lena (Lead)"
+    assert not any("PACKAGE REQUEST" in r.prompt for r in shop.runner.requests_for("Quinn"))

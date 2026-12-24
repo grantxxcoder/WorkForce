@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -25,7 +26,7 @@ from workforce.runs import service as runs
 from workforce.sandbox.client import Checks
 from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
-from workforce.workflows.review import hand_over
+from workforce.workflows.review import files_of, hand_over, move_on
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ class Execution:
             if task.status is not TaskStatus.READY or task.assignee_id is None:
                 return None
             actor = load_actor(session, task.assignee_id)
+            flow.fix_path(session, task)  # a path changed from now on is for new work
             board.transition(task_id, TaskStatus.IN_PROGRESS, actor=actor.label)
             prompt = task_prompt(
                 task,
@@ -315,7 +317,10 @@ class Execution:
     def _record(self, assignment: _Assignment, result: _Result) -> None:
         task_id, agent, label = assignment.task.id, assignment.actor.agent, assignment.actor.label
         assert task_id is not None
-        with session_scope(self._engine) as session:
+        # A step's part finishing moves its work on: under the lock, through the commit,
+        # like every other record of a step being over.
+        lock = flow.JOIN if flow.is_part(assignment.task) else nullcontext()
+        with lock, session_scope(self._engine) as session:
             board = Board(session)
             task = board.get_task(task_id)
             task.cost_usd += result.cost_usd
@@ -387,10 +392,12 @@ class Execution:
         """Finished work goes on along its team's flow. A step of the flow is done, and
         the work it belongs to carries on."""
         if not flow.is_part(task):
-            flow.advance(session, task, TaskStatus.IN_QA, actor=label, detail=detail)
+            move_on(self._staff, session, task, actor=label, detail=detail)
             return
         Board(session).transition(pk(task), TaskStatus.DONE, actor=label, detail=detail)
-        moved = flow.part_finished(session, task, done=True)
+        work = Board(session).get_task(task.step_of) if task.step_of else None
+        files = files_of(self._staff, session, work) if work else None
+        moved = flow.part_finished(session, task, done=True, files=files)
         if moved is not None and moved[1] is TaskStatus.AWAITING_SIGNOFF:
             hand_over(self._staff, session, moved[0])
 

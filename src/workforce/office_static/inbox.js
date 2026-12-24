@@ -26,6 +26,10 @@ const ANSWERS = {
     { label: "Approve", path: (id) => `/office/admin/packages/${id}/approve`, done: "Approved. A task adds it; you sign that off as usual." },
     { label: "Decline", text: "Why, or what to use instead", needs: true, path: (id) => `/office/admin/packages/${id}/reject`, done: "Declined. The agent is told." },
   ],
+  plan: [
+    { label: "Yes, start it", path: (id) => `/office/admin/briefs/${id}/plan-ok`, done: "Approved. The tasks start." },
+    { label: "Plan it again", text: "What to change in the plan", needs: true, path: (id) => `/office/admin/briefs/${id}/plan-redo`, done: "Back with the Lead." },
+  ],
   signoff: [
     { label: "Approve and merge", path: (id) => `/office/admin/tasks/${id}/approve`, done: "Merged." },
     { label: "Send back", text: "What to change", needs: true, path: (id) => `/tasks/${id}/request-changes`, done: "Sent back." },
@@ -183,7 +187,8 @@ list.addEventListener("click", (event) => {
     problem.hidden = false;
     return form.elements.text.focus();
   }
-  const payload = answer.payload || (answer.text ? { text } : {});
+  // A plan's answer names the plan it was about, so a yes to a replaced plan is refused.
+  const payload = { ...(answer.payload || (answer.text ? { text } : {})), ...(item.round ? { round: item.round } : {}) };
   for (const other of form.querySelectorAll("button")) other.disabled = true;
   dispatchEvent(new CustomEvent("office:change", { detail: {
     path: answer.path(item.id),

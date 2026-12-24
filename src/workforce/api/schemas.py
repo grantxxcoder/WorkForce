@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from workforce.models import Agent, Brief, Directive, Question, Task, TaskEvent, TaskStatus
 
@@ -85,10 +85,43 @@ class RoleLook(BaseModel):
     look: dict[str, Any] = Field(default_factory=dict)
 
 
-class FlowSteps(BaseModel):
-    """A team's extra steps, in order: each {role, at, does}, and its id if it has one."""
+class PlanAnswer(BaseModel):
+    """The owner's yes or no to a Lead's plan: ``round`` names the plan he saw, so a yes
+    to a plan since replaced is refused. ``text``: what to change, for a no."""
 
-    steps: list[dict[str, str]] = Field(default_factory=list)
+    text: str = ""
+    round: int | None = None
+
+
+class IntakeChange(BaseModel):
+    """A workspace's default way in, who receives its requests ("captain" or a team id),
+    or both."""
+
+    path: list[dict[str, Any]] | None = None
+    receiver: str | int | None = None
+    for_workspace: str | None = None
+
+
+class HandoffChange(BaseModel):
+    """Which teams the Captain gives requests to ("every" or ids), and which roles a Lead
+    gives tasks to (["anyone"] or role names; None for a team: its workspace's)."""
+
+    captain_briefs: list[int] | str | None = None
+    lead_gives_to: list[str] | None = None
+    for_workspace: str | None = None
+
+
+class FlowPath(BaseModel):
+    """A path, step by step (see ``flow``). None for a team: follow the workspace's.
+
+    ``path`` must be given, even as null, and nothing else may be: a request from an
+    older office that sent ``steps`` is refused rather than read as "follow the default".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: list[dict[str, Any]] | None
+    for_workspace: str | None = None  # a default's workspace as read: "" is the main one
 
 
 class Size(BaseModel):

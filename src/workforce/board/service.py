@@ -12,15 +12,18 @@ S = TaskStatus
 ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.BACKLOG: frozenset({S.READY}),
     S.READY: frozenset({S.IN_PROGRESS, S.BACKLOG}),
-    # Straight to done is only for a step of a team's flow (see ``flow``).
-    S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY, S.IN_STEP, S.DONE}),
-    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED, S.IN_STEP}),
-    S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
+    # Straight to done is only for a step of a team's flow. A team's path can switch QA
+    # or the Lead off, or put the Lead first (see ``flow``).
+    S.IN_PROGRESS: frozenset(
+        {S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.BLOCKED, S.READY, S.IN_STEP, S.DONE}
+    ),
+    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
+    S.IN_LEAD_REVIEW: frozenset({S.IN_QA, S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
     S.IN_STEP: frozenset(
         {S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.IN_STEP, S.READY, S.BLOCKED}
     ),
     S.AWAITING_SIGNOFF: frozenset({S.DONE, S.READY, S.BLOCKED}),
-    S.BLOCKED: frozenset({S.READY, S.BACKLOG, S.IN_QA, S.IN_LEAD_REVIEW}),
+    S.BLOCKED: frozenset({S.READY, S.BACKLOG, S.IN_QA, S.IN_LEAD_REVIEW, S.IN_STEP}),
     S.DONE: frozenset(),
     S.CANCELLED: frozenset(),
 }
@@ -140,7 +143,13 @@ class Board:
             )
         self.log(task, actor, "retry", f"{retries + 1} of {MAX_RETRIES}")
         came_from = self.blocked_from(task_id)
-        stage = came_from if came_from in (S.IN_QA, S.IN_LEAD_REVIEW) else S.READY
+        stage: TaskStatus = came_from if came_from in (S.IN_QA, S.IN_LEAD_REVIEW) else S.READY
+        if came_from is S.IN_STEP and task.steps_running:
+            stage = S.IN_STEP  # the steps it was waiting on are tried again, not the work
+        elif stage is S.READY:
+            # The work is done again, so every step of its path after it is done again:
+            # an approval given before is not kept for work that may change.
+            task.steps_done, task.steps_running = [], []
         return self.transition(task_id, stage, actor=actor, detail="Retry")
 
     def blocked_from(self, task_id: int) -> TaskStatus:

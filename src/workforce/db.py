@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 39
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -138,6 +138,21 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE task ADD COLUMN steps_done JSON",
         "ALTER TABLE task ADD COLUMN step_target VARCHAR NOT NULL DEFAULT ''",
     ],
+    # A task keeps the path it started on; steps going on at once. Old team flows are
+    # read as they are (see ``flow.upgrade``).
+    34: [
+        "ALTER TABLE task ADD COLUMN path JSON",
+        "ALTER TABLE task ADD COLUMN steps_running JSON",
+    ],
+    # How a request comes in, per team; notes and the owner's feedback on a brief.
+    35: [
+        "ALTER TABLE team ADD COLUMN intake JSON",
+        "ALTER TABLE brief ADD COLUMN notes JSON",
+        "ALTER TABLE brief ADD COLUMN feedback VARCHAR NOT NULL DEFAULT ''",
+    ],
+    36: ["ALTER TABLE team ADD COLUMN asking JSON"],  # how a question travels, per team
+    37: ["ALTER TABLE team ADD COLUMN handoffs JSON"],  # who hands a team work
+    38: ["ALTER TABLE brief ADD COLUMN plan_round INTEGER NOT NULL DEFAULT 0"],
 }
 _REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists
 _UNCHECKED = {30}  # rebuilds of a table others point at

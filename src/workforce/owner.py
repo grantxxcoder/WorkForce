@@ -1,8 +1,9 @@
 """Everything the owner can do: give direction, answer questions, see what needs attention."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeVar
 
+from sqlalchemy import update
 from sqlmodel import Session, col, select
 
 from workforce import flow, people
@@ -39,6 +40,7 @@ class Inbox:
     blocked: list[Task]
     failed_directives: list[Directive]
     failed_briefs: list[Brief]
+    plans_waiting: list[Brief] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
@@ -48,6 +50,7 @@ class Inbox:
             or self.blocked
             or self.failed_directives
             or self.failed_briefs
+            or self.plans_waiting
         )
 
 
@@ -179,6 +182,62 @@ class OwnerDesk:
         self._session.add(row)
         return row
 
+    def _waiting_plan(self, brief_id: int, plan_round: int | None) -> Brief:
+        brief = self._session.get(Brief, brief_id)
+        if brief is None:
+            raise NotFoundError(f"Brief {brief_id} does not exist")
+        if not people.owns_team(self._session, self._person, brief.team_id):
+            raise BoardError(f"Brief {brief_id} is not yours")
+        if brief.status is not PlanStatus.AWAITING_APPROVAL:
+            raise BoardError(f"Brief {brief_id} has no plan waiting for you")
+        if plan_round is not None and plan_round != brief.plan_round:
+            raise BoardError(
+                f"That plan for brief {brief_id} was replaced by a newer one: plan "
+                f"{brief_id}.{brief.plan_round}. Look at that one before saying yes or no."
+            )
+        return brief
+
+    def _settle(self, brief: Brief, status: PlanStatus, detail: str) -> None:
+        """Take the brief out of waiting, unless someone else already did: two answers to
+        one plan never both count."""
+        moved = self._session.execute(
+            update(Brief)
+            .where(col(Brief.id) == brief.id, col(Brief.status) == PlanStatus.AWAITING_APPROVAL)
+            .where(col(Brief.plan_round) == brief.plan_round)
+            .values(status=status, detail=detail)
+        )
+        if moved.rowcount != 1:  # type: ignore[attr-defined]
+            raise BoardError(f"Brief {brief.id}'s plan was already settled")
+        self._session.refresh(brief)
+
+    def plan_tasks(self, brief_id: int) -> list[Task]:
+        query = select(Task).where(Task.brief_id == brief_id, Task.status == TaskStatus.BACKLOG)
+        return list(self._session.exec(query.order_by(col(Task.id))))
+
+    def approve_plan(self, brief_id: int, plan_round: int | None = None) -> list[Task]:
+        """Yes to a Lead's plan: its tasks start. ``plan_round`` names the plan he saw."""
+        brief = self._waiting_plan(brief_id, plan_round)
+        self._settle(brief, PlanStatus.PLANNED, "You approved the plan")
+        board = Board(self._session)
+        tasks = self.plan_tasks(brief_id)
+        for task in tasks:
+            board.transition(pk(task), TaskStatus.READY, actor=OWNER, detail="Plan approved")
+        return tasks
+
+    def redo_plan(self, brief_id: int, feedback: str, plan_round: int | None = None) -> Brief:
+        """No to a Lead's plan: its tasks are dropped and the Lead plans again with what
+        you said. Those who looked at the request first are not asked again."""
+        if not feedback.strip():
+            raise BoardError("Say what the Lead should change in the plan")
+        brief = self._waiting_plan(brief_id, plan_round)
+        self._settle(brief, PlanStatus.OPEN, "Sent back to the Lead to plan again")
+        board = Board(self._session)
+        for task in self.plan_tasks(brief_id):
+            board.transition(pk(task), TaskStatus.CANCELLED, actor=OWNER, detail="Plan redone")
+        brief.feedback = feedback.strip()
+        self._session.add(brief)
+        return brief
+
     def withdraw(self, request_id: int) -> Directive:
         """Take back a request that has not been turned into work: still waiting, waiting
         on a question, or failed in planning. Its open questions are closed."""
@@ -227,6 +286,15 @@ class OwnerDesk:
                 row for row in self._failed(Directive) if row.person_id == self._person
             ],
             failed_briefs=[row for row in self._failed(Brief) if row.team_id in mine],
+            plans_waiting=[
+                brief
+                for brief in self._session.exec(
+                    select(Brief)
+                    .where(Brief.status == PlanStatus.AWAITING_APPROVAL)
+                    .order_by(col(Brief.id))
+                )
+                if brief.team_id in mine
+            ],
         )
 
     def _failed(self, model: type[P]) -> list[P]:

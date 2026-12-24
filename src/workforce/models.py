@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import JSON, Column, UniqueConstraint
 from sqlmodel import Field, SQLModel
@@ -57,6 +58,7 @@ class PlanStatus(StrEnum):
 
     OPEN = "open"
     CLARIFYING = "clarifying"
+    AWAITING_APPROVAL = "awaiting_approval"  # a brief's plan waits for the owner's yes
     PLANNED = "planned"
     FAILED = "failed"
 
@@ -112,8 +114,14 @@ class Team(SQLModel, table=True):
     type: TeamType
     project_id: int = Field(foreign_key="project.id")
     max_agents: int = 5
-    # Extra steps in how work travels through the team: [{id, role, at, does}]. See ``flow``.
-    flow: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own path for its work (see ``flow``); empty: it follows its workspace's.
+    flow: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own way a request comes in (see ``intake``); empty: its workspace's.
+    intake: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own way a question travels (see ``asking``); empty: its workspace's.
+    asking: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    # The team's own list of who hands it work (see ``handoffs``); empty: its workspace's.
+    handoffs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     paused: bool = False  # a paused team starts no new work; running jobs finish
     retired: bool = False  # gone from the office and given no work; its history is kept
     theme: str = "midnight-neon"  # how the team's room looks in the office view
@@ -179,7 +187,10 @@ class Task(SQLModel, table=True):
     step_of: int | None = None  # the work this is a step of (a plain id)
     step: str = ""  # which step it is
     steps_done: list[str] = Field(default_factory=list, sa_column=Column(JSON))  # on the work
-    step_target: str = ""  # where the work goes once its steps at this point are done
+    step_target: str = ""  # only on work started before paths were kept
+    # The path the work travels, fixed when it starts along it; steps going on now.
+    path: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
+    steps_running: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
     last_failure: str = ""  # what went wrong last time, told to whoever tries next
     summary: str = ""  # what the assignee reported on its latest run
     review_rounds: int = 0
@@ -230,6 +241,10 @@ class Brief(SQLModel, table=True):
     detail: str = ""
     urgent: bool = False  # an error report: starts before other waiting work
     created_by: str
+    # What those who looked at it before the Lead planned it said: [{role, text}].
+    notes: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+    feedback: str = ""  # why the owner sent the Lead's last plan back
+    plan_round: int = 0  # which plan is waiting for the owner, so an old "yes" is refused
     created_at: datetime = Field(default_factory=utcnow)
 
 

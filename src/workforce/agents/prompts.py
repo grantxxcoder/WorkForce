@@ -290,6 +290,20 @@ def qa_prompt(task: Task, diff: str, checks_run: str = "") -> str:
     )
 
 
+def step_check_prompt(task: Task, does: str, diff: str) -> str:
+    """A check a team put in its own path, such as a security review."""
+    return _join(
+        f"Check the work done for task #{task.id}: {task.title}\n\n{task.description}".strip(),
+        f"Your check, as your team's flow describes it:\n{does}",
+        f"The author's summary:\n{task.summary}",
+        f"The change:\n{diff}",
+        "Judge only what your check is about; the rest is checked by others. The checkout "
+        "you can read is the author's branch.",
+        'Decide "approve" with a one-paragraph report, or "changes" with a specific list of '
+        "what must change. Leave checks empty.",
+    )
+
+
 def lead_review_prompt(task: Task, qa_report: str) -> str:
     return _join(
         f"Give final approval for task #{task.id}: {task.title}\n\n{task.description}".strip(),
@@ -330,6 +344,16 @@ def captain_plan_prompt(directive: str, teams: str, clarifications: Clarificatio
         "say why in one sentence. If the owner is saying how much of this machine the "
         'workforce may use, decide "machine" and give the percentage he named; the system '
         "applies it.",
+    )
+
+
+def advise_prompt(request: str, does: str, team: str) -> str:
+    """Someone looks at a request before the team's Lead plans it."""
+    return _join(
+        f"A request has reached the team {team}, and its Lead will plan it into tasks:\n{request}",
+        f"Before that, your part, as the team's flow describes it:\n{does}",
+        "Read what you need in the repository. Change nothing. Write what the Lead should "
+        "know or decide before planning; the Lead plans, not you.",
     )
 
 

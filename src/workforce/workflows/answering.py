@@ -50,6 +50,11 @@ class Answering:
             actor = load_actor(session, question.recipient_id)
             subject = chain.subject_of(question)
             wanted = packages.pending_for(session, question)
+            if wanted is not None and actor.agent.kind not in (AgentKind.LEAD, AgentKind.CAPTAIN):
+                # Adding a package is a Lead's or the Captain's decision, whoever a team's
+                # question list sends it to first: it goes on to the next one, unread.
+                self._pass_up(session, question, "", "a package is not mine to decide")
+                return
             if wanted is not None:
                 package_ask = package_prompt(
                     asker=agent_label(session, question.asker_id),

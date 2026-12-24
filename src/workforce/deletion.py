@@ -1,4 +1,5 @@
-"""Deleting for good: a former agent, or a retired team with everything it did.
+"""Deleting for good: a former agent, a retired team with everything it did, or a role
+with everyone who has it.
 
 Removing an agent or retiring a team keeps its history. Deleting it takes that history
 too: its tasks, runs, questions, notes and mistakes. Two things are kept on purpose:
@@ -13,7 +14,9 @@ its team, or a retired team. A name deleted here is remembered in the office fil
 re-seeding does not bring it back.
 """
 
+import json
 from collections.abc import Iterable
+from typing import Any
 
 from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
@@ -31,13 +34,17 @@ from workforce.models import (
     EngagementRule,
     Highlight,
     Incident,
+    Lesson,
     Notification,
     PackageRequest,
     Question,
     Retraining,
+    Role,
     RunJob,
+    Setting,
     Task,
     TaskEvent,
+    TaskStatus,
     Team,
     TeamReview,
     Transcript,
@@ -109,6 +116,130 @@ def delete_team(
     return shown, len(names)
 
 
+_FINISHED = (TaskStatus.DONE, TaskStatus.CANCELLED)
+_ONE_OF_A_KIND = (AgentKind.CAPTAIN, AgentKind.COACH, AgentKind.ARCHIVIST, AgentKind.ARCHITECT)
+
+
+def role_blockers(session: Session, role_id: int) -> str:
+    """Why a role cannot be deleted now, in words; "" if it can."""
+    agents = list(session.exec(select(Agent).where(Agent.role_id == role_id)))
+    special = [a.name for a in agents if a.kind in _ONE_OF_A_KIND]
+    if special:
+        verb = "has" if len(special) == 1 else "have"
+        return f"{', '.join(special)} {verb} it, and the company needs them."
+    leads = [a.name for a in agents if a.kind is AgentKind.LEAD and a.team_id is not None]
+    if leads:
+        return f"{', '.join(leads)} lead{'s' if len(leads) == 1 else ''} a team with it."
+    busy = [
+        a.name for a in agents
+        if session.get(Activity, a.id) is not None
+    ]  # fmt: skip
+    if busy:
+        return f"{', '.join(busy)} {'is' if len(busy) == 1 else 'are'} working right now."
+    ids = [a.id for a in agents]
+    open_ = session.exec(
+        select(Task.id).where(
+            col(Task.assignee_id).in_(ids), col(Task.status).not_in(_FINISHED)
+        )
+    ).all()  # fmt: skip
+    if open_:
+        listed = ", ".join(f"#{task}" for task in open_)
+        return f"Its agents still have tasks {listed}. Finish, cancel or reassign them first."
+    waiting = sorted(
+        pk(task)
+        for task in session.exec(select(Task).where(Task.status == TaskStatus.IN_STEP))
+        if any(slot.get("agent") in ids for slot in task.steps_running or [])
+    )
+    if waiting:
+        listed = ", ".join(f"#{task}" for task in waiting)
+        return f"Its agents are a step of tasks {listed} still going on. Let those finish first."
+    leaving = set(ids)
+    for team_id in {a.team_id for a in agents if a.team_id is not None}:
+        reviewers = [
+            agent
+            for agent, role in session.exec(
+                select(Agent, Role)
+                .join(Role, col(Role.id) == col(Agent.role_id))
+                .where(Agent.team_id == team_id, col(Role.can_review).is_(True))
+            )
+        ]
+        if reviewers and all(agent.id in leaving for agent in reviewers):
+            team = session.get_one(Team, team_id)
+            return f"It would leave {team.name} with nobody to review its work."
+    role = session.get_one(Role, role_id)
+    named = flows_naming(session, role.name)
+    if named:
+        return f"It is named in {', '.join(named)}. Take it out of those first."
+    return ""
+
+
+def flows_naming(session: Session, role: str) -> list[str]:
+    """Every saved flow that names a role: a team's own, or a workspace's default."""
+
+    def names(rows: Any) -> bool:
+        if isinstance(rows, dict):
+            return role in (rows.get("lead_gives_to") or [])
+        return any(isinstance(row, dict) and row.get("role") == role for row in rows or [])
+
+    words_for = {
+        "flow": "how a task travels",
+        "intake": "how a request comes in",
+        "asking": "how a question travels",
+        "handoffs": "who hands work to whom",
+    }
+    found = []
+    for team in session.exec(select(Team).where(col(Team.retired).is_(False))):
+        for column, words in words_for.items():
+            if names(getattr(team, column)):
+                found.append(f"{team.name}'s {words}")
+    for setting in session.exec(select(Setting)):
+        prefix, _, whose = setting.key.partition(":")
+        if prefix not in words_for:
+            continue
+        try:
+            value = json.loads(setting.value)
+        except ValueError:
+            continue
+        rows = value.get("path", value) if prefix == "intake" else value
+        if names(rows):
+            where = "the main workspace" if whose == "main" else f"workspace {whose}"
+            found.append(f"{where}'s default {words_for[prefix]}")
+    return found
+
+
+def delete_role(
+    session: Session, overlay: Overlay, role_id: int, memory: MemoryStore | None = None
+) -> tuple[str, list[str]]:
+    """Delete a role for good, with every agent who has it and all they did, and the
+    lessons written for it. Returns its name and the agents who went."""
+    role = session.get(Role, role_id)
+    if role is None:
+        raise NotFoundError(f"Role {role_id} does not exist")
+    why = role_blockers(session, role_id)
+    if why:
+        raise BoardError(f"{role.name} cannot be deleted: {why}")
+    agents = list(session.exec(select(Agent).where(Agent.role_id == role_id)))
+    names = [agent.name for agent in agents]
+    called = role.name
+    if agents:
+        _purge(session, agent_ids={pk(a) for a in agents}, task_ids=set(), brief_ids=set(),
+               team_ids=set())  # fmt: skip
+    session.execute(delete(Lesson).where(col(Lesson.role_id) == role_id))
+    session.delete(role)
+    for table in ("roles", "role_changes"):
+        overlay.drop(table, called)
+    for name in names:
+        overlay.drop("agents", name)
+        overlay.drop("agent_models", name)
+        overlay.drop("removed_agents", name)
+        overlay.add("deleted_agents", {"name": name})
+    overlay.add("deleted_roles", {"name": called})
+    if memory is not None:
+        for name in names:
+            memory.forget("agents", name)
+    return called, names
+
+
 def apply_deletions(session: Session, overlay: Overlay) -> None:
     """After a re-seed: delete again whatever the seed file brought back."""
     data = overlay.read()
@@ -121,6 +252,10 @@ def apply_deletions(session: Session, overlay: Overlay) -> None:
         agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
         if agent is not None:
             _purge(session, agent_ids={pk(agent)}, task_ids=set(), brief_ids=set(), team_ids=set())
+    for row in data.get("deleted_roles", []):
+        role = session.exec(select(Role).where(Role.name == row["name"])).first()
+        if role is not None and not role_blockers(session, pk(role)):
+            delete_role(session, Overlay(None), pk(role))
 
 
 def _purge_team(session: Session, team: Team, members: list[Agent]) -> None:

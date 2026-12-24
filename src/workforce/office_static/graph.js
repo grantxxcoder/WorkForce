@@ -486,11 +486,21 @@ panel.addEventListener("submit", (event) => {
 });
 
 // ---------------------------------------------------------------- the flow chart
-// How work and questions travel. The steps are how the system is built; the names and
-// the rules on each hop come from the team chosen above.
+// How work and questions travel for the team chosen above: drawn from its flows as set
+// on the Flows page, so the two always agree. The rules on each hop are set here.
+const WHEN = {
+  urgent: "only for error reports", mentions: "only if it mentions", long: "only if longer than",
+  many_tasks: "only if more than", files: "only if files changed in", no_files: "only if no files changed in",
+  docs: "only if docs changed", code: "only if more than docs changed", few: "only if at most",
+  many: "only if more than", title: "only if the title mentions",
+};
+const when = (row) => (row.when && row.when.if && row.when.if !== "always"
+  ? `${WHEN[row.when.if] || row.when.if}${row.when.value ? ` ${row.when.value}` : ""}` : "");
+
 function drawFlow() {
   if (!data) return;
   const team = teamPick.value || data.teams[0] || "";
+  const paths = (data.paths || {})[team];
   const members = [...nodes.values()].filter((node) => node.team === team);
   const lead = members.find((node) => node.kind === "lead");
   const workers = members.filter((node) => node.kind === "worker");
@@ -507,29 +517,44 @@ function drawFlow() {
       <span class="more">${escapeHtml(rule)} · ${edge.today} today · ${edge.week} in 7 days</span></li>`;
   };
   const up = (node) => edges.find((edge) => node && edge.from === node.id);
+  if (!paths) {
+    flow.innerHTML = `<p class="facts">There are no teams yet.</p>`;
+    return;
+  }
+  const leadName = lead ? lead.label : "The Lead";
+  const gives = paths.handoffs.lead_gives_to.includes("anyone") ? names(workers) : paths.handoffs.lead_gives_to.join(", ");
+  const request = paths.request.map((row) => ({
+    arrives: () => step("You", "you", "say what you want", paths.receiver === "captain" ? "In chat, or New request." : `Sent straight to ${paths.receiver_name || "one team"}.`)
+      + (paths.receiver === "captain" ? step(captain ? captain.label : "The Captain", "agent", "plans it and briefs a team") : ""),
+    advise: () => step(row.role, "agent", "looks at it before the Lead plans", [row.does, when(row)].filter(Boolean).join(" · ")),
+    plan: () => step(leadName, "agent", "splits it into tasks", row.max_tasks ? `At most ${row.max_tasks}.` : ""),
+    approve: () => (row.on ? step("You", "you", "approve the plan", when(row)) : ""),
+    assign: () => step("Routing", "code", row.how === "least_busy" ? "gives each task to whoever is least busy" : "gives each task to whom the Lead picked", `Only to: ${gives}.`),
+  }[row.kind] || (() => ""))()).join("");
+  const task = paths.task.filter((row) => row.on !== false).map((row) => ({
+    work: () => step(gives, "agent", "does the task in a copy of its own", "Then the project's checks run."),
+    qa: () => step("QA", "agent", "reviews the change", when(row)),
+    lead: () => step(leadName, "agent", "approves it", when(row)),
+    do: () => step(row.role, "agent", row.does, [row.with_above ? "at the same time as the step above" : "", when(row)].filter(Boolean).join(" · ")),
+    check: () => step(row.role, "agent", `checks it: ${row.does}`, [row.with_above ? "at the same time as the step above" : "", when(row)].filter(Boolean).join(" · ")),
+    signoff: () => step("You", "you", "sign it off", "It appears under Notifications. Merging is yours."),
+  }[row.kind] || (() => ""))()).join("");
+  const asked = paths.question.filter((row) => row.on !== false);
+  const kinds = (row) => (row.answers || ["anything"]).includes("anything") ? "" : `Answers: ${row.answers.join(", ")}.`;
+  const question = step(names(workers), "agent", "is unsure and asks, after looking where its rule says")
+    + hop(up(workers[0]))
+    + asked.map((row) => ({
+      lead: () => step(leadName, "agent", "answers, or passes it on", kinds(row)),
+      captain: () => step(captain ? captain.label : "The Captain", "agent", "answers, or passes it on", kinds(row)),
+      role: () => step(row.role, "agent", "answers, or passes it on", kinds(row)),
+      you: () => step("You", "you", "answer", { urgent: "Told at once.", inbox: "Only in Notifications." }[row.reach] || "The answer goes back down and the work resumes."),
+    }[row.kind] || (() => ""))()).join("");
   flow.innerHTML = `
-    <p class="facts">${team ? `Shown for ${escapeHtml(team)}. Pick another team above.` : "There are no teams yet."}</p>
+    <p class="facts">Shown for ${escapeHtml(team)}. Pick another team above. Change these on the Flows page.</p>
     <div class="lanes">
-      <section><h3>How a request travels</h3><ol>
-        ${step("You", "you", "say what you want", "In chat, or Actions, New request.")}
-        ${step(captain ? captain.label : "The Captain", "agent", "plans it and briefs a team", "Skipped by code when only one team can take it. A large request waits for your go-ahead.")}
-        ${step(lead ? lead.label : "The Lead", "agent", "splits it into tasks and names the files each touches")}
-        ${step("Routing", "code", "gives each task to someone allowed to change those files", "Nobody is given a protected or owner-only file they may not change.")}
-        ${step(names(workers), "agent", "does the task in a copy of its own", "Its tools are checked on every call.")}
-        ${step("Checks", "code", "run the project's checks", "A failure goes straight back to the worker, with the reason.")}
-        ${step("QA", "agent", "reviews the change")}
-        ${step(lead ? lead.label : "The Lead", "code", "approval is automatic", "When QA approved, every check passed and no protected file was touched. Otherwise the Lead looks.")}
-        ${step("You", "you", "sign it off", "It appears under Notifications. Merging is yours.")}
-      </ol></section>
-      <section><h3>How a question travels</h3><ol>
-        ${step(names(workers), "agent", "is unsure and asks, after looking where its rule says")}
-        ${hop(up(workers[0]))}
-        ${step(lead ? lead.label : "The Lead", "agent", "answers, or passes it up word for word")}
-        ${hop(up(lead))}
-        ${step(captain ? captain.label : "The Captain", "agent", "answers, or passes it up word for word")}
-        ${hop(up(captain))}
-        ${step("You", "you", "answer", "The answer goes back down word for word and the work resumes.")}
-      </ol>
+      <section><h3>How a request comes in</h3><ol>${request}</ol></section>
+      <section><h3>How a task travels</h3><ol>${task}</ol></section>
+      <section><h3>How a question travels</h3><ol>${question}</ol>
       <p class="facts">Click a hop to set its rule. Nothing is ever held back: a rule says where to look first.</p></section>
     </div>`;
 }

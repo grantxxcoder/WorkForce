@@ -64,6 +64,8 @@ The commands below are shortcuts.
 /cancel <task id> [reason]
 /dropblocked - list the blocked tasks; /dropblocked confirm cancels them all
 /replan <request id> - try again to plan a request that failed
+/plan-ok <plan number> - yes to a Lead's plan that waits for you (e.g. 12.1): its tasks start
+/plan-redo <plan number> <what to change> - the Lead plans it again with what you said
 /withdraw <request id> - take back a request that has not become work yet
 /reassign <task id> <agent name>
 /task <agent name>: <title> - create a task for one worker yourself
@@ -188,6 +190,8 @@ class OwnerCommands:
             "/cancel": self._cancel,
             "/dropblocked": self._drop_blocked,
             "/replan": self._replan,
+            "/plan-ok": self._plan_ok,
+            "/plan-redo": self._plan_redo,
             "/withdraw": self._withdraw,
             "/reassign": self._reassign,
             "/task": self._task,
@@ -222,6 +226,11 @@ class OwnerCommands:
         ]
         lines += [f"Failed request {d.id}: {d.detail}" for d in inbox.failed_directives]
         lines += [f"Failed brief {b.id}: {b.detail}" for b in inbox.failed_briefs]
+        lines += [
+            f"Plan for brief {b.id} waits for your yes ({b.detail}): /plan-ok {b.id}.{b.plan_round}"
+            f" or /plan-redo {b.id}.{b.plan_round} <what to change>"
+            for b in inbox.plans_waiting
+        ]
         lines += stuck  # the same list the office counts and shows
         return "\n\n".join(lines)
 
@@ -270,20 +279,12 @@ class OwnerCommands:
         if not argument:
             raise CommandError("/flow <team name>")
         team = self._team_named(argument)
-        steps = flow.steps_of(team)
-        lines = [f"{team.name}: how work travels", "1. The work, by the task's own worker"]
-        stages = [
-            (flow.AFTER_WORK, "QA: checks and review"),
-            (flow.AFTER_QA, "The Lead approves"),
-            (flow.BEFORE_SIGNOFF, "You sign off and merge"),
-        ]
-        for point, stage in stages:
-            for step in steps:
-                if step["at"] == point:
-                    lines.append(f"{len(lines)}. {step['role']}: {step['does']}")
-            lines.append(f"{len(lines)}. {stage}")
-        lines.append("Change it in the office: Actions, Teams, Flow.")
-        return "\n".join(lines)
+        whose = "its own path" if flow.own_path(team) else "this workspace's path"
+        return (
+            f"{team.name}: how a task travels ({whose})\n"
+            f"{flow.as_text(flow.team_path(self._session, team))}\n"
+            "Change it in the office: menu, Flows."
+        )
 
     def _stop(self, argument: str) -> str:
         """The kill switch: nothing new starts anywhere until /go."""
@@ -508,6 +509,19 @@ class OwnerCommands:
         self._desk.replan(request_id)
         return f"Request {request_id} will be planned again."
 
+    def _plan_ok(self, argument: str) -> str:
+        brief_id, plan_round = _plan_ref(argument.strip(), "/plan-ok <plan number>")
+        tasks = self._desk.approve_plan(brief_id, plan_round)
+        return f"Plan for brief {brief_id} approved: {len(tasks)} task(s) start."
+
+    def _plan_redo(self, argument: str) -> str:
+        ref, _, feedback = argument.strip().partition(" ")
+        brief_id, plan_round = _plan_ref(ref, "/plan-redo <plan number> <what to change>")
+        if not feedback.strip():
+            raise CommandError("/plan-redo <plan number> <what to change>")
+        self._desk.redo_plan(brief_id, feedback, plan_round)
+        return f"Brief {brief_id} goes back to the Lead to plan again with what you said."
+
     def _withdraw(self, argument: str) -> str:
         request_id = _id_only(argument, "/withdraw <request id>")
         self._desk.withdraw(request_id)
@@ -615,3 +629,11 @@ def _name_and_text(argument: str, usage: str) -> tuple[str, str]:
     if not separator or not name.strip() or not text.strip():
         raise CommandError(f"Usage: {usage}")
     return name.strip(), text.strip()
+
+
+def _plan_ref(text: str, usage: str) -> tuple[int, int | None]:
+    """A plan as the owner writes it: "12.2" (brief 12, its second plan), or just "12"."""
+    brief, _, plan_round = text.partition(".")
+    if not brief.isdigit() or (plan_round and not plan_round.isdigit()):
+        raise CommandError(usage)
+    return int(brief), int(plan_round) if plan_round else None

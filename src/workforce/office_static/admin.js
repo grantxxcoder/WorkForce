@@ -1,6 +1,7 @@
 // The office's controls: quick actions, teams, roles and the right-click menu.
 // Everything that changes something goes through `send`, which carries the password.
 
+import { icon, iconButton, labelled } from "./icons.js";
 import { currentWorkspace, setWorkspace, workspaceHeaders } from "./workspace.js";
 
 const HEADER = "X-Office-Password";
@@ -189,60 +190,6 @@ const VIEWS = {
       ${section("Questions", questions)}${section("To sign off", signoffs)}${section("Blocked", blocked)}`;
   },
 
-  async flow({ team: teamId, fresh } = {}) {
-    const [steps, options] = await Promise.all([get(`/office/teams/${teamId}/flow`), get("/office/admin/options")]);
-    const points = steps.points;
-    const byPoint = (point) => steps.steps.map((step, index) => ({ ...step, index })).filter((step) => step.at === point);
-    const roleOptions = options.roles.map((role) => `<option value="${escapeHtml(role.name)}">${escapeHtml(role.name)}</option>`).join("");
-    const card = (step) => `
-      <li class="step${fresh && step.role === fresh ? " fresh" : ""}">
-        <p><b>${escapeHtml(step.role)}</b> ${step.staffed ? "" : `<span class="warn">nobody on the team is a ${escapeHtml(step.role)}, so this step is skipped</span>`}</p>
-        <p class="role">${escapeHtml(step.does)}</p>
-        <p class="row">
-          <button type="button" data-do="flow-move" data-team="${teamId}" data-index="${step.index}" data-by="-1" aria-label="Earlier">&uarr;</button>
-          <button type="button" data-do="flow-move" data-team="${teamId}" data-index="${step.index}" data-by="1" aria-label="Later">&darr;</button>
-          <button type="button" data-do="flow-remove" data-team="${teamId}" data-index="${step.index}">Remove</button>
-        </p>
-      </li>`;
-    const slot = (point) => `
-      <div class="slot">
-        <p class="point">${escapeHtml(points[point])}</p>
-        <ul class="steps">${byPoint(point).map(card).join("")}</ul>
-        <details><summary>Add a step here</summary>
-          <form data-form="flow-add" data-team="${teamId}" data-at="${point}">
-            <label>Who <select name="role">${roleOptions}</select></label>
-            <label>What they do <input name="does" maxlength="300" required placeholder="Write tests for what changed"></label>
-            <button type="submit">Add</button>
-          </form>
-        </details>
-      </div>`;
-    const stage = (name, words) => `<div class="stage"><b>${name}</b><span class="role">${words}</span></div>`;
-    const hasDocs = steps.steps.some((step) => step.role === "Documenter");
-    return `
-      <button type="button" class="back" data-go="teams">&larr; Teams</button>
-      <h2>${escapeHtml(steps.team)}: flow</h2>${flash()}
-      <p class="role">How work travels through this team. The middle line is the same for every team; the steps between are this team's own. Code moves each task along it, so the order costs no tokens. A step is done on the work's own branch and pull request.</p>
-      ${hasDocs ? "" : `
-      <div class="card tutorial">
-        <p><b>First step: a Documenter just before your sign-off</b></p>
-        <ol>
-          <li>A Documenter joins ${escapeHtml(steps.team)} (made for you if there is none; it may only change docs/ and *.md files).</li>
-          <li>A step goes in at <i>After the Lead, just before your sign-off</i>: bring the README and docs up to date with what the change does.</li>
-          <li>From then on, every finished task gets its docs updated on the same pull request before it reaches you.</li>
-        </ol>
-        <button type="button" class="go" data-do="flow-documenter" data-team="${teamId}">Set it up</button>
-      </div>`}
-      <div class="flow">
-        ${stage("The work", "the task's own worker")}
-        ${slot("after_work")}
-        ${stage("QA", "checks and review")}
-        ${slot("after_qa")}
-        ${stage("The Lead", "approves")}
-        ${slot("before_signoff")}
-        ${stage("You", "sign off and merge")}
-      </div>`;
-  },
-
   async stop() {
     const state = (await get("/office/state")).summary.stopped;
     return `
@@ -364,13 +311,13 @@ const VIEWS = {
     const roster = (team) => `
       <ul class="people">${people(team).map((member) => `
         <li><span>${escapeHtml(member.shown)}${isLead(member) ? ` <span class="role">${escapeHtml(member.role)}</span>` : ""}</span>
-          ${isLead(member) ? "" : `<button type="button" data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.shown)}" data-team="${escapeHtml(team.name)}">Remove</button>`}</li>`).join("")}
+          ${isLead(member) ? "" : iconButton("remove", `Take ${member.shown} off the team`, `data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.shown)}" data-team="${escapeHtml(team.name)}"`)}</li>`).join("")}
       </ul>
       <form data-form="add-member" data-id="${team.id}">
         <select name="role" aria-label="Role of the new member">
           ${options.roles.filter((role) => role.hireable).map((role) => `<option value="${role.id}">${escapeHtml(role.name)}</option>`).join("")}
         </select>
-        <button type="submit">Add member</button>
+        <button type="submit">${labelled("plus", "Add member")}</button>
       </form>`;
     // Over ROOM_DESKS a team's room becomes a hall; the most a team may have is the hall's.
     const size = (team) => `
@@ -383,18 +330,18 @@ const VIEWS = {
       <div class="card">
         <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.workspace && options.workspaces > 1 ? `${escapeHtml(team.workspace)} · ` : ""}${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
-          ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>
-             <button type="button" class="danger" data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}">Delete for good</button>`
+          ? `<span class="icons">${iconButton("restore", "Bring back", `data-do="restore" data-id="${team.id}"`)}
+             ${iconButton("trash", "Delete for good", `data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}"`, "danger")}</span>`
           : String(team.id) === String(rename)
           ? `<form data-form="rename" data-id="${team.id}">
                <input name="text" value="${escapeHtml(team.name)}" maxlength="40" aria-label="New name for ${escapeHtml(team.name)}" required>
-               <button type="submit">Save name</button>
+               <button type="submit" class="icon" title="Save name" aria-label="Save name">${icon("check")}</button>
              </form>
-             <button type="button" data-go="teams">Cancel</button>`
-          : `<button type="button" data-go-flow="${team.id}">Flow</button>
-             <button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
-             <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
-             <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
+             ${iconButton("close", "Cancel", `data-go="teams"`)}`
+          : `<span class="icons">${iconButton("flow", "Flows: how work travels in this team", `data-go-flow="${team.id}" data-workspace="${team.workspace_id ?? ""}" data-workspace-name="${escapeHtml(team.workspace || "")}" ${team.workspace_id === null ? "disabled" : ""}`)}
+             ${iconButton(team.paused ? "play" : "pause", team.paused ? "Resume" : "Pause", `data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}"`)}
+             ${iconButton("pencil", "Rename", `data-do="rename" data-id="${team.id}"`)}
+             ${iconButton("remove", "Remove from the office (history kept)", `data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}"`, "danger")}</span>`}
         ${team.retired ? "" : size(team) + roster(team)}
       </div>`);
     const former = options.former.length ? `
@@ -435,15 +382,29 @@ const VIEWS = {
       <h3>Your teams</h3>${rows.join("")}${former}`;
   },
 
-  async roles({ role } = {}) {
+  async roles({ role, confirm } = {}) {
     const options = await get("/office/admin/options");
     const chosen = options.roles.find((candidate) => String(candidate.id) === String(role)) || options.roles[0];
     if (!chosen) return `${back}<h2>Roles</h2><p class="none">There are no roles yet.</p>`;
+    const sure = !confirm ? "" : `
+      <form class="card confirm" data-form="role-delete-sure" data-id="${chosen.id}">
+        <p>${escapeHtml(confirm.text)}</p>
+        <label><span>Type <b>${escapeHtml(chosen.name)}</b> to confirm</span>
+          <input name="typed" autocomplete="off" required data-want="${escapeHtml(chosen.name)}"></label>
+        <button type="submit" class="danger">${labelled("trash", "Delete for good")}</button>
+        ${iconButton("close", "No", `data-go="roles"`)}
+      </form>`;
+    const why = chosen.undeletable;
     return `
-      ${back}<h2>Roles</h2>${flash()}
-      <label>Role <select data-pick="role">
-        ${options.roles.map((candidate) => `<option value="${candidate.id}" ${candidate.id === chosen.id ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
-      </select></label>
+      ${back}<h2>Roles</h2>${flash()}${sure}
+      <div class="row">
+        <label>Role <select data-pick="role">
+          ${options.roles.map((candidate) => `<option value="${candidate.id}" ${candidate.id === chosen.id ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
+        </select></label>
+        ${iconButton("trash", why ? `Cannot delete: ${why}` : `Delete ${chosen.name} and ${chosen.agents === 1 ? "its 1 agent" : `its ${chosen.agents} agents`} for good`,
+          `data-do="role-delete" data-id="${chosen.id}" data-name="${escapeHtml(chosen.name)}" data-agents="${chosen.agents}" ${why ? "disabled" : ""}`, "danger")}
+      </div>
+      <p class="role">${chosen.agents === 1 ? "1 agent has" : `${chosen.agents} agents have`} this role.${why ? ` It cannot be deleted: ${escapeHtml(why)}` : ""}</p>
       <form data-form="role" data-id="${chosen.id}">
         <label>Files it may change, one pattern per line
           <textarea name="scope" rows="5" spellcheck="false">${escapeHtml(chosen.write_scope.join("\n"))}</textarea></label>
@@ -591,7 +552,7 @@ const VIEWS = {
         <li><b>The menu</b> (top left) holds everything: <b>Views</b> to change what you are looking at, <b>Actions</b> to change things.</li>
         <li><b>Actions</b>: send a request, answer questions, approve or send back work, drop or retry a blocked task.</li>
         <li><b>Notifications</b> (under Views): everything waiting for your yes, no or answer in one list, and what you have decided. The number on the menu button is how many wait.</li>
-        <li><b>Rules of engagement</b> (under Views): everyone and the lines they contact each other along. Click a line to say what an agent checks before it asks, and how many questions a day are too many. <b>Flow</b> shows how a request and a question travel.</li>
+        <li><b>Rules of engagement</b> (under Views): everyone and the lines they contact each other along. Click a line to say what an agent checks before it asks, and how many questions a day are too many. <b>Flows</b> (under Views): how a task travels through each team, step by step, and in what order.</li>
         <li><b>Agents</b> (under Views): everyone in the office, a tile each. Click a tile to turn it over; sort and filter at the top.</li>
         <li><b>Click an agent</b>, then <b>Change model</b> to run that one agent on a different model, or <b>Follow</b>.</li>
         <li><b>People:</b> add someone else who will have agents of their own here, with a password and a rank. Their teams and Captain are given to them in the seed file.</li>
@@ -686,6 +647,8 @@ const ACTIONS = {
     view = { name: "people" };
     return send(`/office/admin/people/${id}/remove`, {}, (reply) => `${reply.name} removed.`);
   },
+  "role-delete": ({ id, name, agents }) => show({ name: "roles", role: id, confirm: {
+    text: `Delete the role ${name} for good? ${Number(agents) === 1 ? "Its 1 agent goes" : `Its ${agents} agents go`} with it, with their run records, questions, mistakes, notes and the lessons written for the role. Work they finished stays with the team, as nobody's. If ${name} is in your seed file, take it out there too. This cannot be undone.` } }),
   "team-delete": ({ id, name, members }) => show({ name: "teams", confirm: {
     text: `Delete ${name} for good? ${agentCount(members)}, its tasks, questions, run records and notes all go. Drills the Coach wrote stay. This cannot be undone.`,
     typed: name, action: "team-delete-sure", data: { id } } }),
@@ -698,33 +661,6 @@ const ACTIONS = {
     return show({ name: "workspaces" });
   },
   "workspace-edit": ({ id }) => show({ name: "workspaces", editing: id }),
-  "flow-documenter": ({ team }) => {
-    view = { name: "flow", team };
-    return sendFor({
-      path: `/office/admin/teams/${team}/flow/documenter`,
-      payload: {},
-      tell: (ok, reply) => {
-        notice = ok
-          ? `Done.${reply.hired ? ` ${reply.hired} joined the team.` : ""} The Documenter's step is in place, just before your sign-off. Its first task shows on the board as "Documenter for #…" when the next piece of work reaches it.`
-          : reply;
-        show({ name: "flow", team, fresh: ok ? "Documenter" : undefined });
-      },
-    });
-  },
-  "flow-move": ({ team, index, by }) => changeFlow(team, (steps) => {
-    const from = Number(index);
-    const to = from + Number(by);
-    // Past the first or last step of a point, a step moves to the point before or after.
-    const order = ["after_work", "after_qa", "before_signoff"];
-    if (to < 0 || to >= steps.length || steps[to].at !== steps[from].at) {
-      const point = order.indexOf(steps[from].at) + Number(by);
-      if (point >= 0 && point < order.length) steps[from].at = order[point];
-      return steps;
-    }
-    [steps[from], steps[to]] = [steps[to], steps[from]];
-    return steps;
-  }),
-  "flow-remove": ({ team, index }) => changeFlow(team, (steps) => steps.filter((_, at) => at !== Number(index))),
   go: () => {
     view = { name: "stop" };
     return send("/office/admin/go", {}, () => "Everything is running again.");
@@ -764,14 +700,6 @@ const ACTIONS = {
 };
 
 const agentCount = (count) => (Number(count) === 1 ? "Its 1 agent" : `Its ${count} agents`);
-
-/** Change a team's flow: read it, change the list of steps, save it, show it again. */
-async function changeFlow(team, change) {
-  view = { name: "flow", team };
-  const now = await get(`/office/teams/${team}/flow`);
-  const steps = change(now.steps.map(({ id, role, at, does }) => ({ id, role, at, does })));
-  return send(`/office/admin/teams/${team}/flow`, { steps }, () => "Flow saved.");
-}
 
 /** The name typed to confirm a deletion, exactly as asked for. */
 function typedRight(form) {
@@ -829,10 +757,6 @@ const FORMS = {
     view = { name: "teams" };
     return send(`/office/admin/teams/${form.dataset.id}/rename`, { text: data.get("text") }, (reply) => `The room is now called ${reply.team}.`);
   },
-  "flow-add": (data, form) => changeFlow(form.dataset.team, (steps) => [
-    ...steps,
-    { role: data.get("role"), at: form.dataset.at, does: data.get("does").trim() },
-  ]),
   stop: (data) => {
     view = { name: "stop" };
     return send("/office/admin/stop", { text: data.get("text").trim() }, () => "Stopped. Nothing new starts until you start it again.");
@@ -870,6 +794,12 @@ const FORMS = {
       }
       return `${reply.name} saved.`;
     });
+  },
+  "role-delete-sure": (data, form) => {
+    view = { name: "roles" };
+    if (!typedRight(form)) return show({ name: "roles", role: form.dataset.id });
+    return send(`/office/admin/roles/${form.dataset.id}/delete`, {}, (reply) =>
+      `${reply.role} is gone for good${reply.agents.length ? `, with ${reply.agents.join(", ")}` : ""}.`);
   },
   "team-delete-sure": (data, form) => {
     view = { name: "teams" };
@@ -944,7 +874,12 @@ const FORMS = {
 sheet.addEventListener("click", (event) => {
   if (event.target.closest("#admin-close")) return (sheet.hidden = true);
   const flowOf = event.target.closest("[data-go-flow]");
-  if (flowOf) return open("flow", { team: flowOf.dataset.goFlow });
+  if (flowOf) {
+    sheet.hidden = true;
+    // Flows shows the workspace you are in, so go to the team's workspace first.
+    if (flowOf.dataset.workspace !== currentWorkspace()) setWorkspace(flowOf.dataset.workspace || null, flowOf.dataset.workspaceName);
+    return dispatchEvent(new CustomEvent("office:go-view", { detail: { name: "flows", team: flowOf.dataset.goFlow } }));
+  }
   const go = event.target.closest("[data-go]");
   if (go) return open(go.dataset.go);
   const act = event.target.closest("[data-do]");
