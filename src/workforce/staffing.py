@@ -112,7 +112,12 @@ def apply_overlay(session: Session, overlay: Overlay) -> None:
     from workforce.seed import seed  # the seed module applies this one; avoid a cycle
 
     data = overlay.read()
-    teams = [dict(row) for row in data.get("teams", [])]
+    # A team made bigger in the office is that size before its people are checked against it.
+    sizes = {row["name"]: int(row["max_agents"]) for row in data.get("team_sizes", [])}
+    teams = [
+        {**row, "max_agents": sizes.get(row["name"], row.get("max_agents", 5))}
+        for row in data.get("teams", [])
+    ]
     agents = [dict(row) for row in data.get("agents", [])]
     roles = [dict(row) for row in data.get("roles", [])]  # made from the office
     seed(session, {"roles": roles, "teams": teams, "agents": agents})

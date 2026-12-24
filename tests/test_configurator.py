@@ -7,8 +7,9 @@ from sqlmodel import Session, select
 
 from tests.conftest import _role, fresh_seed, writes
 from tests.test_flows import add_ready_task
+from workforce import staffing
 from workforce.agents.policy import check_tool_call, in_scope, out_of_scope
-from workforce.models import Incident, Project
+from workforce.models import Agent, Incident, Project, Role, Team
 from workforce.models import TaskStatus as S
 from workforce.seed import seed
 
@@ -213,3 +214,22 @@ def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
     init_db(engine)
     with Session(engine) as session:
         assert session.exec(select(Project)).one().owner_only == []
+
+
+def test_a_team_made_bigger_in_the_office_survives_a_re_seed(engine, ids, tmp_path):
+    """The size is saved apart from the team; the seed used to check before applying it."""
+    overlay = staffing.Overlay(tmp_path / "office.toml")
+    with Session(engine) as session:
+        [team] = staffing.copy_team(session, overlay, template_id=ids.alpha, count=1,
+                                    project_id=ids.project, name="Grown")  # fmt: skip
+        staffing.set_team_size(session, overlay, team.id, 6)
+        role = session.exec(select(Role).where(Role.name == "Engineer")).one()
+        for _ in range(6 - len(session.exec(select(Agent).where(Agent.team_id == team.id)).all())):
+            staffing.add_member(session, overlay, team_id=team.id, name="", role_id=role.id)
+        session.commit()
+        seed(session, fresh_seed())
+        staffing.apply_overlay(session, overlay)
+        session.commit()
+        grown = session.get_one(Team, team.id)
+        assert grown.max_agents == 6
+        assert len(session.exec(select(Agent).where(Agent.team_id == team.id)).all()) == 6
