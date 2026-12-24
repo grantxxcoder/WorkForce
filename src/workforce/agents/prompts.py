@@ -290,6 +290,20 @@ def qa_prompt(task: Task, diff: str, checks_run: str = "") -> str:
     )
 
 
+def step_check_prompt(task: Task, does: str, diff: str) -> str:
+    """A check a team put in its own path, such as a security review."""
+    return _join(
+        f"Check the work done for task #{task.id}: {task.title}\n\n{task.description}".strip(),
+        f"Your check, as your team's flow describes it:\n{does}",
+        f"The author's summary:\n{task.summary}",
+        f"The change:\n{diff}",
+        "Judge only what your check is about; the rest is checked by others. The checkout "
+        "you can read is the author's branch.",
+        'Decide "approve" with a one-paragraph report, or "changes" with a specific list of '
+        "what must change. Leave checks empty.",
+    )
+
+
 def lead_review_prompt(task: Task, qa_report: str) -> str:
     return _join(
         f"Give final approval for task #{task.id}: {task.title}\n\n{task.description}".strip(),

@@ -25,7 +25,7 @@ from workforce.runs import service as runs
 from workforce.sandbox.client import Checks
 from workforce.training import incidents
 from workforce.workflows.base import Actor, Job, Run, Staff, load_actor, slug
-from workforce.workflows.review import hand_over
+from workforce.workflows.review import files_of, hand_over, move_on
 
 log = logging.getLogger(__name__)
 
@@ -387,10 +387,12 @@ class Execution:
         """Finished work goes on along its team's flow. A step of the flow is done, and
         the work it belongs to carries on."""
         if not flow.is_part(task):
-            flow.advance(session, task, TaskStatus.IN_QA, actor=label, detail=detail)
+            move_on(self._staff, session, task, actor=label, detail=detail)
             return
         Board(session).transition(pk(task), TaskStatus.DONE, actor=label, detail=detail)
-        moved = flow.part_finished(session, task, done=True)
+        work = Board(session).get_task(task.step_of) if task.step_of else None
+        files = files_of(self._staff, session, work) if work else None
+        moved = flow.part_finished(session, task, done=True, files=files)
         if moved is not None and moved[1] is TaskStatus.AWAITING_SIGNOFF:
             hand_over(self._staff, session, moved[0])
 

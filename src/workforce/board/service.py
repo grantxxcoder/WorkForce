@@ -12,10 +12,13 @@ S = TaskStatus
 ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.BACKLOG: frozenset({S.READY}),
     S.READY: frozenset({S.IN_PROGRESS, S.BACKLOG}),
-    # Straight to done is only for a step of a team's flow (see ``flow``).
-    S.IN_PROGRESS: frozenset({S.IN_QA, S.BLOCKED, S.READY, S.IN_STEP, S.DONE}),
-    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.READY, S.BLOCKED, S.IN_STEP}),
-    S.IN_LEAD_REVIEW: frozenset({S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
+    # Straight to done is only for a step of a team's flow. A team's path can switch QA
+    # or the Lead off, or put the Lead first (see ``flow``).
+    S.IN_PROGRESS: frozenset(
+        {S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.BLOCKED, S.READY, S.IN_STEP, S.DONE}
+    ),
+    S.IN_QA: frozenset({S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
+    S.IN_LEAD_REVIEW: frozenset({S.IN_QA, S.AWAITING_SIGNOFF, S.READY, S.BLOCKED, S.IN_STEP}),
     S.IN_STEP: frozenset(
         {S.IN_QA, S.IN_LEAD_REVIEW, S.AWAITING_SIGNOFF, S.IN_STEP, S.READY, S.BLOCKED}
     ),

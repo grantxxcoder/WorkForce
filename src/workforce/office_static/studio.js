@@ -307,7 +307,7 @@ body.addEventListener("click", (event) => {
     draft = null;
     return change("/office/admin/looks", { role, look: {} }, `${role} is back to its usual look.`);
   }
-  if (action === "team-flow") return dispatchEvent(new CustomEvent("office:admin", { detail: { name: "flow", team: event.target.closest("[data-team]").dataset.team } }));
+  if (action === "team-flow") return dispatchEvent(new CustomEvent("office:go-view", { detail: { name: "flows", team: event.target.closest("[data-team]").dataset.team } }));
   if (action === "open") return dispatchEvent(new CustomEvent("office:admin", { detail: { name: event.target.closest("[data-admin-open]").dataset.adminOpen } }));
   if (action === "rules") return dispatchEvent(new CustomEvent("office:go-view", { detail: { name: "graph" } }));
 });

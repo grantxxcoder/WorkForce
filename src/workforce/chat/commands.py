@@ -270,20 +270,12 @@ class OwnerCommands:
         if not argument:
             raise CommandError("/flow <team name>")
         team = self._team_named(argument)
-        steps = flow.steps_of(team)
-        lines = [f"{team.name}: how work travels", "1. The work, by the task's own worker"]
-        stages = [
-            (flow.AFTER_WORK, "QA: checks and review"),
-            (flow.AFTER_QA, "The Lead approves"),
-            (flow.BEFORE_SIGNOFF, "You sign off and merge"),
-        ]
-        for point, stage in stages:
-            for step in steps:
-                if step["at"] == point:
-                    lines.append(f"{len(lines)}. {step['role']}: {step['does']}")
-            lines.append(f"{len(lines)}. {stage}")
-        lines.append("Change it in the office: Actions, Teams, Flow.")
-        return "\n".join(lines)
+        whose = "its own path" if flow.own_path(team) else "this workspace's path"
+        return (
+            f"{team.name}: how a task travels ({whose})\n"
+            f"{flow.as_text(flow.team_path(self._session, team))}\n"
+            "Change it in the office: menu, Flows."
+        )
 
     def _stop(self, argument: str) -> str:
         """The kill switch: nothing new starts anywhere until /go."""

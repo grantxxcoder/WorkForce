@@ -189,6 +189,8 @@ def test_an_older_database_keeps_its_drills_when_their_link_becomes_optional(eng
             "ALTER TABLE task DROP COLUMN step",
             "ALTER TABLE task DROP COLUMN steps_done",
             "ALTER TABLE task DROP COLUMN step_target",
+            "ALTER TABLE task DROP COLUMN path",
+            "ALTER TABLE task DROP COLUMN steps_running",
             "ALTER TABLE notification DROP COLUMN person_id",
             "PRAGMA user_version = 30",
         ):

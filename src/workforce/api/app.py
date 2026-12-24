@@ -32,7 +32,7 @@ from workforce.api.schemas import (
     AgentView,
     BoardView,
     BriefCreate,
-    FlowSteps,
+    FlowPath,
     InboxView,
     Joining,
     JoiningCheck,
@@ -588,14 +588,35 @@ def create_app(
         name, agents = deletion.delete_team(session, saved, team_id, memory)
         return {"team": name, "agents": agents}
 
-    # ---- a team's flow: how work travels through it ----------------------------------
+    # ---- flows: how a task travels through a team -----------------------------------
+    @app.get("/office/flows")
+    def flows(session: SessionDep, me: Who) -> dict[str, Any]:
+        """The workspace's path and each of its teams', with what the editor offers."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            "default": flow.workspace_path(session, me),
+            "teams": [flow.describe(session, team) for team in found],
+            "core": flow.CORE,
+            "kinds": flow.KINDS,
+            "conditions": flow.CONDITIONS,
+            "roles": sorted(role.name for role in session.exec(select(Role))),
+            "max_steps": flow.MAX_STEPS,
+        }
+
     @app.get("/office/teams/{team_id}/flow")
     def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:
         return flow.describe(session, team_or_404(session, team_id))
 
+    @app.post(_ADMIN + "/flows/default")
+    def set_default_flow(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
+        """The path this workspace's teams follow unless they have their own."""
+        return {"path": flow.set_workspace_path(session, me, body.path or [])}
+
     @app.post(_ADMIN + "/teams/{team_id}/flow")
-    def set_team_flow(team_id: int, body: FlowSteps, session: SessionDep) -> dict[str, Any]:
-        team = flow.set_steps(session, pk(team_or_404(session, team_id)), body.steps)
+    def set_team_flow(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
+        """The team's own path, or (no path) back to following the workspace's."""
+        team = flow.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
         staffing.remember_flow(saved, team)
         return flow.describe(session, team)
 
@@ -613,10 +634,8 @@ def create_app(
             if members >= team.max_agents:  # a full team makes room for one more
                 staffing.set_team_size(session, saved, pk(team), team.max_agents + 1)
             hired = staffing.add_member(session, saved, team_id=pk(team), name="", role_id=pk(role))
-        steps = flow.steps_of(team)
-        if not any(step["role"] == role.name for step in steps):
-            steps.append(dict(flow.DOCUMENTER_STEP))
-        flow.set_steps(session, pk(team), steps)
+        path = flow.with_documenter(flow.team_path(session, team))
+        flow.set_team_path(session, pk(team), path)
         staffing.remember_flow(saved, team)
         return {
             **flow.describe(session, team),

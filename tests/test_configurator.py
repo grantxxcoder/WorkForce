@@ -203,7 +203,8 @@ def test_an_older_database_gains_the_owner_only_list_empty(tmp_path):
         connection.execute(text("ALTER TABLE task DROP COLUMN step_of"))
         connection.execute(text("ALTER TABLE task DROP COLUMN step"))
         connection.execute(text("ALTER TABLE task DROP COLUMN steps_done"))
-        connection.execute(text("ALTER TABLE task DROP COLUMN step_target"))
+        for column in ("step_target", "path", "steps_running"):
+            connection.execute(text(f"ALTER TABLE task DROP COLUMN {column}"))
         connection.execute(text("ALTER TABLE notification DROP COLUMN person_id"))
         connection.execute(text("ALTER TABLE task DROP COLUMN asked_up"))
         columns = "name, repo_owner, repo_name, default_branch, checks, setup_command, deps"

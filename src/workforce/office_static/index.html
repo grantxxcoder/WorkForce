@@ -33,6 +33,7 @@
       <button type="button" data-view="office">Office</button>
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="inbox">Notifications <b class="badge" data-waiting hidden></b></button>
+      <button type="button" data-view="flows">Flows</button>
       <button type="button" data-view="graph">Rules of engagement</button>
       <button type="button" data-view="scorecard">Scorecard</button>
       <button type="button" data-view="studio">Studio</button>
@@ -131,6 +132,19 @@
   <p id="score-tip" role="tooltip" hidden></p>
 </section>
 
+<!-- Flows: how work travels through each team, as ordered lists. -->
+<section id="flows-view" class="page" aria-label="Flows" hidden>
+  <div class="bar">
+    <h2>Flows <span class="flows-where"></span></h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-show="task" aria-selected="true">How a task travels</button>
+    </div>
+    <button type="button" data-view="office">Back to the office</button>
+  </div>
+  <p class="flows-note" role="status" hidden></p>
+  <div id="flows-body"></div>
+</section>
+
 <!-- The Studio: make a workspace's workforce your own, from the agents to the office. -->
 <section id="studio-view" class="page" aria-label="Studio" hidden>
   <div class="bar">
@@ -198,5 +212,6 @@
 <script type="module" src="/office/static/graph.js"></script>
 <script type="module" src="/office/static/scorecard.js"></script>
 <script type="module" src="/office/static/studio.js"></script>
+<script type="module" src="/office/static/flows.js"></script>
 </body>
 </html>
