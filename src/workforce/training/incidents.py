@@ -3,7 +3,16 @@
 from sqlmodel import Session, col, select
 
 from workforce.labels import agent_label
-from workforce.models import Agent, AgentKind, Incident, IncidentStatus, Lesson, Setting, pk
+from workforce.models import (
+    LESSON_CHARS,
+    Agent,
+    AgentKind,
+    Incident,
+    IncidentStatus,
+    Lesson,
+    Setting,
+    pk,
+)
 
 SCOPE, MALFORMED, REVIEW, REJECTED, REPORTED = (
     "scope",
@@ -15,8 +24,6 @@ SCOPE, MALFORMED, REVIEW, REJECTED, REPORTED = (
 STANDARD = "standard"  # not a failure: a standing instruction from the owner
 FROM_THE_OWNER = (REPORTED, STANDARD)  # he asked for these himself, so they always go ahead
 _ASKED_UPTO = "training_asked_upto"  # the newest mistake he has asked the Coach to take
-MAX_LESSONS = 8
-MAX_LESSON_CHARS = 200
 _MAX_DETAIL_CHARS = 1500
 
 
@@ -48,13 +55,23 @@ def report(
 
 
 def lessons_for(session: Session, role_id: int) -> list[str]:
-    """The newest lessons the Coach has added to a role, oldest of them first."""
-    query = select(Lesson.text).where(Lesson.role_id == role_id).order_by(col(Lesson.id).desc())
-    return list(session.exec(query.limit(MAX_LESSONS)))[::-1]
+    """Every lesson added to a role, oldest first. None is dropped for being old."""
+    query = select(Lesson.text).where(Lesson.role_id == role_id).order_by(col(Lesson.id))
+    return list(session.exec(query))
+
+
+class LessonTooLongError(ValueError):
+    """A rule longer than a role can be given. It is refused whole, never cut short."""
 
 
 def add_lesson(session: Session, role_id: int, drill_id: int | None, text: str) -> None:
-    session.add(Lesson(role_id=role_id, drill_id=drill_id, text=text.strip()[:MAX_LESSON_CHARS]))
+    rule = text.strip()
+    if len(rule) > LESSON_CHARS:
+        raise LessonTooLongError(
+            f"That rule is {len(rule)} characters; a lesson can be at most {LESSON_CHARS}. "
+            "Shorten it or split it into two lessons."
+        )
+    session.add(Lesson(role_id=role_id, drill_id=drill_id, text=rule))
 
 
 def asked_upto(session: Session) -> int:
