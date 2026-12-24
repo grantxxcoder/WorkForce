@@ -8,9 +8,11 @@ from pathlib import Path
 from sqlmodel import Session
 
 from tests.conftest import git
+from workforce import intake, workspaces
 from workforce.doctor import NOT_FROM_HERE, Probes, examine, report
 from workforce.models import Brief, PlanStatus, Project, RunJob, RunStatus, Task, TaskStatus
 from workforce.sandbox.setup import STAMP, deps_home, fingerprint
+from workforce.staffing import Overlay
 from workforce.workspace.git import GitWorkspace
 
 
@@ -206,6 +208,47 @@ def test_a_check_that_cannot_finish_in_time_is_named(engine, ids, tmp_path):
     assert "FIX   Demo: the 'test' check keeps being stopped for time" in said
     assert "raise WORKFORCE_CHECK_TIMEOUT_SECONDS" in said
     assert "'lint'" not in said
+
+
+def straight(findings) -> list[str]:
+    return [what for what in wrong(findings) if "straight to team" in what]
+
+
+def a_workspace_with_a_team(session: Session, ids, template: int) -> tuple[int, str]:
+    person, _, team = workspaces.create(
+        session, Overlay(None), name="Personal", credential="personal",
+        team_name="Side projects", template_id=template, project_id=ids.project,
+    )  # fmt: skip
+    session.flush()
+    assert team is not None
+    intake.set_workspace(session, person.id, to=team.id)
+    session.flush()
+    return person.id, team.name
+
+
+def test_a_workspace_sending_requests_to_a_team_with_no_lead_is_flagged(engine, ids, tmp_path):
+    with Session(engine) as session:
+        _, team = a_workspace_with_a_team(session, ids, template=ids.beta)  # Beta has no Lead
+        found = straight(examine(session, probes(tmp_path)))
+    assert found == [
+        f"The workspace Personal sends its requests straight to team {team}, which has no Lead"
+    ]
+
+
+def test_a_workspace_sending_requests_to_a_team_with_a_lead_is_not_flagged(engine, ids, tmp_path):
+    with Session(engine) as session:
+        a_workspace_with_a_team(session, ids, template=ids.alpha)  # Alpha has a Lead
+        assert straight(examine(session, probes(tmp_path))) == []
+
+
+def test_a_workspace_sending_requests_to_the_captain_is_not_flagged(engine, ids, tmp_path):
+    with Session(engine) as session:
+        workspaces.create(
+            session, Overlay(None), name="Personal", credential="personal",
+            team_name="Side projects", template_id=ids.beta, project_id=ids.project,
+        )  # fmt: skip
+        session.flush()
+        assert straight(examine(session, probes(tmp_path))) == []
 
 
 def test_dependencies_are_reinstalled_when_the_code_asks_for_others(harness, engine, ids, tmp_path):

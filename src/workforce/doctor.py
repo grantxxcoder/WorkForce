@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlmodel import Session, col, select
 
-from workforce import workspaces
+from workforce import intake, workspaces
 from workforce.agents.policy import RUN_TOOL
 from workforce.models import (
     Agent,
@@ -23,6 +23,7 @@ from workforce.models import (
     RunJob,
     Task,
     TaskStatus,
+    Team,
 )
 from workforce.runs.scheduler import OUT_OF_TIME
 from workforce.sandbox.setup import deps_home, outdated
@@ -121,6 +122,20 @@ def examine(session: Session, probes: Probes) -> list[Finding]:
                 f"Add {name}=<the API key> to workforce.env, then docker compose up -d. Until "
                 "then that workspace starts no work",
             )
+        # Teams record the host's own workspace as None, and so does the setting's key.
+        receiver = intake.receiver(session, workspaces.owner_id(workspace))
+        if receiver != intake.CAPTAIN:
+            team_id = int(receiver)
+            if not any(a.team_id == team_id and a.kind is AgentKind.LEAD for a in agents):
+                chosen = session.get(Team, team_id)
+                if chosen is not None:
+                    check(
+                        False,
+                        f"The workspace {workspace.name} sends its requests straight to team "
+                        f"{chosen.name}, which has no Lead",
+                        "Add a Lead for this team in config/seed.toml, or send the workspace's "
+                        "requests to the Captain in the office",
+                    )
 
     fix = "Add WORKFORCE_OFFICE_PASSWORD=... to workforce.env, then docker compose up -d"
     check(probes.office_password, "The office has a password", fix)
