@@ -1,4 +1,5 @@
-"""Deleting for good: a former agent, or a retired team with everything it did.
+"""Deleting for good: a former agent, a retired team with everything it did, or a role
+with everyone who has it.
 
 Removing an agent or retiring a team keeps its history. Deleting it takes that history
 too: its tasks, runs, questions, notes and mistakes. Two things are kept on purpose:
@@ -31,13 +32,16 @@ from workforce.models import (
     EngagementRule,
     Highlight,
     Incident,
+    Lesson,
     Notification,
     PackageRequest,
     Question,
     Retraining,
+    Role,
     RunJob,
     Task,
     TaskEvent,
+    TaskStatus,
     Team,
     TeamReview,
     Transcript,
@@ -109,6 +113,71 @@ def delete_team(
     return shown, len(names)
 
 
+_FINISHED = (TaskStatus.DONE, TaskStatus.CANCELLED)
+_ONE_OF_A_KIND = (AgentKind.CAPTAIN, AgentKind.COACH, AgentKind.ARCHIVIST, AgentKind.ARCHITECT)
+
+
+def role_blockers(session: Session, role_id: int) -> str:
+    """Why a role cannot be deleted now, in words; "" if it can."""
+    agents = list(session.exec(select(Agent).where(Agent.role_id == role_id)))
+    special = [a.name for a in agents if a.kind in _ONE_OF_A_KIND]
+    if special:
+        verb = "has" if len(special) == 1 else "have"
+        return f"{', '.join(special)} {verb} it, and the company needs them."
+    leads = [a.name for a in agents if a.kind is AgentKind.LEAD and a.team_id is not None]
+    if leads:
+        return f"{', '.join(leads)} lead{'s' if len(leads) == 1 else ''} a team with it."
+    busy = [
+        a.name for a in agents
+        if session.get(Activity, a.id) is not None
+    ]  # fmt: skip
+    if busy:
+        return f"{', '.join(busy)} {'is' if len(busy) == 1 else 'are'} working right now."
+    ids = [a.id for a in agents]
+    open_ = session.exec(
+        select(Task.id).where(
+            col(Task.assignee_id).in_(ids), col(Task.status).not_in(_FINISHED)
+        )
+    ).all()  # fmt: skip
+    if open_:
+        listed = ", ".join(f"#{task}" for task in open_)
+        return f"Its agents still have tasks {listed}. Finish, cancel or reassign them first."
+    return ""
+
+
+def delete_role(
+    session: Session, overlay: Overlay, role_id: int, memory: MemoryStore | None = None
+) -> tuple[str, list[str]]:
+    """Delete a role for good, with every agent who has it and all they did, and the
+    lessons written for it. Returns its name and the agents who went."""
+    role = session.get(Role, role_id)
+    if role is None:
+        raise NotFoundError(f"Role {role_id} does not exist")
+    why = role_blockers(session, role_id)
+    if why:
+        raise BoardError(f"{role.name} cannot be deleted: {why}")
+    agents = list(session.exec(select(Agent).where(Agent.role_id == role_id)))
+    names = [agent.name for agent in agents]
+    called = role.name
+    if agents:
+        _purge(session, agent_ids={pk(a) for a in agents}, task_ids=set(), brief_ids=set(),
+               team_ids=set())  # fmt: skip
+    session.execute(delete(Lesson).where(col(Lesson.role_id) == role_id))
+    session.delete(role)
+    for table in ("roles", "role_changes"):
+        overlay.drop(table, called)
+    for name in names:
+        overlay.drop("agents", name)
+        overlay.drop("agent_models", name)
+        overlay.drop("removed_agents", name)
+        overlay.add("deleted_agents", {"name": name})
+    overlay.add("deleted_roles", {"name": called})
+    if memory is not None:
+        for name in names:
+            memory.forget("agents", name)
+    return called, names
+
+
 def apply_deletions(session: Session, overlay: Overlay) -> None:
     """After a re-seed: delete again whatever the seed file brought back."""
     data = overlay.read()
@@ -121,6 +190,10 @@ def apply_deletions(session: Session, overlay: Overlay) -> None:
         agent = session.exec(select(Agent).where(Agent.name == row["name"])).first()
         if agent is not None:
             _purge(session, agent_ids={pk(agent)}, task_ids=set(), brief_ids=set(), team_ids=set())
+    for row in data.get("deleted_roles", []):
+        role = session.exec(select(Role).where(Role.name == row["name"])).first()
+        if role is not None and not role_blockers(session, pk(role)):
+            delete_role(session, Overlay(None), pk(role))
 
 
 def _purge_team(session: Session, team: Team, members: list[Agent]) -> None:

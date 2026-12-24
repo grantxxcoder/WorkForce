@@ -1,6 +1,7 @@
 // The office's controls: quick actions, teams, roles and the right-click menu.
 // Everything that changes something goes through `send`, which carries the password.
 
+import { icon, iconButton, labelled } from "./icons.js";
 import { currentWorkspace, setWorkspace, workspaceHeaders } from "./workspace.js";
 
 const HEADER = "X-Office-Password";
@@ -310,13 +311,13 @@ const VIEWS = {
     const roster = (team) => `
       <ul class="people">${people(team).map((member) => `
         <li><span>${escapeHtml(member.shown)}${isLead(member) ? ` <span class="role">${escapeHtml(member.role)}</span>` : ""}</span>
-          ${isLead(member) ? "" : `<button type="button" data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.shown)}" data-team="${escapeHtml(team.name)}">Remove</button>`}</li>`).join("")}
+          ${isLead(member) ? "" : iconButton("remove", `Take ${member.shown} off the team`, `data-do="member-remove" data-id="${member.id}" data-name="${escapeHtml(member.shown)}" data-team="${escapeHtml(team.name)}"`)}</li>`).join("")}
       </ul>
       <form data-form="add-member" data-id="${team.id}">
         <select name="role" aria-label="Role of the new member">
           ${options.roles.filter((role) => role.hireable).map((role) => `<option value="${role.id}">${escapeHtml(role.name)}</option>`).join("")}
         </select>
-        <button type="submit">Add member</button>
+        <button type="submit">${labelled("plus", "Add member")}</button>
       </form>`;
     // Over ROOM_DESKS a team's room becomes a hall; the most a team may have is the hall's.
     const size = (team) => `
@@ -329,18 +330,18 @@ const VIEWS = {
       <div class="card">
         <p><b>${escapeHtml(team.name)}</b> <span class="role">${team.workspace && options.workspaces > 1 ? `${escapeHtml(team.workspace)} · ` : ""}${count(team)} agents${team.retired ? ", removed" : team.paused ? ", paused" : ""}</span></p>
         ${team.retired
-          ? `<button type="button" data-do="restore" data-id="${team.id}">Bring back</button>
-             <button type="button" class="danger" data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}">Delete for good</button>`
+          ? `<span class="icons">${iconButton("restore", "Bring back", `data-do="restore" data-id="${team.id}"`)}
+             ${iconButton("trash", "Delete for good", `data-do="team-delete" data-id="${team.id}" data-name="${escapeHtml(team.name)}" data-members="${count(team)}"`, "danger")}</span>`
           : String(team.id) === String(rename)
           ? `<form data-form="rename" data-id="${team.id}">
                <input name="text" value="${escapeHtml(team.name)}" maxlength="40" aria-label="New name for ${escapeHtml(team.name)}" required>
-               <button type="submit">Save name</button>
+               <button type="submit" class="icon" title="Save name" aria-label="Save name">${icon("check")}</button>
              </form>
-             <button type="button" data-go="teams">Cancel</button>`
-          : `<button type="button" data-go-flow="${team.id}" data-workspace="${team.workspace_id ?? ""}" data-workspace-name="${escapeHtml(team.workspace || "")}" ${team.workspace_id === null ? "disabled title=\"Another person's team\"" : ""}>Flow</button>
-             <button type="button" data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}">${team.paused ? "Resume" : "Pause"}</button>
-             <button type="button" data-do="rename" data-id="${team.id}">Rename</button>
-             <button type="button" data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}">Remove</button>`}
+             ${iconButton("close", "Cancel", `data-go="teams"`)}`
+          : `<span class="icons">${iconButton("flow", "Flows: how work travels in this team", `data-go-flow="${team.id}" data-workspace="${team.workspace_id ?? ""}" data-workspace-name="${escapeHtml(team.workspace || "")}" ${team.workspace_id === null ? "disabled" : ""}`)}
+             ${iconButton(team.paused ? "play" : "pause", team.paused ? "Resume" : "Pause", `data-do="${team.paused ? "resume" : "pause"}" data-id="${team.id}"`)}
+             ${iconButton("pencil", "Rename", `data-do="rename" data-id="${team.id}"`)}
+             ${iconButton("remove", "Remove from the office (history kept)", `data-do="retire" data-id="${team.id}" data-name="${escapeHtml(team.name)}"`, "danger")}</span>`}
         ${team.retired ? "" : size(team) + roster(team)}
       </div>`);
     const former = options.former.length ? `
@@ -381,15 +382,29 @@ const VIEWS = {
       <h3>Your teams</h3>${rows.join("")}${former}`;
   },
 
-  async roles({ role } = {}) {
+  async roles({ role, confirm } = {}) {
     const options = await get("/office/admin/options");
     const chosen = options.roles.find((candidate) => String(candidate.id) === String(role)) || options.roles[0];
     if (!chosen) return `${back}<h2>Roles</h2><p class="none">There are no roles yet.</p>`;
+    const sure = !confirm ? "" : `
+      <form class="card confirm" data-form="role-delete-sure" data-id="${chosen.id}">
+        <p>${escapeHtml(confirm.text)}</p>
+        <label><span>Type <b>${escapeHtml(chosen.name)}</b> to confirm</span>
+          <input name="typed" autocomplete="off" required data-want="${escapeHtml(chosen.name)}"></label>
+        <button type="submit" class="danger">${labelled("trash", "Delete for good")}</button>
+        ${iconButton("close", "No", `data-go="roles"`)}
+      </form>`;
+    const why = chosen.undeletable;
     return `
-      ${back}<h2>Roles</h2>${flash()}
-      <label>Role <select data-pick="role">
-        ${options.roles.map((candidate) => `<option value="${candidate.id}" ${candidate.id === chosen.id ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
-      </select></label>
+      ${back}<h2>Roles</h2>${flash()}${sure}
+      <div class="row">
+        <label>Role <select data-pick="role">
+          ${options.roles.map((candidate) => `<option value="${candidate.id}" ${candidate.id === chosen.id ? "selected" : ""}>${escapeHtml(candidate.name)}</option>`).join("")}
+        </select></label>
+        ${iconButton("trash", why ? `Cannot delete: ${why}` : `Delete ${chosen.name} and ${chosen.agents === 1 ? "its 1 agent" : `its ${chosen.agents} agents`} for good`,
+          `data-do="role-delete" data-id="${chosen.id}" data-name="${escapeHtml(chosen.name)}" data-agents="${chosen.agents}" ${why ? "disabled" : ""}`, "danger")}
+      </div>
+      <p class="role">${chosen.agents === 1 ? "1 agent has" : `${chosen.agents} agents have`} this role.${why ? ` It cannot be deleted: ${escapeHtml(why)}` : ""}</p>
       <form data-form="role" data-id="${chosen.id}">
         <label>Files it may change, one pattern per line
           <textarea name="scope" rows="5" spellcheck="false">${escapeHtml(chosen.write_scope.join("\n"))}</textarea></label>
@@ -632,6 +647,8 @@ const ACTIONS = {
     view = { name: "people" };
     return send(`/office/admin/people/${id}/remove`, {}, (reply) => `${reply.name} removed.`);
   },
+  "role-delete": ({ id, name, agents }) => show({ name: "roles", role: id, confirm: {
+    text: `Delete the role ${name} for good? ${Number(agents) === 1 ? "Its 1 agent goes" : `Its ${agents} agents go`} with it, with their run records, questions, mistakes, notes and the lessons written for the role. Work they finished stays with the team, as nobody's. If ${name} is in your seed file, take it out there too. This cannot be undone.` } }),
   "team-delete": ({ id, name, members }) => show({ name: "teams", confirm: {
     text: `Delete ${name} for good? ${agentCount(members)}, its tasks, questions, run records and notes all go. Drills the Coach wrote stay. This cannot be undone.`,
     typed: name, action: "team-delete-sure", data: { id } } }),
@@ -777,6 +794,12 @@ const FORMS = {
       }
       return `${reply.name} saved.`;
     });
+  },
+  "role-delete-sure": (data, form) => {
+    view = { name: "roles" };
+    if (!typedRight(form)) return show({ name: "roles", role: form.dataset.id });
+    return send(`/office/admin/roles/${form.dataset.id}/delete`, {}, (reply) =>
+      `${reply.role} is gone for good${reply.agents.length ? `, with ${reply.agents.join(", ")}` : ""}.`);
   },
   "team-delete-sure": (data, form) => {
     view = { name: "teams" };
