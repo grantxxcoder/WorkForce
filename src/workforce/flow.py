@@ -22,6 +22,8 @@ it started on, so changing a path changes only new work. Nothing here costs a to
 import fnmatch
 import json
 import re
+import threading
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -63,6 +65,10 @@ FLOW = "The flow"  # who a move made by the flow is recorded as from
 
 # The files the work changed; the callable returns None if they cannot be found.
 Files = Callable[[], list[str] | None] | None
+
+# Steps that run at the same time finish on different threads. Whoever records one as
+# over holds this until the record is saved, so two never overwrite each other's.
+JOIN = threading.Lock()
 
 
 def _core(kind: str) -> dict[str, Any]:
@@ -119,7 +125,7 @@ def upgrade(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         at.setdefault(str(row.get("at")), []).append(
             {
-                "id": row.get("id") or _slug(str(row.get("role", "step")), set()),
+                "id": legacy_id(str(row.get("id") or _slug(str(row.get("role", "step")), set()))),
                 "kind": DO,
                 "role": row.get("role", ""),
                 "does": row.get("does", ""),
@@ -137,6 +143,12 @@ def upgrade(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         *at["before_signoff"],
         _core(SIGNOFF),
     ]
+
+
+def legacy_id(step_id: str) -> str:
+    """An extra step saved before the list editor could be called "qa" or "lead". Kept
+    apart from the steps always there, so finishing it never counts as QA done."""
+    return f"{step_id}-step" if step_id in CORE else step_id
 
 
 # ------------------------------------------------------------------------ changing it
@@ -174,9 +186,13 @@ def clean_path(session: Session, rows: list[dict[str, Any]]) -> list[dict[str, A
             wanted = str(raw.get("id") or f"{kind}-{role}")
             row = {"id": _slug(wanted, taken), "kind": kind, "role": role, "does": does}
             row.update({"on": True, "with_above": bool(raw.get("with_above"))})
-            if row["with_above"] and (not clean or clean[-1]["kind"] not in KINDS):
+            # Only checks run at the same time: they read the branch and change nothing.
+            # Two parts writing to one branch at once would trip over each other, and a
+            # check beside a part would judge a change that is still being made.
+            if row["with_above"] and (kind != CHECK or not clean or clean[-1]["kind"] != CHECK):
                 raise BoardError(
-                    f"The {role} step can only run alongside a step of the team's own."
+                    f"Only checks can run at the same time, and only beside another check: "
+                    f"the {role} step cannot."
                 )
         else:
             raise BoardError(f"A step is one of: {', '.join([*CORE, *KINDS])}.")
@@ -343,7 +359,8 @@ def go_on(
             continue
         task.steps_done = [step["id"] for step in path if step["id"] in done]
         slots: list[dict[str, Any]] = [
-            {"step": step["id"], "agent": pk(doer), "part": None} for step, doer in running
+            {"step": step["id"], "agent": pk(doer), "part": None, "key": uuid.uuid4().hex}
+            for step, doer in running
         ]
         task.steps_running = [dict(slot) for slot in slots]
         session.add(task)
@@ -364,13 +381,14 @@ def _start(session: Session, task: Task) -> None:
     its way before paths were kept has the steps it is past marked done."""
     path = team_path(session, session.get_one(Team, task.team_id))
     task.path = path
+    task.steps_done = [legacy_id(step) for step in task.steps_done or []]
     stage = task.status
     if stage is S.IN_STEP and task.step_target:
         stage = S(task.step_target)
     if stage not in _STAGE.values():
         return
     kind = next(kind for kind, status in _STAGE.items() if status is stage)
-    done = list(task.steps_done or [])
+    done = [legacy_id(step) for step in task.steps_done or []]
     for row in path:
         if row["kind"] == kind:
             if task.status is not S.IN_STEP:
@@ -379,6 +397,29 @@ def _start(session: Session, task: Task) -> None:
         if row["kind"] in CORE:
             done.append(row["id"])
     task.steps_done = done
+
+
+def fix_path(session: Session, task: Task) -> None:
+    """Fix the path a task travels when work on it starts, so a path changed while it is
+    being done applies only to new work. A part never has a path of its own."""
+    if not task.path and task.step_of is None:
+        _start(session, task)
+
+
+def runs(session: Session, task: Task, step_id: str, files: Files = None) -> bool:
+    """Whether a step that does a part would be done now: its condition holds and someone
+    on the team can do it. Failed work is sent back only to a step that will run."""
+    row = step_of_path(session, task, step_id)
+    if row is None or row["kind"] != DO or _doer(session, task, row["role"]) is None:
+        return False
+    when = row.get("when") or {}
+    test = when.get("if", "always")
+    changed: list[str] | None = []
+    if test in _NEEDS_FILES:
+        changed = files() if files is not None else None
+        if changed is None:
+            return True
+    return _holds(task, test, str(when.get("value", "")), changed or [])
 
 
 def _holds(task: Task, test: str, value: str, changed: list[str]) -> bool:
@@ -431,7 +472,7 @@ def _make_part(session: Session, task: Task, step: dict[str, Any], doer: Agent) 
 
 
 def checks_waiting(task: Task) -> list[dict[str, Any]]:
-    """The checks of the task's path going on now: each {step, agent}."""
+    """The checks of the task's path going on now: each {step, agent, key}."""
     if task.status is not S.IN_STEP:
         return []
     return [slot for slot in task.steps_running or [] if slot.get("part") is None]
@@ -442,13 +483,34 @@ def step_of_path(session: Session, task: Task, step_id: str) -> dict[str, Any] |
 
 
 def step_over(
-    session: Session, task: Task, step_id: str, *, done: bool, files: Files = None
+    session: Session,
+    task: Task,
+    step_id: str,
+    *,
+    done: bool,
+    files: Files = None,
+    part_id: int | None = None,
+    key: str | None = None,
 ) -> TaskStatus | None:
     """One of the steps going on is over. When none is left, the task goes on.
-    Returns where the task now is, or None if it is still waiting or was moved."""
+    Returns where the task now is, or None if it is still waiting or was moved.
+
+    It counts only for the step going on now: a part by its id, a check by its key. A
+    late result from before the work was sent back changes nothing. Work started before
+    steps were recorded this way has no slots, and its step is taken by name, once."""
     if task.status is not S.IN_STEP:
         return None  # dropped, or sent back while the step was going on
     running = task.steps_running or []
+    if running:
+        if part_id is not None:
+            mine = [slot for slot in running if slot.get("part") == part_id]
+        else:
+            mine = [slot for slot in running if key is not None and slot.get("key") == key]
+        if not mine:
+            return None  # from an earlier round of this step
+        step_id = str(mine[0]["step"])
+    elif step_id in (task.steps_done or []):
+        return None
     task.steps_running = [slot for slot in running if slot.get("step") != step_id]
     task.steps_done = [*(task.steps_done or []), step_id]
     session.add(task)
@@ -466,8 +528,22 @@ def part_finished(
     if part.step_of is None:
         return None
     task = Board(session).get_task(part.step_of)
-    where = step_over(session, task, part.step, done=done, files=files)
+    step = legacy_id(part.step) if not task.steps_running else part.step
+    where = step_over(session, task, step, done=done, files=files, part_id=pk(part))
     return (task, where) if where is not None else None
+
+
+def finished_parts(session: Session, task: Task) -> list[dict[str, Any]]:
+    """Slots whose part is already over but was never recorded as over: a crash between
+    the two, say. Found on every round so the work does not wait for ever."""
+    if task.status is not S.IN_STEP:
+        return []
+    over = []
+    for slot in task.steps_running or []:
+        part = session.get(Task, slot["part"]) if slot.get("part") else None
+        if part is not None and part.status in (S.DONE, S.CANCELLED):
+            over.append({**slot, "done": part.status is S.DONE})
+    return over
 
 
 def where_failed_work_goes(session: Session, task: Task, step_id: str) -> str:

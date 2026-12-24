@@ -4,6 +4,7 @@ by any checks a team put in its own path (see ``flow``)."""
 import logging
 from dataclasses import dataclass
 from functools import partial
+from typing import Any
 
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
@@ -52,11 +53,24 @@ class Review:
             run = partial(self.run, pk(task))
             jobs.append(Job(f"qa:{task.id}", reviewer.id if reviewer else None, run, task.urgent))
         for task in board.with_status(S.IN_STEP):
+            self._catch_up(session, task)
             for slot in flow.checks_waiting(task):
-                check = partial(self.run_check, pk(task), str(slot["step"]))
+                check = partial(self.run_check, pk(task), str(slot.get("key", "")))
                 key = f"check:{task.id}:{slot['step']}"
                 jobs.append(Job(key, slot.get("agent"), check, task.urgent))
         return jobs
+
+    def _catch_up(self, session: Session, task: Task) -> None:
+        """A part can be over without the work having heard, if something stopped between
+        the two. Each round looks, so the work never waits on a part that is done."""
+        with flow.JOIN:
+            for slot in flow.finished_parts(session, task):
+                where = flow.step_over(
+                    session, task, str(slot["step"]), done=slot["done"],
+                    files=files_of(self._staff, session, task), part_id=int(slot["part"]),
+                )  # fmt: skip
+                if where is S.AWAITING_SIGNOFF:
+                    hand_over(self._staff, session, task)
 
     def run(self, task_id: int) -> None:
         """Never raises: a failed review blocks the task with the reason recorded."""
@@ -130,24 +144,32 @@ class Review:
                 )
                 move_on(self._staff, session, task, actor=CHECKS, detail="Approved")
 
-    def run_check(self, task_id: int, step_id: str) -> None:
-        """A check of a team's own path. Never raises, like a review."""
+    def run_check(self, task_id: int, key: str) -> None:
+        """A check of a team's own path. Never raises, like a review. ``key`` names this
+        round of the check: a result for a round that is over changes nothing."""
         try:
-            self._check(task_id, step_id)
+            self._check(task_id, key)
         except Exception as exc:
-            log.exception("Check %s of task %s failed", step_id, task_id)
-            with session_scope(self._engine) as session:
-                Board(session).transition(
-                    task_id, S.BLOCKED, actor="reviewer", detail=f"{type(exc).__name__}: {exc}"
-                )
+            log.exception("Check %s of task %s failed", key, task_id)
+            with flow.JOIN, session_scope(self._engine) as session:
+                task = Board(session).get_task(task_id)
+                if any(s.get("key") == key for s in flow.checks_waiting(task)):
+                    Board(session).transition(
+                        task_id, S.BLOCKED, actor="reviewer", detail=f"{type(exc).__name__}: {exc}"
+                    )
 
-    def _check(self, task_id: int, step_id: str) -> None:
+    @staticmethod
+    def _slot(task: Task, key: str) -> dict[str, Any] | None:
+        return next((s for s in flow.checks_waiting(task) if s.get("key") == key), None)
+
+    def _check(self, task_id: int, key: str) -> None:
         with session_scope(self._engine) as session:
             task = Board(session).get_task(task_id)
-            slot = next((s for s in flow.checks_waiting(task) if s["step"] == step_id), None)
-            step = flow.step_of_path(session, task, step_id)
+            slot = self._slot(task, key)
+            step = flow.step_of_path(session, task, str(slot["step"])) if slot else None
             if slot is None or step is None or task.branch is None:
                 return
+            step_id = str(slot["step"])
             actor = load_actor(session, int(slot["agent"]))
             project = session.get_one(Project, task.project_id)
         prompt = step_check_prompt(task, step["does"], self._staff.diff(project, task.branch))
@@ -155,11 +177,11 @@ class Review:
             actor, prompt, Verdict, about=f"check:{task_id}", ref=f"origin/{task.branch}"
         )
         verdict = run.require()
-        with session_scope(self._engine) as session:
+        with flow.JOIN, session_scope(self._engine) as session:
             board = Board(session)
             task = board.get_task(task_id)
-            if task.status is not S.IN_STEP:
-                return  # sent back by another step meanwhile
+            if self._slot(task, key) is None:
+                return  # sent back, or moved on, while this check was being done
             task.cost_usd += run.outcome.cost_usd
             if not verdict.approved:
                 to = flow.where_failed_work_goes(session, task, step_id)
@@ -170,8 +192,9 @@ class Review:
                 return
             board.log(task, actor.label, "check", f"{step['role']}: {verdict.report}")
             where = flow.step_over(
-                session, task, step_id, done=True, files=files_of(self._staff, session, task)
-            )
+                session, task, step_id, done=True,
+                files=files_of(self._staff, session, task), key=key,
+            )  # fmt: skip
             if where is S.AWAITING_SIGNOFF:
                 hand_over(self._staff, session, task)
 
@@ -297,6 +320,13 @@ def send_back(
     assert task.id is not None and task.assignee_id is not None
     task.review_rounds += 1
     board.log(task, by, "feedback", report)
+    if to not in (flow.WORK, flow.ASK):
+        files = files_of(staff, session, task) if staff is not None else None
+        if not flow.runs(session, task, to, files):
+            # That step would be skipped now (its condition, or nobody to do it): the
+            # work goes back to its author rather than straight to the same review.
+            board.log(task, by, "flow", f"Back to the work: the step {to!r} would not run")
+            to = flow.WORK
     if task.review_rounds < max_rounds and to not in (flow.WORK, flow.ASK):
         flow.back_to(session, task, to)  # that step and everything after it again
         if staff is not None:

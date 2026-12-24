@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import json
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
@@ -695,7 +696,9 @@ def create_app(
     @app.post(_ADMIN + "/flows/default")
     def set_default_flow(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
         """The path this workspace's teams follow unless they have their own."""
-        return {"path": flow.set_workspace_path(session, me, body.path or [])}
+        path = flow.set_workspace_path(session, me, body.path or [])
+        staffing.remember_setting(saved, session, "flow", me, json.dumps(path))
+        return {"path": path}
 
     @app.post(_ADMIN + "/teams/{team_id}/flow")
     def set_team_flow(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
