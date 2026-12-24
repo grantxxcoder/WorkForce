@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from workforce import (
+    asking,
     deletion,
     engagement,
     flow,
@@ -633,6 +634,31 @@ def create_app(
     def set_team_intake(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
         team = intake.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
         return intake.describe(session, team)
+
+    @app.get("/office/asking")
+    def askings(session: SessionDep, me: Who) -> dict[str, Any]:
+        """How a question travels in this workspace and each of its teams."""
+        found = [team for team in teams.active_teams(session) if team.person_id == me]
+        return {
+            "workspace": workspaces.describe(session, me)["name"],
+            "default": asking.workspace_path(session, me),
+            "teams": [asking.describe(session, team) for team in found],
+            "core": asking.CORE,
+            "kinds": asking.KINDS,
+            "questions": asking.QUESTION_KINDS,
+            "reach": asking.REACH,
+            "roles": sorted(role.name for role in session.exec(select(Role))),
+            "max_extra": asking.MAX_EXTRA,
+        }
+
+    @app.post(_ADMIN + "/asking/default")
+    def set_default_asking(body: FlowPath, session: SessionDep, me: Who) -> dict[str, Any]:
+        return {"path": asking.set_workspace_path(session, me, body.path or [])}
+
+    @app.post(_ADMIN + "/teams/{team_id}/asking")
+    def set_team_asking(team_id: int, body: FlowPath, session: SessionDep) -> dict[str, Any]:
+        team = asking.set_team_path(session, pk(team_or_404(session, team_id)), body.path)
+        return asking.describe(session, team)
 
     @app.get("/office/teams/{team_id}/flow")
     def team_flow(team_id: int, session: SessionDep) -> dict[str, Any]:

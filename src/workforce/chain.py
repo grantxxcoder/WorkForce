@@ -1,9 +1,13 @@
-"""The chain of command: questions go up exactly one level; answers come back down."""
+"""The chain of command: questions go up one step at a time; answers come back down.
+
+Who the next step is follows the asker's team's list (see ``asking``); agents on no team
+go to their superior, as always."""
 
 from collections.abc import Callable
 
 from sqlmodel import Session, col, select
 
+from workforce import asking
 from workforce.board.service import Board
 from workforce.labels import OWNER as OWNER
 from workforce.labels import agent_label
@@ -15,6 +19,7 @@ from workforce.models import (
     PlanStatus,
     Question,
     QuestionStatus,
+    Role,
     TaskStatus,
     Team,
     utcnow,
@@ -83,9 +88,65 @@ class ChainOfCommand:
         if note:
             label = agent_label(self._session, recipient.id)
             text += f"\n\n[Note added by {label}: {note[:_MAX_NOTE_CHARS]}]"
-        escalation = self._new(recipient, text)
+        # The next step on the first asker's list after whoever is passing it on.
+        first = self.subject_of(question)
+        steps = self.steps_for(self._session.get_one(Agent, first.asker_id), first.text)
+        if steps is not None and recipient in steps:
+            later = steps[steps.index(recipient) + 1 :]
+            after = later[0] if later else None
+        else:
+            after = self.superior_of(recipient)
+        assert recipient.id is not None
+        escalation = Question(
+            asker_id=recipient.id, recipient_id=after.id if after else None, text=text
+        )
         escalation.parent_id = question.id
         return self._save(escalation)
+
+    def steps_for(self, asker: Agent, text: str) -> list[Agent | None] | None:
+        """Who a question from ``asker`` goes to, in order, ending with the owner (None).
+        None if the asker is on no team, and so has no team's list to follow."""
+        if asker.team_id is None:
+            return None
+        team = self._session.get(Team, asker.team_id)
+        if team is None:
+            return None
+        kinds = asking.kinds_of(text)
+        found: list[Agent | None] = []
+        for row in asking.team_path(self._session, team):
+            if row["kind"] == asking.YOU:
+                found.append(None)
+                break
+            if not row.get("on", True) or not asking.may_answer(row, kinds):
+                continue
+            who: Agent | None
+            if row["kind"] == asking.LEAD:
+                who = self.lead_of(team.id or 0)
+            elif row["kind"] == asking.CAPTAIN:
+                who = self.captain(team.person_id) or self.captain()
+            else:
+                who = self._someone_with(row["role"], team.id or 0, asker)
+            if who is not None and who.id != asker.id and who not in found:
+                found.append(who)
+        if not found or found[-1] is not None:
+            found.append(None)
+        return found
+
+    def _someone_with(self, role: str, team_id: int, asker: Agent) -> Agent | None:
+        """Someone with the role: on the asker's team if possible, otherwise anyone (the
+        Architect belongs to no team). Never the asker."""
+        found = [
+            agent
+            for agent in self._session.exec(
+                select(Agent)
+                .join(Role, col(Role.id) == col(Agent.role_id))
+                .where(Role.name == role)
+            )
+            if agent.id != asker.id
+        ]
+        on_team = [agent for agent in found if agent.team_id == team_id]
+        chosen = on_team or found
+        return chosen[0] if chosen else None
 
     def withdraw_for_task(self, task_id: int, *, reason: str) -> int:
         """Close every unanswered question about a task, at every level it reached."""
@@ -180,7 +241,8 @@ class ChainOfCommand:
 
     def _new(self, asker: Agent, text: str) -> Question:
         assert asker.id is not None
-        superior = self.superior_of(asker)
+        steps = self.steps_for(asker, text)
+        superior = steps[0] if steps is not None else self.superior_of(asker)
         return Question(
             asker_id=asker.id, recipient_id=superior.id if superior else None, text=text
         )

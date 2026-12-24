@@ -22,7 +22,7 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 
 MIGRATIONS: dict[int, list[str]] = {
     # From version -> statements that bring the database to the next version. New tables
@@ -150,6 +150,7 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE brief ADD COLUMN notes JSON",
         "ALTER TABLE brief ADD COLUMN feedback VARCHAR NOT NULL DEFAULT ''",
     ],
+    36: ["ALTER TABLE team ADD COLUMN asking JSON"],  # how a question travels, per team
 }
 _REBUILDS = {12: "lesson", 30: "coachdrill"}  # versions that apply only if the table exists
 _UNCHECKED = {30}  # rebuilds of a table others point at
