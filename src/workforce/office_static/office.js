@@ -531,7 +531,8 @@ function buildRoom(room, index) {
   group.add(box(0.3, 0.1, depth, glow(theme.accent), -width / 2, wall + 0.05, 0));
   addRug(group, theme, desks);
   if (officeMode === SO_MODE) addCharacter(group, room, theme, width);
-  group.add(campus.levelUpgrades(room.level || 1, theme, { ...ROOM, width }));
+  // The Architect's small room is narrower than the decorations are laid out for: it gets none.
+  if (!room.virtual) group.add(campus.levelUpgrades(room.level || 1, theme, { ...ROOM, width }));
   group.add(box(0.06, 1.3, 2.6, glow(0x9fd8ff, 0.5), -width / 2 + 0.16, 2.0, isCaptain ? 1.0 : -1.5));
 
   // Front: a low wall with a doorway onto the corridor.
