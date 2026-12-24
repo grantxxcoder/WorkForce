@@ -12,8 +12,8 @@ covers = [
   "src/workforce/owner.py",
   "src/workforce/config.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """Talking to WorkForce means a private Discord conversation between you and the company. The bot listens to you alone. Ordinary sentences go to the Captain, or to a Team Lead or the Architect if you open with their name. Commands are short shortcuts for things you want done exactly, such as approving a task. The same bot sends you what needs your attention: questions, finished work and stuck tasks. Nothing in the chat code depends on Discord, so another chat app could be added."""
 quick = [
   "Just talk; the Captain replies. Start with a Lead's name to talk to that Lead.",
@@ -34,6 +34,10 @@ done = [
   "Notifications for questions, sign-offs, blocked tasks, failed plans, failed packages and stuck training",
   "Quiet hours hold notifications; replies to your own messages are sent at any hour",
   "After a restart, messages sent while the bot was away are still answered",
+  "`/workspace` shows which workspace the chat is, its key and spending; status, leads, scorecard and sign-off reports cover that workspace only",
+  "`/stop` is a kill switch: nothing new starts in any workspace until `/go`; ordinary speech is then not answered",
+  "`/flow <team>` lists the steps work takes through a team, including the team's own added steps",
+  "Cancelling a task drops its flow steps; requesting changes makes the flow's steps run again",
 ]
 
 [[parts]]
@@ -61,10 +65,11 @@ heading = "The commands"
 intro = "Commands are grouped here by what they are for. `!help` shows the full list with arguments. Commands that fail answer with 'Not done' and the reason."
 columns = ["For", "Commands"]
 rows = [
-  ["Seeing", "`/status`, `/inbox`, `/leads` (also names the Architect), `/report [task id]`, `/runs`, `/packages`, `/training`, `/lessons`"],
+  ["Seeing", "`/status`, `/workspace`, `/flow <team>`, `/inbox`, `/leads` (also names the Architect), `/report [task id]`, `/runs`, `/packages`, `/training`, `/lessons`"],
   ["Asking for work", "`/request`, `/brief <team>: ...`, `/task <agent>: ...`, `/error`, `/replan`, `/withdraw`"],
   ["Deciding", "`/answer`, `/approve`, `/reject`, `/retry`, `/cancel`, `/dropblocked [confirm]`, `/reassign`, `/package approve|reject|retry`"],
   ["Teams", "`/pause`, `/resume`, `/retire`, `/restore`, `/rename`"],
+  ["Kill switch", "`/stop [why]` halts new work in every workspace; `/go` starts it again"],
   ["Training", "`/train`, `/incident`, `/standard`, `/retrain`, `/lesson-add`, `/lesson-remove`"],
   ["Settings and runs", "`/style`, `/machine`, `/run cancel|first <number>`"],
   ["Thinking a project through", "`/architect` explains; `/architect <message>` talks; `/architect new` starts a fresh conversation"],
@@ -83,6 +88,7 @@ items = [
   "A package that was merged but would not install: `/package retry`",
   "Training that is stuck and needs a word from you",
   "Replies to your own conversation, from the Captain or the Lead you spoke to",
+  "The kill switch being on, told once in the main workspace, with `/go` to undo it",
 ]
 
 [[parts]]
@@ -122,6 +128,18 @@ does = "see the Leads' names and the Architect"
 [[use]]
 how = "!architect"
 does = "see what the Architect does and what this conversation has cost"
+
+[[use]]
+how = "!flow <team name>"
+does = "see the steps work takes through a team; change them in the office under Actions, Teams, Flow"
+
+[[use]]
+how = "!stop, then !go"
+does = "halt everything new in every workspace, then start it again"
+
+[[use]]
+how = "!workspace"
+does = "see which workspace this chat is, and what it has spent"
 
 [[use]]
 how = "!dropblocked, then !dropblocked confirm"

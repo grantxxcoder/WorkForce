@@ -12,13 +12,13 @@ covers = [
   "src/workforce/agents/policy.py",
   "config/seed.example.toml",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """The sandbox is a separate container where agents' checks run: tests, linters, builds. Agents have no shell, so the only way for one to run anything is to name a check you wrote in the project's settings. The sandbox then runs your command in that agent's checkout with no internet, no secrets, a time limit, and a ceiling on processor and memory. It exists so that code an agent has just written can be tried without risk to the rest of the machine."""
 quick = [
   "Agents name a check; they never type a command. Your command runs, not theirs.",
   "The sandbox has no internet and no secrets, and sees only checkouts and installed dependencies.",
-  "Dependencies are installed by you, with `sandbox-setup`, never by an agent.",
+  "Dependencies are installed by the installer, never by an agent, and again when the code asks for others.",
 ]
 
 done = [
@@ -32,6 +32,8 @@ done = [
   "Runs only happen inside agents' checkouts; any other folder is refused",
   "`sandbox-setup` installs dependencies from the default branch in a short-lived container with internet and no secrets",
   "A failed install leaves the working dependencies in place",
+  "Each install records a mark of the lock and package files it came from",
+  "Dependencies are reinstalled before work starts when those files have changed; the doctor reports them as older than the code",
   "A project can list owner-only files that no agent may write, the Configurator included",
 ]
 
@@ -71,11 +73,12 @@ text = """The container gets 2 cores and 2 GB unless you say otherwise. Put `SAN
 [[parts]]
 kind = "steps"
 heading = "How dependencies get in"
-intro = "Checks need installed packages, but the sandbox has no internet. So you install them yourself, once, in a different container that has internet and no secrets. The sandbox only reads the result."
+intro = "Checks need installed packages, but the sandbox has no internet. So they are installed in a different container that has internet and no secrets. The sandbox only reads the result. You can run it by hand, and it also runs by itself when dependencies are missing or out of date."
 steps = [
   { title = "Fetch the project", text = "Download a copy of the repository first, with `workforce fetch`, if it is not there yet." },
   { title = "Run the setup", text = "`sandbox-setup` exports the default branch and runs the project's `setup_command` there, so exactly what the lock file pins is installed." },
-  { title = "Check and swap in", text = "It confirms the listed `deps` folders exist, then swaps them in; on failure the old copy stays." },
+  { title = "Check and swap in", text = "It confirms the listed `deps` folders exist, then records a mark of the project's dependency files (such as `pyproject.toml`, `uv.lock`, `requirements.txt`, `package-lock.json`) and swaps them in; on failure the old copy stays." },
+  { title = "Kept current", text = "Before work starts on a project, the installer compares that mark with the code; if they differ, or nothing is installed, it reinstalls." },
   { title = "Linked for each run", text = "During a run the checkout sees the dependencies through a folder of links; anything written there is thrown away afterwards." },
 ]
 
@@ -128,7 +131,7 @@ does = "make the sandbox bigger or smaller"
 
 [[revisit]]
 tag = "revisit"
-text = "Dependencies are refreshed by hand with `sandbox-setup`; nothing tells you they have gone stale."
+text = "Dependencies installed before the mark was recorded count as out of date once, and are reinstalled on the next task."
 
 [[revisit]]
 tag = "revisit"

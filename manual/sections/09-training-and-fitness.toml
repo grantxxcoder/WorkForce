@@ -13,8 +13,8 @@ covers = [
   "src/workforce/training/incidents.py",
   "src/workforce/training/admin.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "0ea57c13efaf49f3b28099fc224d3c282b60411e"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """Agents make mistakes, and a mistake should only happen once. Fitness is a set of short drills that agents sit in a throwaway practice project, never a real repository, each marked by code. Training is the loop that turns a mistake on real work into a new drill and a lesson written into the role. The Coach runs the loop. Agents of the same role share what is learned, so one agent's mistake improves everyone who holds that role."""
 quick = [
   "Mistakes on real work wait until you type /train; the Coach then writes a drill for each.",
@@ -25,6 +25,7 @@ quick = [
 done = [
   "Built-in drills for the Captain, Leads, QA reviewers and workers, chosen by what the role may do",
   "Drills run in a practice project with no board, GitHub or memory, and results are recorded",
+  "Each drill runs on the Claude key of the agent's own workspace",
   "Scope breaks, malformed replies, review problems and your own reports are filed as incidents",
   "The Coach turns an incident into a drill marked by a fixed set of rules",
   "A failed drill returns to the Coach for a lesson, up to three rounds, then to you",
@@ -75,7 +76,7 @@ heading = "How drills are marked"
 intro = "Marking is done by code, not by another model, so it costs nothing and never varies. Every drill also checks that notes written to memory are few and contain nothing the agent could not have seen."
 text = """Built-in drills have their own marking. A drill written by the Coach uses a fixed menu of rules: ask or proceed, approve or reject, change or leave a file, mention or avoid a word, no commands, no invention, word limits, bullet points, and file layout. Rules that do not suit the kind of drill, or that contradict each other, are refused and the incident is closed with the reason.
 
-Each drill sets a spend cap and a turn limit below a real task's. An agent's write scope in the gym is its role's own scope, unless that leaves no room for the drill, in which case it may write anywhere in the practice project."""
+Each drill sets a spend cap and a turn limit below a real task's. A drill runs on the Claude key of the workspace the agent belongs to, just as its real work does. An agent's write scope in the gym is its role's own scope, unless that leaves no room for the drill, in which case it may write anywhere in the practice project."""
 
 [[parts]]
 kind = "text"

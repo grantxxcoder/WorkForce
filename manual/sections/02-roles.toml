@@ -11,8 +11,8 @@ covers = [
   "src/workforce/labels.py",
   "src/workforce/staffing.py",
 ]
-reviewed = 2026-12-16
-reviewed_at = "c86b261a741208a752181b553945fdba436ff0a0"
+reviewed = 2026-12-24
+reviewed_at = "684cfbd8945244e4db84962575930ebc5ae56bab"
 about = """A role is a job description that code enforces. It says what an agent is for, which tools it may hold, and which files it may change. Every agent has exactly one role; a team is a handful of roles under one Lead. Because the limits live in code rather than in the agent's good intentions, a role stays in its lane even when an instruction in a file, a web page or a chat message tells it otherwise."""
 quick = [
   "Work goes down one step and questions go up one step; nobody skips a rung.",
@@ -33,6 +33,10 @@ done = [
   "One agent's model can differ from its role's, set from its panel",
   "Members added and removed from the office; only worker roles can be hired onto a team",
   "Internet roles limited to the sites listed on the role",
+  "A ready-made role, such as the Documenter, can be added from the office and is kept through a re-seed",
+  "Other people besides the host can have their own teams and one Captain each, copied from the host's Captain role",
+  "A team's size can be set from 1 to 40 agents, never below its current members",
+  "A copied team keeps the same flow of steps as its template; a team's flow is kept through a re-seed",
 ]
 
 [[parts]]
@@ -113,6 +117,10 @@ does = "let a role change more files, or give it a tool"
 [[use]]
 how = "Office › Actions › Teams"
 does = "add or remove a team member by role"
+
+[[use]]
+how = "config/seed.toml › [[people]]"
+does = "name someone besides you who may have teams and a Captain of their own; set their password in the office, never in the file"
 
 [[use]]
 how = "Click an agent › Change model"
