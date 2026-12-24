@@ -64,6 +64,26 @@ whiteboard with the latest request and a beacon for anything waiting on the owne
 It is view-only apart from themes, works on a phone, and bundles three.js so nothing is
 loaded from the internet.
 
+### Flows
+
+The Flows page in the office shows how work travels through a workspace's teams, as
+ordered lists you can edit and save. You can set a workspace default, and any team can
+follow it or have its own. It has four tabs:
+
+- **How a request comes in:** who receives your requests (the Captain or a team's Lead),
+  who looks at a request before the Lead plans it, how many tasks a plan may have, whether
+  you approve the plan, and how tasks are handed out.
+- **How a task travels:** the steps a task goes through, with extra steps that do a part
+  or check it, placed before your sign-off. You can reorder or remove them.
+- **How a question travels:** who a stuck agent asks first, who may answer which kind of
+  question, and how you hear about what nobody else could answer.
+- **Who hands work to whom:** who the Lead gives tasks to and which teams the Captain gives
+  requests to. The other lines are only shown here, with a button to change them on their tab.
+
+On the task tab, work already on its way finishes on the path it started on, so a change
+affects only work that starts afterwards. The page says this only on that tab, so don't
+assume it for the other three.
+
 ### Discord
 
 The owner can do everything from a private Discord conversation with the bot: send a
